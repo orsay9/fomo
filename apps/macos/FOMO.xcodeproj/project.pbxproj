@@ -1,0 +1,74 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        F00000000000000000000A01 = {
+            isa = PBXProject;
+            attributes = {TargetAttributes = {F00000000000000000000A03 = {TestTargetID = F00000000000000000000A02;};};};
+            buildConfigurationList = F00000000000000000000C01;
+            developmentRegion = ko;
+            knownRegions = (ko, en, Base);
+            mainGroup = F00000000000000000000901;
+            productRefGroup = F00000000000000000000902;
+            preferredProjectObjectVersion = 77;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (F00000000000000000000A02, F00000000000000000000A03);
+        };
+        F00000000000000000000A02 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = F00000000000000000000C02;
+            buildPhases = (F00000000000000000000B01, F00000000000000000000B02, F00000000000000000000B03);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (F00000000000000000000903, F00000000000000000000904, F00000000000000000000905, F00000000000000000000906);
+            name = FOMO;
+            productName = FOMO;
+            productReference = F00000000000000000000F01;
+            productType = "com.apple.product-type.application";
+        };
+        F00000000000000000000A03 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = F00000000000000000000C03;
+            buildPhases = (F00000000000000000000B04, F00000000000000000000B05);
+            buildRules = ();
+            dependencies = (F00000000000000000000D01);
+            fileSystemSynchronizedGroups = (F00000000000000000000907);
+            name = FOMOTests;
+            productName = FOMOTests;
+            productReference = F00000000000000000000F02;
+            productType = "com.apple.product-type.bundle.unit-test";
+        };
+        F00000000000000000000D01 = {isa = PBXTargetDependency; target = F00000000000000000000A02; targetProxy = F00000000000000000000D02; };
+        F00000000000000000000D02 = {isa = PBXContainerItemProxy; containerPortal = F00000000000000000000A01; proxyType = 1; remoteGlobalIDString = F00000000000000000000A02; remoteInfo = FOMO; };
+        F00000000000000000000901 = {isa = PBXGroup; children = (F00000000000000000000903, F00000000000000000000904, F00000000000000000000905, F00000000000000000000906, F00000000000000000000907, F00000000000000000000F03, F00000000000000000000F04, F00000000000000000000902); sourceTree = "<group>"; };
+        F00000000000000000000902 = {isa = PBXGroup; children = (F00000000000000000000F01, F00000000000000000000F02); name = Products; sourceTree = "<group>"; };
+        F00000000000000000000903 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+        F00000000000000000000904 = {isa = PBXFileSystemSynchronizedRootGroup; path = AppShell; sourceTree = "<group>"; };
+        F00000000000000000000905 = {isa = PBXFileSystemSynchronizedRootGroup; path = EngineClient; sourceTree = "<group>"; };
+        F00000000000000000000906 = {isa = PBXFileSystemSynchronizedRootGroup; path = Trading; sourceTree = "<group>"; };
+        F00000000000000000000907 = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+        F00000000000000000000F01 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FOMO.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        F00000000000000000000F02 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FOMOTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        F00000000000000000000F03 = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../../fixtures/workspace.json"; sourceTree = "<group>"; };
+        F00000000000000000000F04 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        F00000000000000000000F05 = {isa = PBXBuildFile; fileRef = F00000000000000000000F03; };
+        F00000000000000000000B01 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        F00000000000000000000B02 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        F00000000000000000000B03 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (F00000000000000000000F05); runOnlyForDeploymentPostprocessing = 0; };
+        F00000000000000000000B04 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        F00000000000000000000B05 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        F00000000000000000000C01 = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000E01, F00000000000000000000E02); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        F00000000000000000000C02 = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000E03, F00000000000000000000E04); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        F00000000000000000000C03 = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000E05, F00000000000000000000E06); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        F00000000000000000000E01 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 6.0; CODE_SIGN_IDENTITY = "-"; ENABLE_TESTABILITY = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone";}; };
+        F00000000000000000000E02 = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 6.0; CODE_SIGN_IDENTITY = "-";}; };
+        F00000000000000000000E03 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = local.fomo.macos; PRODUCT_NAME = FOMO; INFOPLIST_FILE = Info.plist;}; };
+        F00000000000000000000E04 = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = local.fomo.macos; PRODUCT_NAME = FOMO; INFOPLIST_FILE = Info.plist;}; };
+        F00000000000000000000E05 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = local.fomo.macos.tests; PRODUCT_NAME = FOMOTests; GENERATE_INFOPLIST_FILE = YES; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FOMO.app/Contents/MacOS/FOMO"; BUNDLE_LOADER = "$(TEST_HOST)";}; };
+        F00000000000000000000E06 = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = local.fomo.macos.tests; PRODUCT_NAME = FOMOTests; GENERATE_INFOPLIST_FILE = YES; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FOMO.app/Contents/MacOS/FOMO"; BUNDLE_LOADER = "$(TEST_HOST)";}; };
+    };
+    rootObject = F00000000000000000000A01;
+}

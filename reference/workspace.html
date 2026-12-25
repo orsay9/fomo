@@ -1,18 +1,20 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>🫧 FOMO · Freedom of Missing Out.</title>
+<title>🫧 fomo · Freedom of Missing Out.</title>
 <meta name="description" content="A local-first, extensible personal finance platform for macOS."><style>
-:root{color-scheme:light dark;--ink:light-dark(#1b2331,#f1f3f7);--soft:light-dark(#616b7a,#b4bbca);--panel:light-dark(#fff,#202226);--bar:light-dark(#e8e9ed,#33353b);--rail:light-dark(#f6f7f9,#27292e);--sel:light-dark(#e0ebff,#253f62);--edge:light-dark(#e2e6ec,#3b3e45);--a:light-dark(#065fc8,#83baff);--up:light-dark(#d33243,#ff7d87);--dn:light-dark(#1264d1,#75acff);--stage:light-dark(#eff2f6,#14161a)}
+:root{color-scheme:light dark;--ink:light-dark(#253650,#e2e6ed);--soft:light-dark(#52647f,#b2bbc9);--panel:light-dark(#ffffff,#20242c);--sky:light-dark(#ecf9fe,#293841);--lilac:light-dark(#f4f1fd,#343242);--bar:linear-gradient(90deg,var(--sky),var(--sel),var(--lilac));--rail:light-dark(#f8fafd,#1b1f26);--sel:light-dark(#eaf3ff,#303c4c);--edge:light-dark(#e6ecf4,#3b414a);--a:light-dark(#415f9d,#aec6ed);--up:light-dark(#a6375b,#f0a7b9);--dn:light-dark(#2e609d,#9bc2ea);--stage:light-dark(#f6f8fc,#171a20)}
 *{box-sizing:border-box}body{margin:0;padding:4vw 3vw;background:var(--stage);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif;letter-spacing:-.023em;font-variant-numeric:tabular-nums}
 main{max-width:1400px;margin:auto;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);border-radius:17px;background:var(--panel);overflow:hidden;box-shadow:0 16px 46px #15284416,0 3px 10px #0001;container-type:inline-size}
 button{padding:6px 9px;font:inherit;letter-spacing:inherit;color:inherit;border:none;background:none;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}button:focus-visible{outline:2px solid var(--a);outline-offset:-2px}button:disabled{opacity:.5;cursor:default}svg.icon{width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
 .top,.dots,.tabs,.tab,.row,header,nav,footer,.seg{display:flex;align-items:center}.top{padding:9px 13px;gap:12px;background:var(--bar);border-bottom:1px solid var(--edge)}.dots{gap:7px;padding:0 8px 0 3px}.dots i{height:12px;width:12px;border-radius:99px;background:#ff6059;box-shadow:inset 0 0 0 .7px #0002}.dots i+i{background:#ffbd2e}.dots i+i+i{background:#29c840}
-.tabs{flex:1;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:thin}.tab{flex:1 0 145px;border-radius:8px;padding:0 5px;color:var(--soft)}.tab.sel{background:var(--panel);box-shadow:0 1px 4px #0001;color:var(--ink)}.tab.sel .op svg{color:var(--a)}.op{flex:1;font-size:13px;font-weight:600;min-height:35px;white-space:nowrap}.x{padding:5px;color:var(--soft)}.x svg{width:14px;height:14px}.top>button svg{width:20px;height:20px}
+.tabs{flex:1;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:thin}.tab{flex:1 0 145px;border-radius:8px;padding:0 5px;color:var(--soft)}.tab.sel{background:light-dark(#fff,#3a424f);box-shadow:0 1px 4px #0001;color:var(--a)}.tab.sel .op svg{color:var(--a)}.op{flex:1;font-size:13px;font-weight:600;min-height:35px;white-space:nowrap}.x{padding:5px;color:var(--soft)}.x svg{width:14px;height:14px}.top>button svg{width:20px;height:20px}
+.top .mode{padding:5px;color:light-dark(#636363,#c7c7c7)}
+.top .mode svg{width:16px;height:16px}
 header{border-bottom:1px solid var(--edge)}.acct{display:flex;gap:9px;align-items:center;font-weight:600;padding-left:21px;width:max(20%,193px);font-size:13px}.acct svg{color:var(--a)}nav{gap:clamp(16px,2.4cqw,33px);padding-left:2.6cqw}nav button{border-radius:0;font-weight:600;color:var(--soft);padding:17px 1px 15px;border-bottom:3px solid transparent}nav .sel{color:var(--a);border-color:var(--a)}
 .work{display:grid;grid-template-columns:max(20%,193px) minmax(0,1fr);min-height:459px}aside{padding:21px 11px;background:var(--rail);border-right:1px solid var(--edge)}small,.muted{font-size:13px;color:var(--soft);font-weight:450}.watch{display:block;width:100%;text-align:left;padding:14px 12px;margin:4px 0;border-radius:9px}.watch.sel{background:var(--sel)}.watch .row{font-size:13px;margin-top:5px;gap:4px}.watch b{font-size:14px;font-weight:650}aside>small{display:block;margin:0 12px 13px;font-weight:600}.row,footer{justify-content:space-between;gap:8px;flex-wrap:wrap}.up{color:var(--up)}.down{color:var(--dn)}
 section{min-width:0;padding:24px 2.6cqw}.summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:24px;border-bottom:1px solid var(--edge)}.big{margin-top:3px;font-size:clamp(24px,2.55cqw,31px);font-weight:700;letter-spacing:-.05em}.med{margin-top:5px;font-size:clamp(16px,1.6cqw,20px);font-weight:650;letter-spacing:-.035em}.title{font-weight:650;font-size:19px}button.link{color:var(--a);font-size:13px;font-weight:600;padding:5px 2px}.link svg{width:15px;height:15px}
-.duo{display:grid;grid-template-columns:minmax(0,1fr) max(30%,193px);gap:2.4cqw;margin-top:23px}.book{border-left:1px solid var(--edge);padding-left:2.3cqw}.levels{display:grid;gap:3px;margin:13px 0 16px}.levels .row{padding:6px 10px;font-weight:600;background:color-mix(in srgb,currentColor 7%,transparent);border-radius:4px}.levels .row span+span{color:var(--ink);font-size:13px;font-weight:450}.cta{background:#106ad9;color:#fff;width:100%;font-weight:600;min-height:38px;border-radius:8px}.cta:hover{background:#095ebe}
+.duo{display:grid;grid-template-columns:minmax(0,1fr) max(30%,193px);gap:2.4cqw;margin-top:23px}.book{border-left:1px solid var(--edge);padding-left:2.3cqw}.levels{display:grid;gap:3px;margin:13px 0 16px}.levels .row{padding:6px 10px;font-weight:600;background:light-dark(color-mix(in srgb,currentColor 4%,transparent),color-mix(in srgb,currentColor 7%,transparent));border-radius:4px}.levels .row span+span{color:var(--ink);font-size:13px;font-weight:450}.cta{background:linear-gradient(90deg,light-dark(#a7dff6,#91d5f2),light-dark(#c7c9fa,#b5b9f6));color:light-dark(#213d68,#182d51);width:100%;font-weight:600;min-height:38px;border-radius:8px}.cta:hover{filter:brightness(.96)}
 .plot{height:171px;margin:17px 0 8px}.plot.large{height:245px}.plot svg{width:100%;height:100%;display:block;overflow:visible}.axis{display:flex;justify-content:space-between;color:var(--soft);font-size:12px}.seg{gap:3px;background:var(--rail);padding:3px;border-radius:9px}.seg button{flex:1;white-space:nowrap;color:var(--soft);font-size:13px;padding:5px 12px}.seg .sel{background:var(--panel);box-shadow:0 1px 4px #0002;font-weight:600;color:var(--ink)}
 .line{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:18px 4px;text-align:left;border-radius:0;border-bottom:1px solid var(--edge)}.line:last-child{border:0}.line b{font-size:15px}.line small{display:block;margin-top:3px}.line>span+span{text-align:right}
 .ticket{display:grid;grid-template-columns:1fr 1.08fr;gap:4cqw}.form{align-self:start;padding:20px;border:1px solid var(--edge);border-radius:13px}.step{border-bottom:1px solid var(--edge);padding:13px 0}.step button{padding:6px 9px;background:var(--rail)}.step .row{flex-wrap:nowrap}.step svg{width:15px;height:15px}
@@ -22,9 +24,10 @@ footer{background:var(--rail);border-top:1px solid var(--edge);color:var(--soft)
 @container(max-width:770px){.work{display:block}aside{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px;border:0;border-bottom:1px solid var(--edge)}.watch{text-align:center;margin:0;padding:8px 0}.watch .row{justify-content:center}aside>small,.watch .row span:first-child,.acct,.dots{display:none}nav{width:100%;justify-content:space-evenly;gap:4px;padding:0}section{padding:19px}nav button{font-size:13px}.top{gap:4px;padding:7px}.tab{flex-basis:115px}.op{font-size:12px}.op svg{display:none}}
 @container(max-width:560px){.summary{flex-wrap:wrap;justify-content:flex-start;gap:10px 25px}.summary>div:first-child{width:100%}.duo,.ticket{grid-template-columns:1fr;gap:20px}.book{border:0;padding:0}.watch b{font-size:11px}.plot.large{height:190px}section{padding:15px}.form{padding:13px}.tab{padding:0}.line b{font-size:14px}.seg button{padding:5px 7px}.big{font-size:23px}small{font-size:12px}.title{font-size:16px}}
 @media(max-width:800px){body{padding:1vw}}
-button.wordmark{white-space:nowrap;flex-shrink:0;font-weight:730;font-size:15px;letter-spacing:.022em;gap:5px;padding:3px 6px 3px 4px}
+button.wordmark,dialog h1{color:var(--a);font-family:ui-rounded,system-ui,sans-serif}
+button.wordmark{white-space:nowrap;flex-shrink:0;font-weight:730;font-size:19px;letter-spacing:.022em;gap:5px;padding:3px 6px 3px 4px}
 .wordmark span{font:21px/1.15 "Apple Color Emoji","Segoe UI Emoji",sans-serif}
-dialog{width:min(calc(100vw - 34px),495px);border:1px solid var(--edge);background:var(--panel);color:var(--ink);border-radius:20px;text-align:center;padding:34px 26px 23px;box-shadow:0 15px 64px #09173033}
+dialog{width:min(calc(100vw - 34px),495px);border:1px solid var(--edge);background:var(--panel);color:var(--ink);border-radius:20px;background:linear-gradient(140deg,var(--sky),var(--panel),var(--lilac));text-align:center;padding:34px 26px 23px;box-shadow:0 15px 64px #09173033}
 dialog::backdrop{background:#12233644;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 dialog h1{margin:0;font-size:32px;line-height:1.18;letter-spacing:.015em}
 dialog h2{margin:15px 0 8px;color:var(--a);font-size:21px;line-height:1.35;letter-spacing:-.033em}
@@ -35,9 +38,9 @@ dialog .cta{width:110px;min-height:33px}
 @container(max-width:770px){button.wordmark{font-size:13px;gap:3px}.wordmark span{font-size:17px}}
 </style></head>
 <body>
-<main id="app" aria-label="FOMO 주식 거래 화면 시안"></main>
+<main id="app" aria-label="fomo 주식 거래 화면 시안"></main>
 <dialog id="about" aria-labelledby="about-title" lang="en">
- <h1 id="about-title"><span aria-hidden="true">🫧</span> FOMO</h1>
+ <h1 id="about-title"><span aria-hidden="true">🫧</span> fomo</h1>
  <h2>Freedom of Missing Out.</h2>
  <p>A local-first, extensible personal finance platform for macOS.</p>
  <p class="motto">You don’t have to catch every opportunity.</p>
@@ -60,20 +63,20 @@ const DEMO={
     {"name":"AAPL","symbol":"AAPL","market":"NASDAQ","currency":"USD","price":"222.50","change":"-1.50","tick":"0.01","quantity":"0","average":null}
   ],
   "orders": [
-    {"orderId":"demo-buy-1","symbol":"069500","side":"BUY","status":"NEW","scope":"OPEN","quantity":"5","filled":"0","open":"5","limitPrice":"71000","localTime":"10:32"},
-    {"orderId":"demo-buy-2","symbol":"005930","side":"BUY","status":"FILLED","scope":"CLOSED","quantity":"2","filled":"2","open":"0","limitPrice":"81900","localTime":"09:41"}
+    {"orderId":"demo-buy-1","market":"KOSPI","currency":"KRW","symbol":"069500","side":"BUY","status":"NEW","scope":"OPEN","quantity":"5","filled":"0","open":"5","limitPrice":"71000","localTime":"10:32"},
+    {"orderId":"demo-buy-2","market":"KOSPI","currency":"KRW","symbol":"005930","side":"BUY","status":"FILLED","scope":"CLOSED","quantity":"2","filled":"2","open":"0","limitPrice":"81900","localTime":"09:41"}
   ]
 }
 ;
-const paths={stock:'M3 3v18h18M9 4v3M9 14v3M7 7h4v7H7zM17 6v4M17 16v3M15 10h4v6h-4z',pie:'M12 2v10h10A10 10 0 0 0 12 2M8 3a10 10 0 1 0 13 13H8Z',plus:'M5 12h14M12 5v14',minus:'M5 12h14',x:'M6 6l12 12M18 6L6 18',wallet:'M20 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V5M21 11h-5v5h5',go:'M9 6l6 6-6 6',arrow:'M5 19L19 5M6 5h13v13',new:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'};
+const paths={display:'M2 4h20v13H2zM12 17v3M8 20h8',sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',moon:'M21 14A9 9 0 0 1 10 3a9.3 9.3 0 1 0 11 11Z',stock:'M3 3v18h18M9 4v3M9 14v3M7 7h4v7H7zM17 6v4M17 16v3M15 10h4v6h-4z',pie:'M12 2v10h10A10 10 0 0 0 12 2M8 3a10 10 0 1 0 13 13H8Z',plus:'M5 12h14M12 5v14',minus:'M5 12h14',x:'M6 6l12 12M18 6L6 18',wallet:'M20 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V5M21 11h-5v5h5',go:'M9 6l6 6-6 6',arrow:'M5 19L19 5M6 5h13v13',new:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'};
 const icon=k=>`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[k]}"/></svg>`;
 const root=document.querySelector('main'), stocks=DEMO.instruments, menus=['대시보드','차트','주문','잔고','주문·체결'],spans=['1개월','3개월','6개월','1년'];
 const num=v=>Math.round(v).toLocaleString('ko-KR'),money=(s,v)=>s.currency==='USD'?'$'+Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):num(v)+'원',dir=s=>+s.change>0?'up':'down',sign=s=>+s.change>0?'+':'−',pct=s=>sign(s)+Math.abs(100*s.change/(s.price-s.change)).toFixed(2)+'%';
 const btn=(id,text,cl='',label='')=>`<button data-id="${id}" class="${cl}" ${label?'aria-label="'+label+'"':''}>${text}</button>`,small=s=>`<small>${s}</small>`,row=(a,b,c='')=>`<div class="row ${c}">${a}${b}</div>`;
 let counter=1;
 const fresh=(kind,n)=>({kind,n,menu:0,stock:0,period:1,drafts:{},confirm:false});
-let tabs=[fresh('stock',1),fresh('pie',1)],active=0;
-const name=t=>t.kind==='pie'?'자산관리':t.kind==='new'?'새 탭':'주식 거래'+(t.n>1?' '+t.n:'');
+let tabs=[fresh('stock',1)],active=0;
+const name=t=>t.kind==='new'?'새 탭':'주식 거래'+(t.n>1?' '+t.n:'');
 const stat=(a,b,big=false)=>`<div>${small(a)}<div class="${big?'big':'med'}">${b}</div></div>`;
 const line=(a,b,c,d,id)=>{const value=`<span><b>${a}</b>${small(b)}</span><span><b>${c}</b>${small(d)}</span>`;return id?btn(id,value,'line'):`<div class="line">${value}</div>`};
 const face=s=>`<div class="title">${s.name}　${small(s.currency==='USD'?s.market:s.symbol)}</div>`;
@@ -101,15 +104,25 @@ function ticket(t,s){
  return `<div class="ticket"><div>${face(s)}${price(s)}<div style="margin-top:20px">${book(s)}</div></div><div class="form">${box}</div></div>`;
 }
 function balance(){return stat('보유 주식','17,909,600원',true)+stocks.filter(s=>+s.quantity>0).map((s,i)=>line(s.name,s.quantity+'주 · 평균 '+money(s,s.average),money(s,s.price*s.quantity),'차트 열기 ↗','hold'+i)).join('')+line('현금','KRW','3,090,400원','모의 계좌 01')}
-function history(){return '<div class="title">오늘의 주문</div>'+DEMO.orders.map(o=>{let s=stocks.find(s=>s.symbol===o.symbol);return line(s.name,o.localTime+' · 지정가 매수',o.scope==='OPEN'?'미체결':'체결 완료',o.quantity+'주 · '+money(s,o.limitPrice))}).join('')}
+function history(){return '<div class="title">오늘의 주문</div>'+DEMO.orders.map(o=>{let s=stocks.find(s=>s.market===o.market&&s.symbol===o.symbol);return line(s.name,o.localTime+' · 지정가 매수',o.scope==='OPEN'?'미체결':'체결 완료',o.quantity+'주 · '+money(s,o.limitPrice))}).join('')}
 function workspace(t){
  let s=stocks[t.stock];
  return `<header><div class="acct">${icon('wallet')}${DEMO.accountLabel}</div><nav aria-label="주식 거래 메뉴">${menus.map((m,i)=>btn('menu'+i,m,i===t.menu?'sel':'')).join('')}</nav></header><div class="work"><aside>${small('관심종목')}${stocks.map((s,i)=>btn('stock'+i,'<b>'+s.name+'</b>'+row('<span>'+money(s,s.price)+'</span>','<span class="'+dir(s)+'">'+pct(s)+'</span>'),'watch '+(i===t.stock?'sel':''))).join('')}</aside><section>${[()=>dashboard(s),()=>chart(t,s),()=>ticket(t,s),balance,history][t.menu]()}</section></div>`;
 }
-function solo(t){return '<div class="solo">'+(t.kind==='new'?'<div class="title">새 작업 공간</div>'+btn('make',icon('stock')+'<span><b>주식 거래</b>'+small('대시보드, 차트, 주문, 잔고, 주문·체결')+'</span>','line')+btn('future',icon('pie')+'<span><b>자산관리</b>'+small('향후 기능 · 자리만 표시')+'</span>','line'):'<div class="title">자산관리</div>'+small('향후 추가할 작업 공간입니다. 현재는 주식 거래 탭을 사용할 수 있습니다.')+'<p>'+btn('return','주식 거래 열기'+icon('go'),'link')+'</p>')+'</div>'}
+function solo(){return '<div class="solo"><div class="title">새 작업 공간</div>'+btn('make',icon('stock')+'<span><b>주식 거래</b>'+small('대시보드, 차트, 주문, 잔고, 주문·체결')+'</span>','line')+'</div>'}
+const modes = {
+ '': {icon:'display',name:'시스템 자동 모드',next:'light'},
+ light:{icon:'sun',name:'화이트 모드',next:'dark'},
+ dark:{icon:'moon',name:'다크 모드',next:''}
+};
+const currentMode=()=>modes[document.documentElement.style.colorScheme || ''];
+function modeButton(){
+ const mode=currentMode(), label=mode.name+' · '+modes[mode.next].name+'로 전환';
+ return `<button data-id="mode" class="mode" aria-label="${label}" title="${label}">${icon(mode.icon)}</button>`;
+}
 function draw(){
  let t=tabs[active];
- root.innerHTML=`<div class="top"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><button data-id="about" class="wordmark" aria-label="FOMO 정보" aria-haspopup="dialog" aria-controls="about" title="FOMO 정보"><span aria-hidden="true">🫧</span> FOMO</button><div class="tabs" role="group" aria-label="작업 공간">${tabs.map((x,i)=>'<div class="tab '+(i===active?'sel':'')+'">'+btn('tab'+i,icon(x.kind)+name(x),'op')+btn('close'+i,icon('x'),'x',name(x)+' 닫기')+'</div>').join('')}</div>${btn('new',icon('plus'),'','새 탭')}</div>${t.kind==='stock'?workspace(t):solo(t)}<footer><span>예시 데이터　·　실제 주문 불가</span><span aria-live="polite">${name(t)}${t.kind==='stock'?'　/　'+menus[t.menu]+(t.menu<3?'　/　'+stocks[t.stock].name:''):''}</span></footer>`;
+ root.innerHTML=`<div class="top"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><button data-id="about" class="wordmark" aria-label="fomo 정보" aria-haspopup="dialog" aria-controls="about" title="fomo 정보"><span aria-hidden="true">🫧</span> fomo</button><div class="tabs" role="group" aria-label="작업 공간">${tabs.map((x,i)=>'<div class="tab '+(i===active?'sel':'')+'">'+btn('tab'+i,icon(x.kind)+name(x),'op')+btn('close'+i,icon('x'),'x',name(x)+' 닫기')+'</div>').join('')}</div>${modeButton()}${btn('new',icon('plus'),'','새 탭')}</div>${t.kind==='stock'?workspace(t):solo(t)}<footer><span>예시 데이터　·　실제 주문 불가</span><span aria-live="polite">${name(t)}${t.kind==='stock'?'　/　'+menus[t.menu]+(t.menu<3?'　/　'+stocks[t.stock].name:''):''}</span></footer>`;
  root.querySelectorAll('.op,nav button,.seg button,.watch').forEach(b=>b.setAttribute('aria-pressed',String(b.matches('.sel,.tab.sel .op'))));
  root.querySelector('.tab.sel').scrollIntoView({block:'nearest',inline:'nearest'});
 }
@@ -121,10 +134,9 @@ function action(id){
    return;
  }
  const [,k,n]=id.match(/^([a-z]+)([0-9]*)$/), i=Number(n), t=tabs[active], d=t.drafts[t.stock];
+ if(k==='mode')document.documentElement.style.colorScheme=currentMode().next;
  if(k==='new'){tabs.push(fresh('new',0));active=tabs.length-1}
  if(k==='make')tabs[active]=fresh('stock',++counter);
- if(k==='future')tabs[active]=fresh('pie',1);
- if(k==='return'){let z=tabs.findIndex(x=>x.kind==='stock');if(z>=0)active=z;else tabs[active]=fresh('stock',++counter)}
  if(k==='tab')active=i;
  if(k==='close'){tabs.splice(i,1);if(!tabs.length)tabs.push(fresh('new',0));if(i<active)active--;active=Math.min(active,tabs.length-1)}
  if(k==='menu'){t.menu=i;t.confirm=false}
@@ -132,7 +144,7 @@ function action(id){
  if(k==='period')t.period=i;
  if(k==='qty')d.qty=Math.min(999,Math.max(1,d.qty+(i?1:-1)));
  if(k==='tick')d.ticks=Math.min(50,Math.max(-50,d.ticks+(i?1:-1)));
- if(k==='side'){d.side=i;d.qty=1}
+ if(k==='side')d.side=i;
  if(k==='preview'||k==='back')t.confirm=k==='preview';
  draw()
 }

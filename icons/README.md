@@ -1,8 +1,8 @@
-# 🫧 FOMO · macOS 앱 아이콘
+# 🫧 fomo · macOS 앱 아이콘
 
 **Freedom of Missing Out.** 네 후보 중 사용할 아이콘 한 개를 고른다. 이 폴더는 비교와 보관용이다.
 
-![FOMO 아이콘 비교](FOMO-Icons.png)
+![fomo 아이콘 비교](FOMO-Icons.png)
 
 | 후보 | 금융 기능 | 폴더 |
 |---|---|---|

@@ -13,7 +13,7 @@
     {"name":"AAPL","symbol":"AAPL","market":"NASDAQ","currency":"USD","price":"222.50","change":"-1.50","tick":"0.01","quantity":"0","average":null}
   ],
   "orders": [
-    {"orderId":"demo-buy-1","symbol":"069500","side":"BUY","status":"NEW","scope":"OPEN","quantity":"5","filled":"0","open":"5","limitPrice":"71000","localTime":"10:32"},
-    {"orderId":"demo-buy-2","symbol":"005930","side":"BUY","status":"FILLED","scope":"CLOSED","quantity":"2","filled":"2","open":"0","limitPrice":"81900","localTime":"09:41"}
+    {"orderId":"demo-buy-1","market":"KOSPI","currency":"KRW","symbol":"069500","side":"BUY","status":"NEW","scope":"OPEN","quantity":"5","filled":"0","open":"5","limitPrice":"71000","localTime":"10:32"},
+    {"orderId":"demo-buy-2","market":"KOSPI","currency":"KRW","symbol":"005930","side":"BUY","status":"FILLED","scope":"CLOSED","quantity":"2","filled":"2","open":"0","limitPrice":"81900","localTime":"09:41"}
   ]
 }
