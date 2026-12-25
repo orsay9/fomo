@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>🫧 FOMO · 아이콘 비교</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:3vw;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;background:#f4f7fc;color:#162942}main{max-width:1000px;margin:auto}header,.control{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;justify-content:space-between}h1{font-size:23px;margin:0}header p{margin:0;color:#48627d}header{margin-bottom:26px}
+section{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}a{text-decoration:none;color:inherit;border-radius:16px;display:flex;flex-direction:column;align-items:center;padding:12px 0}a:hover{background:#e2ecff}a img{display:block;width:94%;max-width:192px}a b{margin-top:10px}a small,p{color:#53667d}
+.control{justify-content:center;padding:14px 0;margin:20px 0 10px}.control label{display:flex;gap:14px;align-items:center;font-weight:600}.control output{min-width:55px;font-variant-numeric:tabular-nums}input{width:min(36vw,270px);accent-color:#166bd9}button{border-radius:8px;cursor:pointer;font:inherit;font-size:14px;padding:5px 12px;background:#fff;border:1px solid #ccd8e5;color:inherit}button:hover{background:#e4f1ff}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #1f71ca}
+.dock{display:flex;align-items:center;justify-content:space-evenly;min-height:141px;border-radius:26px;margin:14px 0;background:linear-gradient(130deg,#fff,#dfeaf5);border:1px solid #15253716;box-shadow:0 6px 25px #274e7010}.night{background:linear-gradient(130deg,#394f71,#131c32)}.dock img{width:var(--px,64px);height:auto;max-width:24%}
+footer{font-size:14px;line-height:1.55;text-align:center} @media(max-width:620px){section{grid-template-columns:repeat(2,minmax(0,1fr))}a img{width:96px}.control{gap:8px}.dock{min-height:108px}}
+</style>
+<main>
+<header><h1>🫧 FOMO</h1><p>Freedom of Missing Out.</p></header>
+<section id="options" aria-label="후보별 원본 이미지"></section>
+<div class="control">
+  <label>표시 크기 <input aria-label="아이콘 표시 크기" id="sz" type="range" min="16" max="120" value="64" step="1"><output for="sz" id="value">64px</output></label>
+  <div><button>16</button> <button>32</button> <button>48</button> <button>64</button> <button>96</button></div>
+</div>
+<div class="dock" aria-label="밝은 바탕"></div><div class="dock night" aria-label="어두운 바탕"></div>
+<footer><p>위의 아이콘을 누르면 원본이 열려요. 아래 두 줄에서는 같은 순서로 크기와 대비를 비교할 수 있어요.<br>이 화면은 브라우저에서 본 예시예요. 크기는 CSS 픽셀로 표시해요.</p></footer>
+</main>
+<script>
+const data=[['A','Allocation','자산 배분'],['B','Market','주식 거래'],['C','Growth','자산 증식'],['D','Pocket','지갑']];
+const options=document.getElementById('options'), slider=document.getElementById('sz'), num=document.getElementById('value');
+for(const [letter,name,label] of data){
+ const path=letter+'-'+name;
+ const el=document.createElement('a');
+ el.href=path+'/Original.png';el.innerHTML='<img alt="" src="'+path+'/AppIcon.appiconset/icon_512x512.png"><b>'+letter+' · '+name+'</b><small>'+label+'</small>';options.append(el);
+ for(const shelf of document.querySelectorAll('.dock')){
+ const img=new Image();img.dataset.dir=path;img.alt=letter+' · '+label;shelf.append(img);
+ }
+}
+function resize(){
+ const n=Number(slider.value),px=n*window.devicePixelRatio;
+ document.documentElement.style.setProperty('--px',n+'px');num.value=n+'px';
+ const which=[[16,'16x16'],[32,'16x16@2x'],[64,'32x32@2x'],[128,'128x128'],[256,'128x128@2x'],[512,'512x512'],[1024,'512x512@2x']].find(x=>px<=x[0]);
+ for(const img of document.querySelectorAll('.dock img')){
+  const url=img.dataset.dir+'/AppIcon.appiconset/icon_'+(which?which[1]:'512x512@2x')+'.png';
+  if(img.getAttribute('src')!==url)img.setAttribute('src',url);
+ }
+}
+slider.oninput=resize;document.querySelectorAll('button').forEach(b=>b.onclick=()=>{slider.value=b.innerText;resize()});
+window.onresize=resize;resize();
+</script></html>

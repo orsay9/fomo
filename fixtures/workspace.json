@@ -1,0 +1,19 @@
+{
+  "source": "synthetic",
+  "accountRef": "demo-01",
+  "accountLabel": "모의 계좌 01",
+  "asOf": "2026-12-23T15:20:00+09:00",
+  "baseRate": "1400.00",
+  "cashKRW": "3090400",
+  "cashUSD": "0",
+  "instruments": [
+    {"name":"KODEX 200","symbol":"069500","market":"KOSPI","currency":"KRW","price":"72480","change":"880","tick":"5","quantity":"120","average":"68500"},
+    {"name":"QQQ","symbol":"QQQ","market":"NASDAQ","currency":"USD","price":"540.00","change":"-3.40","tick":"0.01","quantity":"10","average":"520.00"},
+    {"name":"삼성전자","symbol":"005930","market":"KOSPI","currency":"KRW","price":"82600","change":"1100","tick":"100","quantity":"20","average":"85000"},
+    {"name":"AAPL","symbol":"AAPL","market":"NASDAQ","currency":"USD","price":"222.50","change":"-1.50","tick":"0.01","quantity":"0","average":null}
+  ],
+  "orders": [
+    {"orderId":"demo-buy-1","symbol":"069500","side":"BUY","status":"NEW","scope":"OPEN","quantity":"5","filled":"0","open":"5","limitPrice":"71000","localTime":"10:32"},
+    {"orderId":"demo-buy-2","symbol":"005930","side":"BUY","status":"FILLED","scope":"CLOSED","quantity":"2","filled":"2","open":"0","limitPrice":"81900","localTime":"09:41"}
+  ]
+}
