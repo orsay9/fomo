@@ -1,11 +1,49 @@
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
-import type { Snapshot } from './trading/model'
+import type { AccountUpdate, Candle, MarketUpdate, RangeCode, Snapshot, Stock } from './trading/model'
 
 export type Action = 'about' | 'settings' | 'new-tab' | 'close-tab'
 export type Mode = 'light' | 'dark' | 'system'
+export type ViewLocation = Record<string, string>
+export type SavedTab = { moduleId: string; title: string; view?: ViewLocation | null }
 
-export const snapshot = () => invoke<Snapshot>('workspace_snapshot')
+function listen<T>(name: string, handle: (value: T) => void) {
+  return getCurrentWebviewWindow().listen<T>(name, (event) => handle(event.payload))
+}
+
 export const initialMode = () => invoke<Mode>('initial_display_mode')
-export const listenToMenu = (handle: (action: Action) => void) =>
-  getCurrentWebviewWindow().listen<Action>('shell-action', (event) => handle(event.payload))
+export const listenToMenu = (handle: (action: Action) => void) => listen('shell-action', handle)
+export const restore = () => invoke<SavedTab[]>('workspace_restore')
+export const save = (tabs: SavedTab[]) => invoke<void>('workspace_save', { tabs })
+
+export const listenToMarket = (handle: (event: MarketUpdate) => void) => listen('market-updated', handle)
+export const listenToAccount = (handle: (event: AccountUpdate) => void) => listen('account-updated', handle)
+export const snapshot = (workspaceId: string) =>
+  invoke<Snapshot>('workspace_snapshot', { workspaceId, accountRef: 'demo-01' })
+
+type Instrument = Pick<Stock, 'market' | 'symbol'>
+const instrument = ({ market, symbol }: Instrument) => ({ market, symbol })
+export const watch = (workspaceId: string, items: Stock[], active?: Stock) =>
+  invoke('market_watch', {
+    workspaceId,
+    instruments: items.map(instrument),
+    activeBook: active ? instrument(active) : null,
+  })
+export const unwatch = (workspaceId: string) => invoke('market_unwatch', { workspaceId })
+
+export async function chart(item: Instrument, range: RangeCode, signal: AbortSignal) {
+  const candles: Candle[] = []
+  let nextKey: string | null = null
+  do {
+    const result: { candles: Candle[]; nextKey: string | null } = await invoke('market_chart', {
+      ...instrument(item),
+      interval: '1d',
+      range,
+      nextKey,
+    })
+    signal.throwIfAborted()
+    candles.push(...result.candles)
+    nextKey = result.nextKey
+  } while (nextKey)
+  return candles
+}

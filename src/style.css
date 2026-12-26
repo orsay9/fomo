@@ -573,3 +573,14 @@ dl .row:last-child {
     grid-template-columns: 1fr repeat(3, 116px);
   }
 }
+
+.storage-error {
+  background: var(--rail);
+  color: var(--rise);
+  text-align: center;
+  font-size: 13px;
+  line-height: 28px;
+}
+.storage-error ~ .workspace {
+  height: calc(100vh - 83px);
+}

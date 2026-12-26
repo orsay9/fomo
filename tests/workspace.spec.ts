@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { changeTrading, currentDraft, days, pages, startTrading, trend, validate } from '../src/trading/model'
+import { changeTrading, currentDraft, pages, startTrading, validate } from '../src/trading/model'
 import demo from '../fixtures/workspace.json' with { type: 'json' }
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -239,10 +239,16 @@ test('UI-05·09·11 미리보기와 정보창 키보드, 초안, 전송 차단',
   await menu(p, '주문·체결')
   await expect(p.locator('.past')).toHaveCount(2)
   expect(requests).toEqual([])
-  expect(await p.evaluate(() => Reflect.get(window, 'commands').sort())).toEqual([
+  const commands: string[] = await p.evaluate(() => Reflect.get(window, 'commands'))
+  expect([...new Set(commands)].sort()).toEqual([
     'initial_display_mode',
+    'market_chart',
+    'market_watch',
+    'workspace_restore',
+    'workspace_save',
     'workspace_snapshot',
   ])
+  expect(await snapshotCount(p)).toBe(1)
 })
 
 test('UI-12 모듈 등록과 메뉴 이벤트, 마지막 탭 닫기', async ({ page: p }) => {
@@ -290,12 +296,20 @@ test('UI-10·14 시스템, 수동 모드, 창 간 동기화와 재시작', async
   await expect(mode).toHaveAttribute('title', /^시스템 자동/)
 })
 
-test('합성 일봉의 길이와 날짜 축', () => {
-  for (const range of Object.keys(days) as (keyof typeof days)[]) {
-    const series = () => trend(demo.instruments[0], range, demo.asOf)
-    expect(series().values).toHaveLength(days[range])
-    expect(series()).toEqual(series())
-    expect(new Set(series().labels).size).toBe(4)
+test('합성 일봉의 길이와 날짜 축', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await menu(p, '차트')
+  for (const [name, count] of [
+    ['1개월', 21],
+    ['3개월', 62],
+    ['6개월', 126],
+    ['1년', 250],
+  ] as const) {
+    await button(p, name).click()
+    const image = p.getByRole('img', { name: 'KODEX 200 ' + name + ' 합성 일봉 차트' })
+    const path = await image.locator('path').last().getAttribute('d')
+    expect(path!.split(' L')).toHaveLength(count)
+    expect(new Set(await image.locator('.row span').allTextContents()).size).toBe(4)
   }
 })
 
@@ -465,3 +479,205 @@ for (const [width, height] of [
       }
     })
   }
+
+const calls = (p: Page, name: string) =>
+  p.evaluate((cmd) => {
+    const calls: { command: string; args: Record<string, unknown> }[] = Reflect.get(window, 'calls')
+    return calls.filter((call) => call.command === cmd).map((call) => call.args)
+  }, name)
+
+const tick = (p: Page, revision: number, price: string, sessionId = 'demo-s1') =>
+  p.evaluate(
+    ({ revision, price, sessionId }) =>
+      Reflect.get(window, 'emit')('market-updated', {
+        market: 'KOSPI',
+        symbol: '069500',
+        currency: 'KRW',
+        price,
+        change: '885',
+        sessionId,
+        revision,
+        dataAt: '2026-12-23T15:20:01+09:00',
+      }),
+    { revision, price, sessionId },
+  )
+
+test('UI-06 호가가 비면 가격을 생성하지 않고 다시 조회한다', async ({ page: p }) => {
+  await p.goto('/tests/?empty')
+  await expect(p.getByText('호가가 없습니다.', { exact: false })).toBeVisible()
+  await expect(p.locator('.level')).toHaveCount(0)
+  await button(p, '다시 조회').click()
+  await expect(p.locator('.level')).toHaveCount(6)
+  expect(await snapshotCount(p)).toBe(2)
+})
+
+test('UI-06 지연과 오류를 구분하고 마지막 응답과 초안을 보존한다', async ({ page: p }) => {
+  await p.clock.install()
+  await p.goto('/tests/')
+  await menu(p, '주문')
+  await quantity(p).fill('12')
+  await p.clock.runFor(7000)
+  await expect(p.getByRole('alert')).toContainText('지연')
+  await button(p, '다시 시도').click()
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await expect(quantity(p)).toHaveValue('12')
+})
+
+test('UI-07 탭별 수요 해제와 남은 탭의 종목·계좌 갱신', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await expect(p.locator('.summary')).toBeVisible()
+  const first = (await calls(p, 'market_watch'))[0].workspaceId
+  await button(p, '새 탭').click()
+  await button(p, '주식 거래').click()
+  await expect(p.locator('.summary')).toHaveCount(2)
+  await button(p, '주식 거래 닫기').click()
+  await expect.poll(() => calls(p, 'market_unwatch')).toEqual([{ workspaceId: first }])
+  await tick(p, 2, '72485')
+  await expect(p.locator('.quote b')).toHaveText('72,485원')
+  await p.evaluate(() =>
+    Reflect.get(window, 'emit')('account-updated', {
+      accountRef: 'demo-01',
+      revision: 2,
+      sessionId: 'demo-s1',
+      dataAt: '2026-12-23T15:20:01+09:00',
+      summary: { stocks: '17910200', cash: '3090400', total: '21000600' },
+    }),
+  )
+  await expect(p.locator('.summary')).toContainText('21,000,600원')
+  await expect(p.locator('footer')).toContainText('15:20:01')
+  await button(p, '주식 거래 2 닫기').click()
+  await expect.poll(async () => (await calls(p, 'market_unwatch')).length).toBe(2)
+})
+
+test('UI-18 중복·역순·다른 세션은 폐기하고 누락과 복귀는 한 번씩 재조회한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await menu(p, '주문')
+  await quantity(p).fill('10')
+  await tick(p, 2, '72485')
+  await tick(p, 2, '72490')
+  await tick(p, 1, '72495')
+  await tick(p, 3, '72500', 'old')
+  await expect(p.locator('.quote b')).toHaveText('72,485원')
+  await expect(p.locator('.total')).toHaveText('724,800원')
+  expect(await snapshotCount(p)).toBe(1)
+  await p.evaluate(() => Reflect.get(window, 'setRevision')(5))
+  await tick(p, 5, '72505')
+  await expect(p.locator('.quote b')).toHaveText('72,480원')
+  await tick(p, 6, '72490')
+  await expect(p.locator('.quote b')).toHaveText('72,490원')
+  await preview(p).click()
+  await expect(p.getByRole('dialog')).toBeVisible()
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await expect(quantity(p)).toHaveValue('10')
+  expect(await snapshotCount(p)).toBe(3)
+  expect((await calls(p, 'market_watch')).length).toBe(3)
+})
+
+test('UI-18 늦은 일봉은 마지막 선택을 덮어쓰지 않는다', async ({ page: p }) => {
+  await p.goto('/tests/?late')
+  await menu(p, '차트')
+  await stock(p, 'QQQ')
+  await expect(p.getByText('차트를 불러오는 중입니다.')).toBeVisible()
+  await button(p, '1년').click()
+  const graph = p.getByRole('img', { name: 'QQQ 1년 합성 일봉 차트' })
+  await expect(graph).toBeVisible()
+  await p.evaluate(() => window.dispatchEvent(new Event('finish-chart')))
+  expect((await graph.locator('path').last().getAttribute('d'))!.split(' L')).toHaveLength(250)
+})
+
+test('UI-10·19 두 탭의 조회 위치만 복원하고 초안과 미리보기는 폐기한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await menu(p, '주문')
+  await quantity(p).fill('47')
+  await button(p, '매도').click()
+  await button(p, '새 탭').click()
+  await button(p, '주식 거래').click()
+  await stock(p, 'QQQ')
+  await menu(p, '차트')
+  await button(p, '1년').click()
+  await button(p, '작업 공간 주식 거래').click()
+  await preview(p).click()
+  const writes = await calls(p, 'workspace_save')
+  expect(writes.at(-1)?.tabs).toEqual([
+    {
+      moduleId: 'trading',
+      title: '주식 거래',
+      view: { market: 'KOSPI', symbol: '069500', range: '3m', page: 'dashboard' },
+    },
+    {
+      moduleId: 'trading',
+      title: '주식 거래 2',
+      view: { market: 'NASDAQ', symbol: 'QQQ', range: '1y', page: 'chart' },
+    },
+  ])
+  expect(JSON.stringify(writes)).not.toMatch(/draft|quantity|preview|accountRef|price|side/)
+  await p.reload()
+  await expect(p.locator('.tab')).toHaveCount(2)
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await expect(button(p, '거래 메뉴 대시보드')).toHaveAttribute('aria-pressed', 'true')
+  await menu(p, '주문')
+  await expect(quantity(p)).toHaveValue('1')
+  await expect(button(p, '매수')).toHaveAttribute('aria-pressed', 'true')
+  await button(p, '작업 공간 주식 거래 2').click()
+  await expect(p.getByRole('img')).toHaveAccessibleName('QQQ 1년 합성 일봉 차트')
+})
+
+test('UI-19 미지원 버전과 저장 실패를 구별하고 셸을 유지한다', async ({ page: p }) => {
+  for (const [scenario, message] of [
+    ['newer', '최신 버전'],
+    ['readonly', '저장 공간'],
+  ]) {
+    await p.goto('/tests/?' + scenario)
+    await expect(p.getByRole('alert')).toContainText(message)
+    await menu(p, '잔고')
+    await expect(p.getByText('17,909,600원')).toBeVisible()
+    await action(p, 'settings')
+    await expect(p.getByRole('dialog')).toBeVisible()
+    if (scenario === 'newer') expect(await calls(p, 'workspace_save')).toEqual([])
+  }
+})
+
+test('UI-06 지연 후 재시도보다 늦은 최초 조회는 폐기한다', async ({ page: p }) => {
+  await p.clock.install()
+  await p.goto('/tests/?timeout')
+  await expect(p.getByRole('status')).toContainText('불러오는 중')
+  await p.clock.runFor(7000)
+  await expect(p.getByRole('alert')).toContainText('지연')
+  await button(p, '다시 시도').click()
+  await expect(p.locator('.summary')).toContainText('21,000,000원')
+  await p.evaluate(() => window.dispatchEvent(new Event('finish-first')))
+  await p.clock.runFor(100)
+  await expect(p.locator('.summary')).toContainText('21,000,000원')
+  expect(await snapshotCount(p)).toBe(2)
+})
+
+test('UI-07 절전으로 타이머가 멈췄다가 재개되면 조회와 구독을 다시 구성한다', async ({ page: p }) => {
+  await p.clock.install()
+  await p.goto('/tests/')
+  await menu(p, '주문')
+  await quantity(p).fill('20')
+  await preview(p).click()
+  await expect(p.getByRole('dialog')).toBeVisible()
+  const before = (await calls(p, 'market_watch')).length
+  await p.clock.fastForward(60000)
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await expect(quantity(p)).toHaveValue('20')
+  await expect.poll(() => snapshotCount(p)).toBe(2)
+  await expect.poll(async () => (await calls(p, 'market_watch')).length).toBe(before + 1)
+})
+
+test('UI-18 현재가 이벤트가 마지막 봉만 갱신하고 다음 주문의 시작 가격이 된다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  const line = p.getByRole('img').locator('path').last()
+  const before = await line.getAttribute('d')
+  await tick(p, 2, '72485')
+  await expect(line).not.toHaveAttribute('d', before!)
+  expect(await calls(p, 'market_chart')).toHaveLength(1)
+  await menu(p, '주문')
+  const price = p.getByRole('textbox', { name: '지정가, KRW' })
+  await expect(price).toHaveValue('72485')
+  await tick(p, 3, '72490')
+  await expect(p.locator('.quote b')).toHaveText('72,490원')
+  await expect(price).toHaveValue('72485')
+})

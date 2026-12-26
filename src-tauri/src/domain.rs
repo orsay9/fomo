@@ -1,9 +1,28 @@
+pub mod market;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Failure {
+    pub code: &'static str,
+    pub reason: &'static str,
+}
+
+impl Failure {
+    pub const fn new(code: &'static str, reason: &'static str) -> Self {
+        Self { code, reason }
+    }
+    pub const fn invalid(reason: &'static str) -> Self {
+        Self::new("INVALID_ARGUMENT", reason)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Failure>;
+
 pub const DEMO: &str = include_str!("../../fixtures/workspace.json");
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
     source: String,
@@ -19,7 +38,7 @@ pub struct Account {
     orders: Vec<PastOrder>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Instrument {
     market: String,
     symbol: String,
@@ -30,9 +49,11 @@ struct Instrument {
     tick: String,
     quantity: String,
     average: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    book: Option<Vec<Level>>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PastOrder {
     order_id: String,
@@ -49,14 +70,14 @@ struct PastOrder {
     local_time: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Snapshot {
     #[serde(flatten)]
     account: Account,
     summary: Summary,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Summary {
     stocks: String,
     cash: String,
@@ -83,8 +104,18 @@ fn units(text: &str, currency: &str) -> Option<i128> {
     }
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+struct Level {
+    side: String,
+    price: String,
+    quantity: String,
+}
+
 pub fn snapshot(data: &str) -> Option<Snapshot> {
-    let account: Account = serde_json::from_str(data).ok()?;
+    evaluate(serde_json::from_str(data).ok()?)
+}
+
+fn evaluate(account: Account) -> Option<Snapshot> {
     if account.source != "synthetic" || account.instruments.is_empty() {
         return None;
     }

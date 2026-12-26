@@ -1,11 +1,15 @@
-import { useReducer } from 'react'
+import { useEffect, useEffectEvent, useReducer } from 'react'
+import type { WorkspaceProps } from '../shell/AppShell'
+import { unwatch, watch } from '../desktop'
+import { reload, watchFailed } from './account'
 import { Icon } from '../shell/Controls'
 import { Book, Quote, Trend } from './Market'
 import { Order } from './Order'
 import {
   changeTrading,
   currentDraft,
-  days,
+  rangeCodes,
+  pageCodes,
   exchangeRate,
   money,
   pages,
@@ -18,11 +22,58 @@ import {
   type Snapshot,
 } from './model'
 
-export function Trading({ account }: { account: Snapshot }) {
-  const [state, change] = useReducer(changeTrading, account.instruments[0], startTrading)
-  const { item, page, range } = state
-  const navigate = (page: Page) => change({ page })
-  const { summary, asOf } = account
+type TradingProps = WorkspaceProps & { account: Snapshot; refresh: number; message: string; retry: boolean }
+
+export function Trading({
+  account,
+  workspaceId,
+  initialView,
+  active,
+  onNavigate,
+  refresh,
+  message,
+  retry,
+}: TradingProps) {
+  const [state, change] = useReducer(changeTrading, account, (initial) => {
+    const stock = initial.instruments.find(
+      (s) => s.symbol === initialView?.symbol && s.market === initialView?.market,
+    )
+    return {
+      ...startTrading(stock ?? initial.instruments[0]),
+      page: pages.find((page) => pageCodes[page] === initialView?.page) ?? '대시보드',
+      range:
+        (Object.keys(rangeCodes) as Range[]).find((range) => rangeCodes[range] === initialView?.range) ??
+        '3개월',
+    }
+  })
+  const { page, range } = state
+  const item = account.instruments.find((s) => stockKey(s) === stockKey(state.item)) ?? state.item
+  function navigate(page: Page) {
+    if (page === '주문') change({ draft: currentDraft({ ...state, item }) })
+    change({ page })
+  }
+  const { summary } = account
+  const { market, symbol } = item
+  const book = active && (page === '대시보드' || page === '주문')
+  const subscribe = useEffectEvent(() => watch(workspaceId, account.instruments, book ? item : undefined))
+  useEffect(() => {
+    let disposed = false
+    void subscribe().catch(() => {
+      if (!disposed) watchFailed()
+    })
+    return () => {
+      disposed = true
+    }
+  }, [workspaceId, market, symbol, book, refresh])
+  useEffect(
+    () => () => {
+      void unwatch(workspaceId).catch(() => {})
+    },
+    [workspaceId],
+  )
+  useEffect(() => {
+    onNavigate(workspaceId, { market, symbol, page: pageCodes[page], range: rangeCodes[range] })
+  }, [workspaceId, market, symbol, page, range, onNavigate])
   const rate = '환산 기준　1 USD = ' + exchangeRate(account.baseRate)
   function content() {
     switch (page) {
@@ -52,7 +103,7 @@ export function Trading({ account }: { account: Snapshot }) {
                     차트 열기　↗
                   </button>
                 </div>
-                <Trend item={item} range="3개월" asOf={asOf} />
+                <Trend item={item} range="3개월" refresh={refresh} />
               </section>
               <div className="depth">
                 <Book item={item} />
@@ -70,7 +121,7 @@ export function Trading({ account }: { account: Snapshot }) {
               <Quote item={item} />
               <div>
                 <div className="segments" role="group" aria-label="차트 기간">
-                  {(Object.keys(days) as Range[]).map((period) => (
+                  {(Object.keys(rangeCodes) as Range[]).map((period) => (
                     <button
                       key={period}
                       aria-pressed={period === range}
@@ -85,12 +136,13 @@ export function Trading({ account }: { account: Snapshot }) {
                 </button>
               </div>
             </div>
-            <Trend item={item} range={range} asOf={asOf} />
+            <Trend item={item} range={range} refresh={refresh} />
           </>
         )
       case '주문':
         return (
           <Order
+            key={message ? 'interrupted' : refresh}
             item={item}
             account={account.accountLabel}
             draft={currentDraft(state)}
@@ -189,7 +241,15 @@ export function Trading({ account }: { account: Snapshot }) {
       </aside>
       <main>{content()}</main>
       <footer className="row">
-        <span>모의 계좌　·　실제 주문 불가</span>
+        <span>
+          모의 계좌　·　실제 주문 불가　·　{account.dataAt.slice(11, 19)} 기준
+          {message && <span role={retry ? 'alert' : 'status'}>　{message}</span>}
+          {retry && (
+            <button className="link" onClick={reload}>
+              다시 시도
+            </button>
+          )}
+        </span>
         <span aria-live="polite">
           주식 거래　/　{page}
           {pages.indexOf(page) < 3 && '　/　' + item.name}

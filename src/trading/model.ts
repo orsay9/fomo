@@ -1,14 +1,33 @@
 import type demo from '../../fixtures/workspace.json'
 
-export type Snapshot = typeof demo & { summary: { stocks: string; cash: string; total: string } }
-export type Stock = Snapshot['instruments'][number]
+type Stamp = { sessionId: string; revision: number; dataAt: string }
+type Summary = { stocks: string; cash: string; total: string }
+type Level = { side: 'ASK' | 'BID'; price: string; quantity: string }
+export type Stock = (typeof demo)['instruments'][number] & { book?: Level[] }
+export type Snapshot = Omit<typeof demo, 'instruments'> &
+  Stamp & {
+    workspaceId: string
+    summary: Summary
+    instruments: Stock[]
+  }
+export type MarketUpdate = Stamp & Pick<Stock, 'market' | 'symbol' | 'currency' | 'price' | 'change' | 'book'>
+export type AccountUpdate = Stamp & { accountRef: string; summary: Summary }
+export type Candle = { date: string; close: string }
 export const pages = ['대시보드', '차트', '주문', '잔고', '주문·체결'] as const
 export type Page = (typeof pages)[number]
-export const days = { '1개월': 21, '3개월': 62, '6개월': 126, '1년': 250 }
-export type Range = keyof typeof days
+export const rangeCodes = { '1개월': '1m', '3개월': '3m', '6개월': '6m', '1년': '1y' } as const
+export type Range = keyof typeof rangeCodes
+export type RangeCode = (typeof rangeCodes)[Range]
+export const pageCodes = {
+  대시보드: 'dashboard',
+  차트: 'chart',
+  주문: 'dashboard',
+  잔고: 'balance',
+  '주문·체결': 'orders',
+}
 export type Draft = { side: '매수' | '매도'; price: string; quantity: string }
 
-export const stockKey = (stock: Stock) => stock.market + ':' + stock.symbol
+export const stockKey = (stock: Pick<Stock, 'market' | 'symbol'>) => stock.market + ':' + stock.symbol
 
 interface TradingState {
   item: Stock
@@ -97,24 +116,14 @@ export function stepValue(value: bigint, increment: bigint, direction: 1n | -1n)
   return next > 0n ? next : null
 }
 
-export function trend(item: Stock, range: Range, asOf: string) {
-  const count = days[range]
-  let seed = count
-  for (const byte of new TextEncoder().encode(item.symbol)) seed = (seed * 31 + byte) % 2147483647
-  let value = 0
-  const direction = item.change.startsWith('-') ? -1 : 1
-  const values = Array.from({ length: count }, (_, i) => {
-    seed = (seed * 16807) % 2147483647
-    value = value * 0.84 + (seed / 2147483647 - 0.5) * 0.92
-    const t = i / (count - 1)
-    return value + direction * (3 * t + 0.35 * Math.sin(t * 19))
-  })
-  const labels = [-3, -2, -1, 0].map((offset) => {
-    const date = new Date(asOf.slice(0, 10))
-    if (range === '1개월') date.setUTCDate(date.getUTCDate() + offset * 10)
-    else date.setUTCMonth(date.getUTCMonth() + offset * (range === '1년' ? 4 : range === '6개월' ? 2 : 1))
-    const month = date.getUTCMonth() + 1
-    return range === '1년' ? (date.getUTCFullYear() % 100) + '.' + month : month + '.' + date.getUTCDate()
+export function trend(candles: Candle[], range: Range, currentPrice: string) {
+  const values = candles.map((candle, index) =>
+    Number(index === candles.length - 1 ? currentPrice : candle.close),
+  )
+  const labels = [0, 1, 2, 3].map((index) => {
+    const date = candles[Math.round(((candles.length - 1) * index) / 3)].date
+    const [year, month, day] = date.split('-').map(Number)
+    return range === '1년' ? (year % 100) + '.' + month : month + '.' + day
   })
   return { values, labels }
 }

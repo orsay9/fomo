@@ -7,6 +7,7 @@ import './style.css'
 const modules = [
   {
     id: 'trading',
+    persistent: true,
     title: '주식 거래',
     icon: <Icon name="stock" />,
     View: TradingWorkspace,

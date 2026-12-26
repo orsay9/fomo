@@ -1,24 +1,44 @@
 import {
+  useCallback,
   useEffect,
+  useRef,
   useEffectEvent,
   useLayoutEffect,
   useState,
   type ComponentType,
   type ReactNode,
 } from 'react'
-import { initialMode, listenToMenu, type Action, type Mode } from '../desktop'
+import {
+  initialMode,
+  listenToMenu,
+  restore,
+  save,
+  type Action,
+  type Mode,
+  type ViewLocation,
+  type SavedTab,
+} from '../desktop'
 import { Icon, Sheet } from './Controls'
+
+export interface WorkspaceProps {
+  workspaceId: string
+  active: boolean
+  initialView?: ViewLocation
+  onNavigate: (id: string, view: ViewLocation) => void
+}
 
 export interface WorkspaceModule {
   id: string
   title: string
+  persistent?: boolean
   icon: ReactNode
-  View: ComponentType<{ workspaceId: string }>
+  View: ComponentType<WorkspaceProps>
 }
 interface Tab {
   id: string
   title: string
   module?: WorkspaceModule
+  view?: ViewLocation
 }
 const makeTab = (module?: WorkspaceModule): Tab => ({
   id: crypto.randomUUID(),
@@ -82,18 +102,73 @@ function Wordmark() {
   )
 }
 
+function storageMessage(error: unknown) {
+  return (error as { code?: string })?.code === 'UNSUPPORTED_VERSION'
+    ? '저장된 탭을 열려면 더 최신 버전의 앱이 필요합니다.'
+    : '탭을 저장할 수 없습니다. 저장 공간과 권한을 확인하세요.'
+}
+
 export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
-  const [tabs, setTabs] = useState(() => [makeTab(modules[0])])
-  const [active, select] = useState(tabs[0].id)
+  const [tabs, setTabs] = useState<Tab[]>([])
+  const [active, select] = useState('')
   const [sheet, setSheet] = useState<'about' | 'settings' | null>(null)
-  const [counts, setCounts] = useState<Record<string, number>>(() =>
-    modules.length ? { [modules[0].id]: 1 } : {},
-  )
+  const [storageError, setStorageError] = useState('')
+  const [writable, setWritable] = useState(false)
+  const hasStorage = modules.some((module) => module.persistent)
+  const writes = useRef(Promise.resolve())
+  const previous = useRef('')
+
+  useEffect(() => {
+    let disposed = false
+    function start(saved: SavedTab[], error?: string) {
+      if (disposed) return
+      const loaded = saved.flatMap((record) => {
+        const module = modules.find((m) => m.id === record.moduleId)
+        return module ? [{ ...makeTab(module), title: record.title, view: record.view ?? undefined }] : []
+      })
+      const initial = loaded.length ? loaded : [makeTab(modules[0])]
+      setTabs((existing) => [...initial, ...existing])
+      select((id) => id || initial[0].id)
+      previous.current = JSON.stringify(saved)
+      if (error) setStorageError(error)
+      else setWritable(hasStorage)
+    }
+    if (!hasStorage) start([])
+    else
+      void restore().then(
+        (rows) => start(rows),
+        (error) => start([], storageMessage(error)),
+      )
+    return () => {
+      disposed = true
+    }
+  }, [modules, hasStorage])
+
+  useEffect(() => {
+    if (!writable) return
+    const saved = tabs.flatMap(({ module, title, view }) =>
+      module?.persistent ? [{ moduleId: module.id, title, view: view ?? null }] : [],
+    )
+    const key = JSON.stringify(saved)
+    if (previous.current === key) return
+    previous.current = key
+    // 순서대로 기록해 늦게 끝난 이전 화면이 마지막 위치를 덮어쓰지 않게 한다.
+    writes.current = writes.current
+      .then(() => save(saved))
+      .then(
+        () => setStorageError(''),
+        (error) => setStorageError(storageMessage(error)),
+      )
+  }, [tabs, writable])
+
+  const onNavigate = useCallback((id: string, view: ViewLocation) => {
+    setTabs((current) => current.map((tab) => (tab.id === id ? { ...tab, view } : tab)))
+  }, [])
 
   function choose(module: WorkspaceModule) {
-    const count = (counts[module.id] ?? 0) + 1
-    setCounts({ ...counts, [module.id]: count })
-    const title = module.title + (count > 1 ? ' ' + count : '')
+    const titles = new Set(tabs.map((tab) => tab.title))
+    let title = module.title
+    for (let count = 2; titles.has(title); count++) title = module.title + ' ' + count
     setTabs(tabs.map((tab) => (tab.id === active && !tab.module ? { ...tab, module, title } : tab)))
   }
 
@@ -111,7 +186,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
       const tab = makeTab()
       setTabs([...tabs, tab])
       select(tab.id)
-    } else if (action === 'close-tab') close(active)
+    } else if (action === 'close-tab' && active) close(active)
     else if (action === 'settings' || action === 'about') setSheet(action)
   }
 
@@ -159,10 +234,15 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
           <Icon name="plus" />
         </button>
       </header>
-      {tabs.map(({ id, module }) => (
+      {storageError && (
+        <div className="storage-error" role="alert">
+          {storageError}
+        </div>
+      )}
+      {tabs.map(({ id, module, view }) => (
         <div key={id} className="workspace" hidden={id !== active}>
           {module ? (
-            <module.View workspaceId={id} />
+            <module.View workspaceId={id} active={id === active} initialView={view} onNavigate={onNavigate} />
           ) : (
             <div className="center">
               <h2>새 작업 공간</h2>

@@ -1,4 +1,11 @@
 mod domain;
+mod storage;
+
+use domain::market::{Chart, InstrumentId, Market, Subscription, Workspace};
+use domain::{Failure, Result};
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
+use storage::{Storage, Tab};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{
@@ -6,23 +13,143 @@ use tauri::{
     AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder,
 };
 
-fn check_window(window: &WebviewWindow) -> Result<(), &'static str> {
+fn check_window(window: &WebviewWindow) -> Result<()> {
     let label = window.label();
-    if label == "main" || label.starts_with("workspace-") {
+    if label == "main"
+        || label
+            .strip_prefix("workspace-")
+            .is_some_and(|n| n.parse::<usize>().is_ok())
+    {
         Ok(())
     } else {
-        Err("INVALID_WINDOW")
+        Err(Failure::new("FORBIDDEN", "INVALID_WINDOW"))
+    }
+}
+
+struct Core(Mutex<Result<Market>>);
+
+impl Core {
+    fn access<T>(&self, read: impl FnOnce(&mut Market) -> Result<T>) -> Result<T> {
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| Failure::new("UNAVAILABLE", "CORE"))?;
+        read(state.as_mut().map_err(|e| *e)?)
+    }
+
+    fn remove_window(&self, label: &str) {
+        let _ = self.access(|market| {
+            market.remove_window(label);
+            Ok(())
+        });
     }
 }
 
 #[tauri::command]
-fn workspace_snapshot(window: WebviewWindow) -> Result<domain::Snapshot, &'static str> {
+fn workspace_snapshot(
+    window: WebviewWindow,
+    workspace_id: String,
+    account_ref: String,
+) -> Result<Workspace> {
     check_window(&window)?;
-    domain::snapshot(domain::DEMO).ok_or("INVALID_SNAPSHOT")
+    window
+        .state::<Core>()
+        .access(|market| market.snapshot(workspace_id, &account_ref))
 }
 
 #[tauri::command]
-fn initial_display_mode(window: WebviewWindow) -> Result<String, &'static str> {
+fn market_watch(
+    window: WebviewWindow,
+    workspace_id: String,
+    instruments: Vec<InstrumentId>,
+    active_book: Option<InstrumentId>,
+) -> Result<Subscription> {
+    check_window(&window)?;
+    window
+        .state::<Core>()
+        .access(|market| market.watch(window.label(), workspace_id, instruments, active_book))
+}
+
+#[tauri::command]
+fn market_unwatch(window: WebviewWindow, workspace_id: String) -> Result<Subscription> {
+    check_window(&window)?;
+    window
+        .state::<Core>()
+        .access(|market| market.unwatch(window.label(), workspace_id))
+}
+
+#[tauri::command]
+fn market_chart(
+    window: WebviewWindow,
+    market: String,
+    symbol: String,
+    interval: String,
+    range: String,
+    next_key: Option<String>,
+) -> Result<Chart> {
+    check_window(&window)?;
+    window
+        .state::<Core>()
+        .access(|core| core.chart(InstrumentId { market, symbol }, &interval, &range, next_key))
+}
+
+async fn storage_task<T: Send + 'static>(
+    window: WebviewWindow,
+    task: impl FnOnce(Storage) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let failure = Failure::new("STORAGE_UNAVAILABLE", "WORKSPACE");
+    tauri::async_runtime::spawn_blocking(move || {
+        let directory = window.path().app_data_dir().map_err(|_| failure)?;
+        task(Storage::open(&directory)?)
+    })
+    .await
+    .map_err(|_| failure)?
+}
+
+#[tauri::command]
+async fn workspace_restore(window: WebviewWindow) -> Result<Vec<Tab>> {
+    check_window(&window)?;
+    if window.label() != "main" {
+        return Ok(vec![]);
+    }
+    storage_task(window, |storage| storage.load()).await
+}
+
+#[tauri::command]
+async fn workspace_save(window: WebviewWindow, tabs: Vec<Tab>) -> Result<()> {
+    check_window(&window)?;
+    if window.label() != "main" {
+        return Ok(());
+    }
+    storage_task(window, move |mut storage| storage.save(&tabs)).await
+}
+
+fn start_updates(app: AppHandle, stop: mpsc::Receiver<()>) {
+    std::thread::spawn(move || {
+        while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(Duration::from_secs(1)) {
+            let Ok(Some(updates)) = app.state::<Core>().access(Market::tick) else {
+                continue;
+            };
+            // 창에 알리는 동안 공유 조회 잠금을 유지하지 않는다.
+            for (quote, windows) in updates.markets {
+                for label in windows {
+                    let _ =
+                        app.emit_to(EventTarget::webview_window(label), "market-updated", &quote);
+                }
+            }
+            for label in updates.windows {
+                let _ = app.emit_to(
+                    EventTarget::webview_window(label),
+                    "account-updated",
+                    &updates.account,
+                );
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn initial_display_mode(window: WebviewWindow) -> Result<String> {
     check_window(&window)?;
     #[cfg(target_os = "macos")]
     {
@@ -89,7 +216,25 @@ fn new_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    let (shutdown, stop) = mpsc::channel();
     tauri::Builder::default()
+        .manage(Core(Mutex::new(Market::new(
+            uuid::Uuid::new_v4().to_string(),
+        ))))
+        .setup(move |app| {
+            start_updates(app.handle().clone(), stop);
+            Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                webview.state::<Core>().remove_window(webview.label());
+            }
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<Core>().remove_window(window.label());
+            }
+        })
         .menu(menu)
         .on_menu_event(|app, event| {
             let action = event.id().as_ref();
@@ -113,11 +258,19 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace_snapshot,
+            workspace_restore,
+            workspace_save,
+            market_watch,
+            market_unwatch,
+            market_chart,
             initial_display_mode
         ])
         .build(tauri::generate_context!())
         .expect("앱을 시작할 수 없습니다.")
-        .run(|_app, _event| {
+        .run(move |_app, _event| {
+            if matches!(_event, tauri::RunEvent::Exit) {
+                let _ = shutdown.send(());
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows: false,

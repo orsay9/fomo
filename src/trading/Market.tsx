@@ -1,5 +1,7 @@
-import { useId } from 'react'
-import { money, quote, trend, units, type Stock, type Range } from './model'
+import { useEffect, useId, useState } from 'react'
+import { chart } from '../desktop'
+import { reload } from './account'
+import { money, quote, rangeCodes, trend, units, type Stock, type Range, type Candle } from './model'
 
 export function Quote({ item }: { item: Stock }) {
   const { price, tint, delta, percent } = quote(item)
@@ -25,17 +27,25 @@ export function Book({ item }: { item: Stock }) {
         <strong>호가</strong>
         <span className="muted">잔량 (주)</span>
       </div>
-      {[2411, 1420, 836, 1058, 2264, 1320].map((size, i) => {
-        const price = money(
-          units(item.price, currency) + BigInt(3 - i) * units(item.tick, currency),
-          currency,
-        )
+      {!item.book && <div className="muted">호가를 불러오는 중입니다.</div>}
+      {item.book?.length === 0 && (
+        <div className="muted">
+          호가가 없습니다.{' '}
+          <button className="link" onClick={reload}>
+            다시 조회
+          </button>
+        </div>
+      )}
+      {item.book?.map((level, i) => {
+        const price = money(units(level.price, currency), currency)
+        const size = BigInt(level.quantity)
+        const ask = level.side === 'ASK'
         return (
           <div
             key={i}
-            className={'row level ' + (i < 3 ? 'ask' : 'bid')}
+            className={'row level ' + (ask ? 'ask' : 'bid')}
             role="group"
-            aria-label={(i < 3 ? '매도' : '매수') + ' 호가 ' + price + ', 잔량 ' + size + '주'}
+            aria-label={(ask ? '매도' : '매수') + ' 호가 ' + price + ', 잔량 ' + size + '주'}
           >
             <strong>{price}</strong>
             {size.toLocaleString('ko-KR')}
@@ -46,9 +56,50 @@ export function Book({ item }: { item: Stock }) {
   )
 }
 
-export function Trend({ item, range, asOf }: { item: Stock; range: Range; asOf: string }) {
+type TrendProps = { item: Stock; range: Range; refresh: number }
+
+export function Trend(props: TrendProps) {
+  const { item, range, refresh } = props
+  return <Series key={[item.market, item.symbol, range, refresh].join(':')} {...props} />
+}
+
+function Series({ item, range }: TrendProps) {
   const id = useId()
-  const { values, labels } = trend(item, range, asOf)
+  const [candles, setCandles] = useState<Candle[]>()
+  const [failed, setFailed] = useState(false)
+  const [attempt, retry] = useState(0)
+  const { market, symbol } = item
+  useEffect(() => {
+    const controller = new AbortController()
+    void chart({ market, symbol }, rangeCodes[range], controller.signal).then(
+      (rows) => {
+        if (!controller.signal.aborted) setCandles(rows)
+      },
+      () => {
+        if (!controller.signal.aborted) setFailed(true)
+      },
+    )
+    return () => controller.abort()
+  }, [market, symbol, range, attempt])
+  if (failed || (candles && candles.length < 2)) {
+    return (
+      <div className="center">
+        {failed ? '차트를 불러올 수 없습니다.' : '표시할 일봉이 없습니다.'}
+        <button
+          className="link"
+          onClick={() => {
+            setCandles(undefined)
+            setFailed(false)
+            retry(attempt + 1)
+          }}
+        >
+          다시 조회
+        </button>
+      </div>
+    )
+  }
+  if (!candles) return <div className="center muted">차트를 불러오는 중입니다.</div>
+  const { values, labels } = trend(candles, range, item.price)
   const low = Math.min(...values)
   const span = Math.max(0.01, Math.max(...values) - low)
   const line =

@@ -7,13 +7,27 @@
 
 ---
 
-fomo는 개인 Mac에서 국내·미국 주식을 함께 다루는 앱이다. M0은 [등록된 모듈](FOMO-Design.md#6-확장-시점과-근거)로 거래 탭을 열며 모의 계좌만 사용한다. 첫 탭에서 주문을 작성하다가 다른 탭의 차트를 살펴보고 돌아와도 입력한 내용이 남는다.
+fomo는 개인 Mac에서 국내·미국 주식을 함께 다루는 앱이다. 현재 M1은 모의 계좌만 사용한다. 여러 창과 탭에서 같은 시세를 보며, 기본 창을 다시 열면 [저장한 조회 위치](docs/engine.md#작업-공간-저장)로 돌아간다. 첫 탭에서 주문을 작성하다가 다른 탭의 차트를 살펴보고 돌아와도 입력한 내용이 남는다.
 
-![🫧 fomo 주식 거래 대시보드](reference/m0/1200-light-dashboard.png)
+![🫧 fomo 주식 거래 대시보드](reference/m1/1200-light-dashboard.png)
 
-[다크 모드](reference/m0/1200-dark-dashboard.png), [주문 화면](reference/m0/1200-light-order.png)과 [두 번째 탭의 QQQ 차트](reference/m0/1200-dark-chart.png)는 모의 응답으로 실행한 WebKit 화면 테스트에서 캡처했다. 시스템 창 버튼은 포함되지 않는다.
+[다크 모드](reference/m1/1200-dark-dashboard.png), [주문 화면](reference/m1/1200-light-order.png)과 [두 번째 탭의 QQQ 차트](reference/m1/1200-dark-chart.png)는 모의 응답으로 실행한 WebKit 화면 테스트에서 캡처했다. 시스템 창 버튼은 포함되지 않는다.
 
-[오프라인 시안](reference/workspace.html)은 계좌 연결 없이 브라우저에서 열 수 있다.
+[새 HTS 종목 탭 시안](reference/hts/index.html)은 폴더 안의 `index.html`을 브라우저로 열어 확인한다. [시안 검수 기준](docs/UI.md#종목-탭-시안)과 [기존 작업 공간 시안](reference/workspace.html)을 비교할 수 있다. 두 시안 모두 계좌 연결이 필요 없다.
+
+- [종목 화면](reference/hts/screens/stock.png) · [1200px 화면](reference/hts/screens/compact.png) · [미국 주식 다크 모드](reference/hts/screens/us-dark.png)
+- [지정가 매수](reference/hts/screens/ticket-buy.png) · [지정가 매도](reference/hts/screens/ticket-sell.png) · [국내 시장가](reference/hts/screens/ticket-market.png)
+- [미국 지정가 매수](reference/hts/screens/us-limit-buy.png) · [미국 시장가 매수](reference/hts/screens/us-market-buy.png) · [미국 시장가 매도](reference/hts/screens/us-market-sell.png) · [예상 주문 금액과 예상 체결 금액](reference/hts/screens/us-market-preview.png)
+- [주문 상세](reference/hts/screens/order-detail.png) · [잔량 취소](reference/hts/screens/cancel.png) · [주문 트레이스](reference/hts/screens/order-trace.png) · [API 트레이스](reference/hts/screens/trace.png)
+- [관심종목](reference/hts/screens/watch.png) · [그룹 선택](reference/hts/screens/favorite.png) · [등락률 정렬](reference/hts/screens/watch-sorted.png)
+- [내 계좌](reference/hts/screens/accounts.png) · [계좌별 정렬과 원화환산](reference/hts/screens/accounts-krw.png)
+- [작업 공간 목록](reference/hts/screens/workspace-list.png) · [종목 탭 목록](reference/hts/screens/tab-list.png)
+
+삼성전자에서 별을 눌러 관심 그룹을 편집하거나 부분 체결 행을 열어 잔량 취소를 확인한다. **주문 트레이스**에서 해당 주문과 연결된 요청을 보고 하단 **API 트레이스**에서 전체 기록을 비교한다. 신규 주문은 미리보기까지 진행하며 생성 요청은 미리 준비한 모의 사례다. 팝업은 바깥을 클릭하거나 Esc로 닫을 수 있다.
+
+삼성전자와 QQQ의 주문창에서 **지정가**와 **시장가**를 전환해 가격 칸과 하단 금액을 비교한다. 미국 주식은 하단 달러 금액에 마우스를 올리면 원화 참고액이 표시된다. 미리보기에서 [주문 가격과 체결 금액의 추정 기준](docs/UI.md#주문-조건과-미리보기)을 확인한다.
+
+**내 계좌**에서 열 제목을 눌러 정렬하고 **기본**과 **원화환산**을 전환한다. 상단의 예수금 기준일을 바꿔 보유 현금과 비교할 수 있다. 탭 줄 오른쪽 새로고침은 입력값을 유지하면서 해당 화면을 갱신한다. 브라우저에서 페이지 전체를 다시 로드하면 시안이 초기화된다.
 
 ## 문서 목록
 
@@ -39,9 +53,15 @@ macOS 14 이상에서 Apple Command Line Tools, Rust stable과 Cargo, Node.js 22
 ./scripts/dev.sh run
 ```
 
-**+** 또는 **⌘T**로 작업 공간을 열고 **주식 거래**를 선택한다. **⌘W**로 현재 탭을 닫고 **⌘N**으로 새 창을 연다. **⌘,**로 설정을 연다. + 왼쪽 버튼은 [화면 모드](docs/UI.md)를 바꾼다. M0은 모의 조회와 미리보기만 제공한다. SQLite와 Keychain은 각각 M1, M2의 설계에 포함된다.
+**+** 또는 **⌘T**로 작업 공간을 열고 **주식 거래**를 선택한다. **⌘W**로 현재 탭을 닫고 **⌘N**으로 새 창을 연다. **⌘,**로 설정을 연다. + 왼쪽 버튼은 [화면 모드](docs/UI.md)를 바꾼다. M1에서는 실제 인증·외부 시세·주문 전송 없이 [거래 화면의 흐름](docs/UI.md#3-내부-화면과-이동)을 확인할 수 있다.
 
-새 내장 모듈은 [셸](src/shell/AppShell.tsx)의 모듈 형식에 맞춰 [앱 진입점](src/main.tsx)에 등록한다. 같은 모듈도 각 탭에서 따로 마운트한다.
+1. 대시보드의 호가 잔량과 왼쪽 AAPL 가격, 하단의 모의 기준 시각이 바뀌는지 본다.
+2. 첫 탭에서 KODEX 200 10주를 입력하고 두 번째 거래 탭에서 QQQ 1년 차트를 연다. 탭을 오가며 입력값을 확인한다.
+3. 앱을 종료하고 다시 실행한다. 첫 탭은 대시보드에서 시작하고 두 번째 탭에는 차트가 남는다. 주문 화면을 열면 수량은 1주다.
+
+기본 창은 앱 지원 디렉터리의 `mock.sqlite3`에 조회 위치를 기록한다. `clean`은 이 파일을 삭제하지 않는다. Keychain은 M2에서 연동 조건을 확인한 뒤 검토한다.
+
+새 내장 모듈은 [셸](src/shell/AppShell.tsx)의 모듈 형식에 맞춰 [앱 진입점](src/main.tsx)에 등록한다. 같은 모듈도 각 탭에서 따로 마운트한다. 새 모듈은 기본적으로 메모리에서만 동작한다. 복원이 필요하면 Core에 저장할 항목을 정의하고 등록 시 `persistent`를 켠다.
 
 ## 개발 명령
 

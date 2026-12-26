@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <title>🫧 fomo · 주식 거래</title>
+    <link rel="stylesheet" href="hts.css" />
+    <script defer src="vendor/lightweight-charts-5.4.0.js"></script>
+    <script defer src="terms.js"></script>
+    <script defer src="sample.js"></script>
+    <script defer src="balances.js"></script>
+    <script defer src="watch.js"></script>
+    <script defer src="trace.js"></script>
+    <script defer src="orders.js"></script>
+    <script defer src="ticket.js"></script>
+    <script defer src="hts.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="mast">
+        <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+        <button class="brand" data-action="about" aria-label="fomo 정보">🫧 fomo</button>
+        <div id="spaces" aria-label="작업 공간"></div>
+        <div class="tools" id="space-tools"></div>
+        <span class="mock">모의투자</span>
+        <div class="search">
+          <span id="magnifier"></span>
+          <input
+            type="search"
+            id="query"
+            aria-label="종목 검색"
+            placeholder="종목명, 종목코드, 티커 검색"
+            autocomplete="off"
+            spellcheck="false"
+            aria-controls="results"
+            aria-expanded="false"
+            role="combobox"
+          />
+          <kbd>⌘ K</kbd>
+          <div id="results" role="listbox" aria-label="종목 검색 결과" hidden></div>
+        </div>
+        <button class="icon" id="theme" data-action="theme"></button>
+      </div>
+      <nav aria-label="주식 거래 화면"></nav>
+    </header>
+    <main></main>
+    <footer>
+      <span><i></i>모의 시세</span>
+      <span>2026.12.23 기준</span>
+      <span class="notice">실제 주문은 전송되지 않습니다</span>
+      <button class="log-toggle" data-action="traces">API 트레이스</button>
+      <button data-action="credits">TradingView Lightweight Charts™</button>
+    </footer>
+    <dialog aria-labelledby="dialog-title"></dialog>
+  </body>
+</html>
