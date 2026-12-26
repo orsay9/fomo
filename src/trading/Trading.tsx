@@ -6,6 +6,7 @@ import {
   changeTrading,
   currentDraft,
   days,
+  exchangeRate,
   money,
   pages,
   quote,
@@ -22,7 +23,7 @@ export function Trading({ account }: { account: Snapshot }) {
   const { item, page, range } = state
   const navigate = (page: Page) => change({ page })
   const { summary, asOf } = account
-  const rate = '환산 기준　1 USD = ' + money(units(account.baseRate, 'USD') / 100n)
+  const rate = '환산 기준　1 USD = ' + exchangeRate(account.baseRate)
   function content() {
     switch (page) {
       case '대시보드':

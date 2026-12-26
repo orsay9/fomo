@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Icon, Sheet } from '../shell/Controls'
 import { Book, Quote } from './Market'
-import { decimal, money, validate, type Draft, type Stock } from './model'
+import { decimal, money, stepValue, validate, type Draft, type Stock } from './model'
 
 interface OrderProps {
   item: Stock
@@ -14,14 +14,13 @@ export function Order({ item, account, draft, update }: OrderProps) {
   const [preview, show] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const { currency } = item
-  const { price, tick, shares, total, error } = validate(draft, item)
+  const { price, validPrice, tick, shares, total, error } = validate(draft, item)
 
   function field(key: 'price' | 'quantity', label: string, unit: string) {
-    function step(direction: bigint) {
-      const amount = key === 'price' ? price : shares
-      const increment = key === 'price' ? tick : 1n
-      const next = amount + direction * increment
-      const text = decimal(next < increment ? increment : next, key === 'price' ? currency : 'KRW')
+    function step(direction: 1n | -1n) {
+      const next = key === 'price' ? stepValue(price, tick, direction) : stepValue(shares, 1n, direction)
+      if (next === null) return
+      const text = key === 'price' ? decimal(next, currency) : String(next)
       if (text.split('.')[0].length <= 12) update({ ...draft, [key]: text })
     }
     return (
@@ -31,7 +30,7 @@ export function Order({ item, account, draft, update }: OrderProps) {
           aria-label={label + ', ' + unit}
           autoComplete="off"
           spellCheck={false}
-          aria-invalid={key === 'price' ? !price : !shares}
+          aria-invalid={key === 'price' ? !validPrice : !shares}
           value={draft[key]}
           onChange={(event) => update({ ...draft, [key]: event.target.value })}
           onKeyDown={(event) => {

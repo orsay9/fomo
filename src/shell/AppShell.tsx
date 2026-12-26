@@ -6,7 +6,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react'
-import { listenToMenu, type Action, type Mode } from '../desktop'
+import { initialMode, listenToMenu, type Action, type Mode } from '../desktop'
 import { Icon, Sheet } from './Controls'
 
 export interface WorkspaceModule {
@@ -32,27 +32,31 @@ const modes = {
   dark: { name: '다크 모드', next: 'system' },
 } as const
 
-function ModeButton({ initial }: { initial: Mode }) {
-  function read(): Mode {
-    const value = localStorage.getItem('displayMode')
-    return value === 'dark' || value === 'light' || value === 'system' ? value : initial
-  }
-  const [mode, setMode] = useState(read)
+function savedMode(): Mode | null {
+  const value = localStorage.getItem('displayMode')
+  return value === 'dark' || value === 'light' || value === 'system' ? value : null
+}
+
+function ModeButton() {
+  const [initial, setInitial] = useState<Mode>('system')
+  const [choice, setChoice] = useState(savedMode)
+  const mode = choice ?? initial
   const { name, next } = modes[mode]
   const action = modes[next].name + '로 전환'
+  useEffect(() => {
+    void initialMode().then(setInitial, () => setInitial('system'))
+    const sync = () => setChoice(savedMode())
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
       document.documentElement.dataset.theme = mode === 'system' ? (media.matches ? 'dark' : 'light') : mode
     }
-    const sync = () => setMode(read())
     apply()
-    window.addEventListener('storage', sync)
     media.addEventListener('change', apply)
-    return () => {
-      window.removeEventListener('storage', sync)
-      media.removeEventListener('change', apply)
-    }
+    return () => media.removeEventListener('change', apply)
   }, [mode])
   return (
     <button
@@ -62,7 +66,7 @@ function ModeButton({ initial }: { initial: Mode }) {
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         localStorage.setItem('displayMode', next)
-        setMode(next)
+        setChoice(next)
       }}
     >
       <Icon name={mode} />
@@ -78,7 +82,7 @@ function Wordmark() {
   )
 }
 
-export function AppShell({ modules, initialMode }: { modules: WorkspaceModule[]; initialMode: Mode }) {
+export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
   const [tabs, setTabs] = useState(() => [makeTab(modules[0])])
   const [active, select] = useState(tabs[0].id)
   const [sheet, setSheet] = useState<'about' | 'settings' | null>(null)
@@ -150,7 +154,7 @@ export function AppShell({ modules, initialMode }: { modules: WorkspaceModule[];
             </div>
           ))}
         </nav>
-        <ModeButton initial={initialMode} />
+        <ModeButton />
         <button title="새 작업 공간 (⌘T)" aria-label="새 탭" onClick={() => handle('new-tab')}>
           <Icon name="plus" />
         </button>

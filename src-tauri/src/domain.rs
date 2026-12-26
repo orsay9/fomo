@@ -159,6 +159,14 @@ mod tests {
     }
 
     #[test]
+    fn fractional_rate_is_preserved_and_applied_to_holdings() {
+        let result = snapshot(&DEMO.replace("1400.00", "1400.50")).unwrap();
+        assert_eq!(result.account.base_rate, "1400.50");
+        assert_eq!(result.summary.stocks, "17912300");
+        assert_eq!(result.summary.total, "21002700");
+    }
+
+    #[test]
     fn converts_cents_exactly() {
         assert_eq!(units("7.1", "USD"), Some(710));
         assert_eq!(units("7.011", "USD"), None);

@@ -55,6 +55,12 @@ export function money(amount: bigint, currency = 'KRW') {
   return currency === 'KRW' ? grouped + '원' : '$' + grouped + '.' + part
 }
 
+export function exchangeRate(value: string) {
+  const [whole, fraction = ''] = value.split('.')
+  const hundredths = fraction.padEnd(2, '0')
+  return BigInt(whole).toLocaleString('ko-KR') + (hundredths === '00' ? '' : '.' + hundredths) + '원'
+}
+
 export function quote(item: Stock) {
   const price = units(item.price, item.currency)
   const change = units(item.change, item.currency)
@@ -74,14 +80,21 @@ export function validate(draft: Draft, stock: Stock) {
   const tick = units(stock.tick, currency)
   const shares = /^[0-9]{1,12}$/.test(draft.quantity) ? BigInt(draft.quantity) : 0n
   const format = currency === 'USD' ? /^[0-9]{1,12}(\.[0-9]{1,2})?$/ : /^[0-9]{1,12}$/
-  const raw = format.test(draft.price) ? units(draft.price, currency) : 0n
-  const price = raw % tick === 0n ? raw : 0n
+  const price = format.test(draft.price) ? units(draft.price, currency) : 0n
+  const validPrice = price > 0n && price % tick === 0n
   const error = !shares
     ? '수량은 1주 이상, 12자리 이내의 정수로 입력하세요.'
-    : !price
+    : !validPrice
       ? '지정가를 ' + money(tick, currency) + ' 단위로 입력하세요.'
       : ''
-  return { shares, price, tick, error, total: error ? '—' : money(price * shares, currency) }
+  return { shares, price, validPrice, tick, error, total: error ? '—' : money(price * shares, currency) }
+}
+
+export function stepValue(value: bigint, increment: bigint, direction: 1n | -1n) {
+  if (value <= 0n) return null
+  const remainder = value % increment
+  const next = direction > 0n ? value + increment - remainder : value - (remainder || increment)
+  return next > 0n ? next : null
 }
 
 export function trend(item: Stock, range: Range, asOf: string) {

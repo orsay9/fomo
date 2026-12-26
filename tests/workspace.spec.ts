@@ -13,6 +13,11 @@ const action = (p: Page, name: string) =>
   p.evaluate((a) => (window as unknown as { menu: (a: string) => Promise<void> }).menu(a), name)
 const quantity = (p: Page) => p.getByRole('textbox', { name: '수량, 주' })
 const preview = (p: Page) => button(p, '주문 미리보기')
+const snapshotCount = (p: Page) =>
+  p.evaluate(() => {
+    const commands: string[] = Reflect.get(window, 'commands')
+    return commands.filter((name) => name === 'workspace_snapshot').length
+  })
 
 test('UI-03·04 탭별 상태와 종목별 초안을 화면 없이 검증한다', () => {
   const [kodex, qqq] = demo.instruments
@@ -54,6 +59,7 @@ test('UI-01~03 두 작업 공간은 계좌만 공유한다', async ({ page: p })
   await expect(p.locator('.total')).toHaveText('724,800원')
   await button(p, '작업 공간 주식 거래 2').click()
   await expect(p.getByRole('img')).toHaveAccessibleName('QQQ 1년 합성 일봉 차트')
+  expect(await snapshotCount(p)).toBe(1)
   await button(p, '주식 거래 닫기').click()
   await expect(p.getByRole('img')).toBeVisible()
 })
@@ -88,6 +94,101 @@ test('UI-05 수량과 지정가 검증, 큰 금액 정밀도', () => {
   expect(validate({ price: '999999999999.99', quantity: '999999999999', side: '매도' }, usd).total).toBe(
     '$999,999,999,998,990,000,000,000.01',
   )
+})
+
+test('UI-16 지정가 버튼과 방향키는 입력한 가격에서 다음 유효 호가로 이동한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await menu(p, '주문')
+  const price = p.getByRole('textbox', { name: '지정가, KRW' })
+  for (const [input, up, down] of [
+    ['72481', '72485', '72480'],
+    ['72480', '72485', '72475'],
+  ]) {
+    for (const [label, key, expected] of [
+      ['증가', 'ArrowUp', up],
+      ['감소', 'ArrowDown', down],
+    ]) {
+      await price.fill(input)
+      if (input === '72481') {
+        await expect(price).toHaveAttribute('aria-invalid', 'true')
+        await expect(preview(p)).toBeDisabled()
+      }
+      await button(p, '지정가 ' + label + ', KRW').click()
+      await expect(price).toHaveValue(expected)
+      await expect(preview(p)).toBeEnabled()
+      await price.fill(input)
+      await price.press(key)
+      await expect(price).toHaveValue(expected)
+    }
+  }
+  for (const input of ['', '0', '1e5', '5.5', '1000000000000']) {
+    await price.fill(input)
+    await price.press('ArrowUp')
+    await expect(price).toHaveValue(input)
+    await expect(preview(p)).toBeDisabled()
+  }
+  await price.fill('1')
+  await price.press('ArrowDown')
+  await expect(price).toHaveValue('1')
+  await expect(preview(p)).toBeDisabled()
+  await price.press('ArrowUp')
+  await expect(price).toHaveValue('5')
+  await price.press('ArrowDown')
+  await expect(price).toHaveValue('5')
+  await price.fill('999999999995')
+  await price.press('ArrowUp')
+  await expect(price).toHaveValue('999999999995')
+})
+
+test('UI-16 대시보드와 잔고에서 소수 환율을 보존한다', async ({ page: p }) => {
+  await p.goto('/tests/?fractional-rate')
+  const rate = p.getByText('1 USD = 1,400.50원')
+  await expect(rate).toBeVisible()
+  await expect(p.getByText('21,002,700원')).toBeVisible()
+  await menu(p, '잔고')
+  await expect(rate).toBeVisible()
+  await expect(p.getByText('17,912,300원')).toBeVisible()
+})
+
+test('UI-17 수량 버튼과 방향키는 유효한 수량만 범위 안에서 증감한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await menu(p, '주문')
+  const field = quantity(p)
+  const increase = button(p, '수량 증가, 주')
+  const decrease = button(p, '수량 감소, 주')
+  for (const input of ['', '0', '-10', '1.5', '1e3', '1000000000000']) {
+    await field.fill(input)
+    for (const step of [
+      () => increase.click(),
+      () => decrease.click(),
+      () => field.press('ArrowUp'),
+      () => field.press('ArrowDown'),
+    ]) {
+      await step()
+      await expect(field).toHaveValue(input)
+      await expect(field).toHaveAttribute('aria-invalid', 'true')
+      await expect(p.getByRole('alert')).toContainText('수량')
+      await expect(p.locator('.total')).toHaveText('—')
+      await expect(preview(p)).toBeDisabled()
+    }
+  }
+  await field.fill('10')
+  await increase.click()
+  await expect(field).toHaveValue('11')
+  await field.press('ArrowDown')
+  await expect(field).toHaveValue('10')
+  await decrease.click()
+  await expect(field).toHaveValue('9')
+  await field.press('ArrowUp')
+  await expect(field).toHaveValue('10')
+  await expect(p.locator('.total')).toHaveText('724,800원')
+  await expect(preview(p)).toBeEnabled()
+  await field.fill('1')
+  await decrease.click()
+  await expect(field).toHaveValue('1')
+  await field.fill('999999999999')
+  await field.press('ArrowUp')
+  await expect(field).toHaveValue('999999999999')
 })
 
 test('UI-05·09·11 미리보기와 정보창 키보드, 초안, 전송 차단', async ({ page: p }) => {
@@ -147,6 +248,7 @@ test('UI-05·09·11 미리보기와 정보창 키보드, 초안, 전송 차단',
 test('UI-12 모듈 등록과 메뉴 이벤트, 마지막 탭 닫기', async ({ page: p }) => {
   await p.goto('/tests/?counter')
   await button(p, '값 0').click()
+  expect(await snapshotCount(p)).toBe(0)
   await action(p, 'new-tab')
   await button(p, '카운터').click()
   await expect(button(p, '값 0')).toBeVisible()
@@ -197,10 +299,64 @@ test('합성 일봉의 길이와 날짜 축', () => {
   }
 })
 
-test('조회 실패 시 모의 계좌를 열지 않는다', async ({ page: p }) => {
+test('UI-15 계좌 조회 실패 시 거래 화면만 막고 설정과 새 탭을 허용한다', async ({ page: p }) => {
   await p.goto('/tests/?error')
   await expect(p.getByRole('alert')).toBeVisible()
   await expect(p.locator('.trading')).toHaveCount(0)
+  await expect(button(p, '다시 시도')).toBeVisible()
+  await action(p, 'settings')
+  await expect(p.getByRole('dialog')).toContainText('증권사 연결')
+  await p.keyboard.press('Escape')
+  await action(p, 'new-tab')
+  await button(p, '주식 거래').click()
+  await expect(p.getByRole('alert')).toBeVisible()
+  expect(await snapshotCount(p)).toBe(1)
+})
+
+test('UI-15 창에서 조회와 재시도를 공유하고 다른 모듈의 상태를 유지한다', async ({ page: p }) => {
+  const respond = () => p.evaluate(() => window.dispatchEvent(new Event('respond')))
+  await p.goto('/tests/?recover')
+  await expect(p.getByRole('status')).toContainText('불러오는 중')
+  await action(p, 'settings')
+  await expect(p.getByRole('dialog')).toBeVisible()
+  await p.keyboard.press('Escape')
+  await button(p, '새 탭').click()
+  await button(p, '주식 거래').click()
+  await expect(p.getByRole('status')).toBeVisible()
+  expect(await snapshotCount(p)).toBe(1)
+  await respond()
+  await expect(p.getByRole('alert')).toBeVisible()
+  await button(p, '새 탭').click()
+  await button(p, '카운터').click()
+  await button(p, '값 0').click()
+  await button(p, '작업 공간 주식 거래').click()
+  await button(p, '다시 시도').click()
+  await button(p, '작업 공간 주식 거래 2').click()
+  await expect(p.getByRole('status')).toBeVisible()
+  expect(await snapshotCount(p)).toBe(2)
+  await respond()
+  await expect(p.locator('.summary')).toHaveCount(2)
+  await expect(p.locator('.summary:visible')).toContainText('21,000,000원')
+  await button(p, '작업 공간 카운터').click()
+  await expect(button(p, '값 1')).toBeVisible()
+  await button(p, '주식 거래 닫기').click()
+  await button(p, '주식 거래 2 닫기').click()
+  await button(p, '새 탭').click()
+  await button(p, '주식 거래').click()
+  await expect(p.locator('.summary')).toBeVisible()
+  expect(await snapshotCount(p)).toBe(2)
+})
+
+test('UI-15 모드 조회 실패 시 저장된 선택 또는 시스템 자동 모드로 시작한다', async ({ page: p }) => {
+  await p.emulateMedia({ colorScheme: 'dark' })
+  await p.goto('/tests/?mode-error')
+  await expect(p.locator('.summary')).toBeVisible()
+  await expect(p.locator('.mode')).toHaveAttribute('title', /^시스템 자동/)
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await p.locator('.mode').click()
+  await p.reload()
+  await expect(p.locator('.mode')).toHaveAttribute('title', /^화이트/)
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 for (const [width, height] of [
   [900, 620],
