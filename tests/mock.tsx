@@ -30,6 +30,8 @@ mockIPC(
     }
     if (command === 'market_watch' || command === 'market_unwatch') return
     if (command === 'market_chart') {
+      if (location.search === '?chart-error' && commands.filter((name) => name === command).length === 2)
+        throw Error('CHART_UNAVAILABLE')
       if (location.search === '?late' && args.symbol === 'QQQ' && args.range === '3m') {
         await new Promise<void>((resolve) =>
           window.addEventListener('finish-chart', () => resolve(), { once: true }),
@@ -38,10 +40,7 @@ mockIPC(
       const count = { '1m': 21, '3m': 62, '6m': 126, '1y': 250 }[String(args.range)]!
       const offset = Number(args.nextKey)
       const key = String(args.market) + ':' + args.symbol
-      const candles = daily.slice(-count).map((row: Record<string, string>) => ({
-        date: row.date,
-        close: row[key],
-      }))
+      const candles = daily[key as keyof typeof daily].slice(-count)
       return {
         candles: candles.slice(offset, offset + 100),
         nextKey: offset + 100 < count ? String(offset + 100) : null,
@@ -50,17 +49,29 @@ mockIPC(
     if (command === 'initial_display_mode' && location.search !== '?mode-error') return 'system'
     if (command === 'workspace_snapshot' && location.search !== '?error') {
       const snapshot = { ...demo, workspaceId: args.workspaceId, revision }
-      if (location.search === '?empty' && commands.filter((name) => name === command).length === 1) {
+      const attempt = commands.filter((name) => name === command).length
+      if (location.search === '?manual' && attempt === 2) {
+        await new Promise<void>((resolve) =>
+          window.addEventListener('finish-refresh', () => resolve(), { once: true }),
+        )
+        return { ...snapshot, dataAt: '2026-12-23T15:21:24+09:00' }
+      }
+      if (location.search === '?refresh-error' && attempt === 2) throw Error('INVALID_SNAPSHOT')
+      if (location.search === '?shallow')
+        return {
+          ...snapshot,
+          instruments: demo.instruments.map((s) => ({ ...s, book: s.book?.slice(9, 12) })),
+        }
+      if (location.search === '?empty' && attempt === 1) {
         return { ...snapshot, instruments: demo.instruments.map((s) => ({ ...s, book: [] })) }
       }
-      if (location.search === '?timeout' && commands.filter((name) => name === command).length === 1) {
+      if (location.search === '?timeout' && attempt === 1) {
         await new Promise<void>((resolve) =>
           window.addEventListener('finish-first', () => resolve(), { once: true }),
         )
         return { ...snapshot, summary: { ...snapshot.summary, total: '1000' } }
       }
       if (location.search === '?recover') {
-        const attempt = commands.filter((name) => name === command).length
         await new Promise<void>((resolve) => {
           window.addEventListener('respond', () => resolve(), { once: true })
         })

@@ -57,7 +57,7 @@ export function Order({ item, account, draft, update }: OrderProps) {
     <div className="order">
       <div>
         <Quote item={item} />
-        <Book item={item} />
+        <Book item={item} onPrice={(price) => update({ ...draft, price })} />
       </div>
       <form
         onSubmit={(e) => {

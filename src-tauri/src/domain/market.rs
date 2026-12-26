@@ -104,7 +104,11 @@ pub struct Subscription {
 #[derive(Serialize)]
 pub struct Candle {
     date: String,
+    open: String,
+    high: String,
+    low: String,
     close: String,
+    volume: String,
 }
 
 #[derive(Serialize)]
@@ -138,15 +142,18 @@ fn signed_change(item: &Instrument) -> Result<i128> {
 fn levels(item: &Instrument, step: u64) -> Result<Vec<Level>> {
     let price = units(&item.price, &item.currency).ok_or(INVALID_DATA)?;
     let tick = units(&item.tick, &item.currency).ok_or(INVALID_DATA)?;
-    Ok([2411, 1420, 836, 1058, 2264, 1320]
-        .into_iter()
-        .enumerate()
-        .map(|(i, quantity)| Level {
-            side: if i < 3 { "ASK" } else { "BID" }.into(),
-            price: amount(price + (3 - i as i128) * tick, &item.currency),
-            quantity: (quantity + step % 17).to_string(),
-        })
-        .collect())
+    Ok([
+        5613, 15504, 3047, 12243, 4175, 5086, 8715, 2411, 1420, 836, 1058, 2264, 1320, 3534, 8427,
+        12451, 9876, 3641, 8382, 5417,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, quantity)| Level {
+        side: if i < 10 { "ASK" } else { "BID" }.into(),
+        price: amount(price + (10 - i as i128) * tick, &item.currency),
+        quantity: (quantity + step % 17).to_string(),
+    })
+    .collect())
 }
 
 struct MockBroker {
@@ -213,7 +220,7 @@ impl MockBroker {
             "1y" => 250,
             _ => return Err(Failure::invalid("RANGE")),
         };
-        // 날짜마다 같은 합성 종가를 사용해 기간을 바꿔도 겹치는 부분은 유지한다.
+        // 기준일부터 역순으로 생성해 조회 기간과 페이지가 달라도 같은 거래일을 만든다.
         let mut date = self.start.date();
         let tick = units(&item.tick, &item.currency).ok_or(INVALID_DATA)?;
         let mut price = units(&item.price, &item.currency).ok_or(INVALID_DATA)?;
@@ -226,16 +233,24 @@ impl MockBroker {
         let mut candles = Vec::with_capacity(count);
         while candles.len() < count {
             if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
-                candles.push(Candle {
-                    date: date.to_string(),
-                    close: amount(price, &item.currency),
-                });
                 seed = seed * 16807 % 2147483647;
-                price = if candles.len() == 1 {
+                let prior_close = if candles.is_empty() {
                     previous
                 } else {
                     (price + (seed as i128 % 21 - 10) * movement).max(tick)
                 };
+                let open = (prior_close + ((seed / 21 % 5) as i128 - 2) * movement).max(tick);
+                let high = open.max(price) + (1 + seed / 105 % 6) as i128 * movement;
+                let low = (open.min(price) - (1 + seed / 630 % 6) as i128 * movement).max(tick);
+                candles.push(Candle {
+                    date: date.to_string(),
+                    open: amount(open, &item.currency),
+                    high: amount(high, &item.currency),
+                    low: amount(low, &item.currency),
+                    close: amount(price, &item.currency),
+                    volume: (250_000 + seed % 12_000_000).to_string(),
+                });
+                price = prior_close;
             }
             date -= Duration::DAY;
         }
@@ -329,7 +344,23 @@ impl Market {
         range: &str,
         next_key: Option<String>,
     ) -> Result<Chart> {
-        self.broker.chart(&id, interval, range, next_key)
+        let mut page = self.broker.chart(&id, interval, range, next_key)?;
+        if page.next_key.is_none() {
+            let item = self
+                .current
+                .account
+                .instruments
+                .iter()
+                .find(|s| id.matches(s))
+                .ok_or(INVALID_DATA)?;
+            let last = page.candles.last_mut().ok_or(INVALID_DATA)?;
+            let parse = |text: &str| units(text, &item.currency).ok_or(INVALID_DATA);
+            let price = parse(&item.price)?;
+            last.high = amount(parse(&last.high)?.max(price), &item.currency);
+            last.low = amount(parse(&last.low)?.min(price), &item.currency);
+            last.close.clone_from(&item.price);
+        }
+        Ok(page)
     }
 
     pub fn watch(
@@ -509,6 +540,47 @@ mod tests {
     }
 
     #[test]
+    fn active_book_has_ten_levels_per_side_and_chart_follows_live_quote() {
+        let mut market = Market::new("demo".into()).unwrap();
+        let id = InstrumentId {
+            market: "NASDAQ".into(),
+            symbol: "AAPL".into(),
+        };
+        market
+            .watch(
+                "main",
+                "a".into(),
+                vec![id.clone(), qqq()],
+                Some(id.clone()),
+            )
+            .unwrap();
+        let tick = market.tick().unwrap().unwrap();
+        let price = |p: &str| units(p, "USD").unwrap();
+        for (quote, _) in tick.markets {
+            if quote.instrument == qqq() {
+                assert!(quote.book.is_none());
+                continue;
+            }
+            let book = quote.book.unwrap();
+            assert_eq!(book.len(), 20);
+            for (index, level) in book.iter().enumerate() {
+                assert_eq!(level.side, if index < 10 { "ASK" } else { "BID" });
+                assert_eq!(
+                    price(&level.price),
+                    price(&quote.price) + 10 - index as i128
+                );
+                assert!(level.quantity.parse::<u64>().unwrap() > 0);
+            }
+            let chart = market.chart(id.clone(), "1d", "1m", None).unwrap();
+            let last = chart.candles.last().unwrap();
+            assert_eq!(last.close, quote.price);
+            assert!(
+                price(&last.low) <= price(&last.close) && price(&last.close) <= price(&last.high)
+            );
+        }
+    }
+
+    #[test]
     fn daily_history_has_consistent_ranges_and_continuation() {
         let market = Market::new("demo".into()).unwrap();
         let mut key = None;
@@ -548,7 +620,7 @@ mod tests {
 
     #[test]
     fn webkit_daily_fixture_matches_broker() {
-        let rows: Vec<Value> =
+        let history: Value =
             serde_json::from_str(include_str!("../../../fixtures/daily.json")).unwrap();
         let broker = MockBroker::new().unwrap();
         for item in &broker.initial.account.instruments {
@@ -558,13 +630,20 @@ mod tests {
             };
             let column = format!("{}:{}", id.market, id.symbol);
             let mut key = None;
-            let mut rows = rows.iter();
+            let mut rows = history[&column].as_array().unwrap().iter();
             loop {
                 let page = broker.chart(&id, "1d", "1y", key).unwrap();
                 for candle in page.candles {
-                    let row = rows.next().unwrap();
-                    assert_eq!(row["date"], candle.date);
-                    assert_eq!(row[&column], candle.close);
+                    assert_eq!(rows.next().unwrap(), &json!(candle));
+                    let value = |text: &str| units(text, &item.currency).unwrap();
+                    let tick = value(&item.tick);
+                    let low = value(&candle.low);
+                    let high = value(&candle.high);
+                    assert!(low > 0 && low % tick == 0 && high % tick == 0);
+                    for price in [value(&candle.open), value(&candle.close)] {
+                        assert!((low..=high).contains(&price) && price % tick == 0);
+                    }
+                    assert!(candle.volume.parse::<u64>().unwrap() > 0);
                 }
                 key = page.next_key;
                 if key.is_none() {
@@ -612,12 +691,18 @@ mod tests {
                 ),
                 Some("market_chart") => {
                     let result = market.chart(
-                        qqq(),
+                        InstrumentId {
+                            market: args["market"].as_str().unwrap().into(),
+                            symbol: args["symbol"].as_str().unwrap().into(),
+                        },
                         args["interval"].as_str().unwrap(),
                         args["range"].as_str().unwrap(),
-                        None,
+                        args["nextKey"].as_str().map(String::from),
                     );
-                    assert_eq!(example["error"], json!(result.err().unwrap()));
+                    match result {
+                        Ok(page) => assert_eq!(example["result"], json!(page)),
+                        Err(error) => assert_eq!(example["error"], json!(error)),
+                    }
                 }
                 None => {
                     let index = events.iter().position(|e| *e == example).unwrap();

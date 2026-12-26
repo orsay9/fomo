@@ -1,9 +1,10 @@
-import { useEffect, useEffectEvent, useReducer } from 'react'
+import { useEffect, useEffectEvent, useReducer, useState } from 'react'
 import type { WorkspaceProps } from '../shell/AppShell'
 import { unwatch, watch } from '../desktop'
 import { reload, watchFailed } from './account'
 import { Icon } from '../shell/Controls'
-import { Book, Quote, Trend } from './Market'
+import { Book, Quote } from './Market'
+import { DailyChart } from './DailyChart'
 import { Order } from './Order'
 import {
   changeTrading,
@@ -22,7 +23,13 @@ import {
   type Snapshot,
 } from './model'
 
-type TradingProps = WorkspaceProps & { account: Snapshot; refresh: number; message: string; retry: boolean }
+type TradingProps = WorkspaceProps & {
+  account: Snapshot
+  refresh: number
+  message: string
+  retry: boolean
+  loading: boolean
+}
 
 export function Trading({
   account,
@@ -33,7 +40,9 @@ export function Trading({
   refresh,
   message,
   retry,
+  loading,
 }: TradingProps) {
+  const [chartLoading, setChartLoading] = useState(false)
   const [state, change] = useReducer(changeTrading, account, (initial) => {
     const stock = initial.instruments.find(
       (s) => s.symbol === initialView?.symbol && s.market === initialView?.market,
@@ -75,6 +84,7 @@ export function Trading({
     onNavigate(workspaceId, { market, symbol, page: pageCodes[page], range: rangeCodes[range] })
   }, [workspaceId, market, symbol, page, range, onNavigate])
   const rate = '환산 기준　1 USD = ' + exchangeRate(account.baseRate)
+  const chartProps = { item, refresh, active, onLoading: setChartLoading }
   function content() {
     switch (page) {
       case '대시보드':
@@ -103,7 +113,7 @@ export function Trading({
                     차트 열기　↗
                   </button>
                 </div>
-                <Trend item={item} range="3개월" refresh={refresh} />
+                <DailyChart {...chartProps} range="3개월" />
               </section>
               <div className="depth">
                 <Book item={item} />
@@ -136,7 +146,7 @@ export function Trading({
                 </button>
               </div>
             </div>
-            <Trend item={item} range={range} refresh={refresh} />
+            <DailyChart {...chartProps} range={range} />
           </>
         )
       case '주문':
@@ -223,6 +233,16 @@ export function Trading({
             {name}
           </button>
         ))}
+        <button
+          className="refresh"
+          aria-label="새로고침"
+          aria-busy={loading || chartLoading}
+          title="시세와 계좌 새로고침"
+          disabled={loading || chartLoading}
+          onClick={reload}
+        >
+          <Icon name="refresh" />
+        </button>
       </nav>
       <aside aria-label="관심종목">
         <strong className="muted">관심종목</strong>

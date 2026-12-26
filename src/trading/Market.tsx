@@ -1,7 +1,6 @@
-import { useEffect, useId, useState } from 'react'
-import { chart } from '../desktop'
+import { useLayoutEffect, useRef } from 'react'
 import { reload } from './account'
-import { money, quote, rangeCodes, trend, units, type Stock, type Range, type Candle } from './model'
+import { money, quote, units, type Stock } from './model'
 
 export function Quote({ item }: { item: Stock }) {
   const { price, tint, delta, percent } = quote(item)
@@ -19,130 +18,92 @@ export function Quote({ item }: { item: Stock }) {
   )
 }
 
-export function Book({ item }: { item: Stock }) {
-  const { currency } = item
-  return (
-    <div className="book">
-      <div className="row">
-        <strong>호가</strong>
-        <span className="muted">잔량 (주)</span>
-      </div>
-      {!item.book && <div className="muted">호가를 불러오는 중입니다.</div>}
-      {item.book?.length === 0 && (
-        <div className="muted">
-          호가가 없습니다.{' '}
-          <button className="link" onClick={reload}>
-            다시 조회
-          </button>
-        </div>
-      )}
-      {item.book?.map((level, i) => {
-        const price = money(units(level.price, currency), currency)
-        const size = BigInt(level.quantity)
-        const ask = level.side === 'ASK'
-        return (
-          <div
-            key={i}
-            className={'row level ' + (ask ? 'ask' : 'bid')}
-            role="group"
-            aria-label={(ask ? '매도' : '매수') + ' 호가 ' + price + ', 잔량 ' + size + '주'}
-          >
-            <strong>{price}</strong>
-            {size.toLocaleString('ko-KR')}
-          </div>
-        )
-      })}
-    </div>
-  )
+interface BookProps {
+  item: Stock
+  onPrice?: (value: string) => void
 }
 
-type TrendProps = { item: Stock; range: Range; refresh: number }
-
-export function Trend(props: TrendProps) {
-  const { item, range, refresh } = props
-  return <Series key={[item.market, item.symbol, range, refresh].join(':')} {...props} />
-}
-
-function Series({ item, range }: TrendProps) {
-  const id = useId()
-  const [candles, setCandles] = useState<Candle[]>()
-  const [failed, setFailed] = useState(false)
-  const [attempt, retry] = useState(0)
-  const { market, symbol } = item
-  useEffect(() => {
-    const controller = new AbortController()
-    void chart({ market, symbol }, rangeCodes[range], controller.signal).then(
-      (rows) => {
-        if (!controller.signal.aborted) setCandles(rows)
-      },
-      () => {
-        if (!controller.signal.aborted) setFailed(true)
-      },
-    )
-    return () => controller.abort()
-  }, [market, symbol, range, attempt])
-  if (failed || (candles && candles.length < 2)) {
+export function Book({ item, onPrice }: BookProps) {
+  const { currency, book } = item
+  const body = useRef<HTMLDivElement>(null)
+  const asks = book?.filter((level) => level.side === 'ASK').slice(-10) ?? []
+  const bids = book?.filter((level) => level.side === 'BID').slice(0, 10) ?? []
+  const total = (levels: typeof asks) =>
+    levels.reduce((sum, l) => sum + BigInt(l.quantity), 0n).toLocaleString('ko-KR')
+  const peak = Math.max(1, ...asks.concat(bids).map((l) => Number(l.quantity)))
+  useLayoutEffect(() => {
+    const el = body.current
+    if (!el) return
+    const center = () => {
+      const firstBid = el.querySelector<HTMLElement>('.bid')
+      if (firstBid && el.clientHeight) el.scrollTop = firstBid.offsetTop - el.clientHeight / 2
+    }
+    center()
+    const observer = new ResizeObserver(center)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [item.market, item.symbol, asks.length, bids.length])
+  if (!book) return <div className="book muted">호가를 불러오는 중입니다.</div>
+  if (!book.length)
     return (
-      <div className="center">
-        {failed ? '차트를 불러올 수 없습니다.' : '표시할 일봉이 없습니다.'}
-        <button
-          className="link"
-          onClick={() => {
-            setCandles(undefined)
-            setFailed(false)
-            retry(attempt + 1)
-          }}
-        >
+      <div className="book muted">
+        호가가 없습니다.{' '}
+        <button className="link" onClick={reload}>
           다시 조회
         </button>
       </div>
     )
-  }
-  if (!candles) return <div className="center muted">차트를 불러오는 중입니다.</div>
-  const { values, labels } = trend(candles, range, item.price)
-  const low = Math.min(...values)
-  const span = Math.max(0.01, Math.max(...values) - low)
-  const line =
-    'M' +
-    values.map((v, i) => [(100 * i) / (values.length - 1), 93 - (87 * (v - low)) / span].join(',')).join(' L')
   return (
-    <div
-      className={'trend ' + quote(item).tint}
-      role="img"
-      aria-label={item.name + ' ' + range + ' 합성 일봉 차트'}
-    >
-      <div className="plot">
-        <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id={id} x2="0" y2="100%">
-              <stop stopColor="currentColor" stopOpacity=".16" />
-              <stop offset=".5" stopColor="var(--lilac)" stopOpacity=".24" />
-              <stop offset="1" stopColor="var(--lilac)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M0 6H100 M0 35H100 M0 64H100 M0 93H100"
-            stroke="var(--muted)"
-            strokeOpacity=".17"
-            vectorEffect="non-scaling-stroke"
-          />
-          <path d={line + ' L100 100H0Z'} fill={'url(#' + id + ')'} />
-          <path
-            d={line}
-            vectorEffect="non-scaling-stroke"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeOpacity=".83"
-            strokeLinejoin="round"
-            fill="none"
-          />
-        </svg>
+    <section className="book" aria-label="호가">
+      <div className="book-line book-head muted">
+        <span>매도 잔량</span>
+        <strong>호가 ({currency === 'USD' ? 'USD' : '원'})</strong>
+        <span>매수 잔량</span>
       </div>
-      <div className="row muted">
-        {labels.map((label) => (
-          <span key={label}>{label}</span>
-        ))}
+      <div className="book-levels" ref={body}>
+        {asks.concat(bids).map((level) => {
+          const ask = level.side === 'ASK'
+          const price = money(units(level.price, currency), currency)
+          const size = BigInt(level.quantity).toLocaleString('ko-KR')
+          const label = (ask ? '매도' : '매수') + ' 호가 ' + price + ', 잔량 ' + size + '주'
+          const className =
+            'book-line level ' + (ask ? 'ask' : 'bid') + (level.price === item.price ? ' current' : '')
+          const depth = (
+            <span className="depth-size">
+              <i style={{ width: (Number(level.quantity) / peak) * 100 + '%' }} />
+              {size}
+            </span>
+          )
+          const cells = (
+            <>
+              {ask ? depth : <span />}
+              <strong>{price.replace(/[$원]/g, '')}</strong>
+              {ask ? <span /> : depth}
+            </>
+          )
+          const key = level.side + level.price
+          return onPrice ? (
+            <button
+              className={className}
+              key={key}
+              aria-label={label}
+              title="지정가에 반영"
+              onClick={() => onPrice(level.price)}
+            >
+              {cells}
+            </button>
+          ) : (
+            <div key={key} className={className} role="group" aria-label={label}>
+              {cells}
+            </div>
+          )
+        })}
       </div>
-    </div>
+      <div className="book-line book-sum">
+        <strong className="fall">{total(asks)}</strong>
+        <span>합계 (주)</span>
+        <strong className="rise">{total(bids)}</strong>
+      </div>
+    </section>
   )
 }

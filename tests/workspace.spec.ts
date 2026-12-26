@@ -39,7 +39,9 @@ test('UI-01~03 두 작업 공간은 계좌만 공유한다', async ({ page: p })
   await expect(button(p, '거래 메뉴 대시보드')).toHaveAttribute('aria-pressed', 'true')
   await expect(p.getByText('21,000,000원')).toBeVisible()
   await expect(p.getByText('17,909,600원')).toBeVisible()
-  await expect(p.getByRole('img')).toHaveAccessibleName('KODEX 200 3개월 합성 일봉 차트')
+  await expect(p.getByRole('img', { name: /합성 일봉 차트/ })).toHaveAccessibleName(
+    'KODEX 200 3개월 합성 일봉 차트',
+  )
   for (let i = 0; i < 2; i++)
     for (const title of pages) {
       await menu(p, title)
@@ -58,10 +60,10 @@ test('UI-01~03 두 작업 공간은 계좌만 공유한다', async ({ page: p })
   await expect(quantity(p)).toHaveValue('10')
   await expect(p.locator('.total')).toHaveText('724,800원')
   await button(p, '작업 공간 주식 거래 2').click()
-  await expect(p.getByRole('img')).toHaveAccessibleName('QQQ 1년 합성 일봉 차트')
+  await expect(p.getByRole('img', { name: /합성 일봉 차트/ })).toHaveAccessibleName('QQQ 1년 합성 일봉 차트')
   expect(await snapshotCount(p)).toBe(1)
   await button(p, '주식 거래 닫기').click()
-  await expect(p.getByRole('img')).toBeVisible()
+  await expect(p.getByRole('img', { name: /합성 일봉 차트/ })).toBeVisible()
 })
 
 test('UI-04 새 종목의 통화와 호가 단위, 원래 초안 보존', async ({ page: p }) => {
@@ -307,9 +309,10 @@ test('합성 일봉의 길이와 날짜 축', async ({ page: p }) => {
   ] as const) {
     await button(p, name).click()
     const image = p.getByRole('img', { name: 'KODEX 200 ' + name + ' 합성 일봉 차트' })
-    const path = await image.locator('path').last().getAttribute('d')
-    expect(path!.split(' L')).toHaveLength(count)
-    expect(new Set(await image.locator('.row span').allTextContents()).size).toBe(4)
+    await expect(image).toHaveAttribute('aria-description', new RegExp('2026-12-23 · ' + count + '개 일봉$'))
+    await expect(image.locator('canvas').first()).toBeAttached()
+    await expect(p.locator('.candle-info')).toContainText('종가 72,480')
+    await expect(p.locator('.candle-info')).toContainText('거래량')
   }
 })
 
@@ -435,12 +438,15 @@ for (const [width, height] of [
         if (title === '주문') await quantity(p).fill('10')
         if (title === '차트') await button(p, '1년').click()
         if (title === '대시보드' || title === '차트') {
-          const chart = p.getByRole('img')
-          const svg = (await chart.locator('svg').boundingBox())!
-          const labels = (await chart.locator('.row').boundingBox())!
-          expect(svg.height).toBeGreaterThan(120)
-          expect(svg.y + svg.height).toBeLessThan(labels.y)
-          expect(labels.y + labels.height).toBeLessThan(height - 35)
+          const chart = p.getByRole('img', { name: /합성 일봉 차트/ })
+          const plot = (await chart.boundingBox())!
+          const candles = (await chart.locator('tr').first().boundingBox())!
+          const labels = (await chart.locator('tr').last().boundingBox())!
+          expect(candles.height).toBeGreaterThan(120)
+          expect(labels.height).toBeGreaterThan(12)
+          expect(candles.y + candles.height).toBeLessThanOrEqual(labels.y + 1)
+          expect(labels.y + labels.height).toBeLessThanOrEqual(plot.y + plot.height + 1)
+          expect(plot.y + plot.height).toBeLessThan(height - 35)
         }
         const clipped = await p
           .locator(
@@ -507,7 +513,8 @@ test('UI-06 호가가 비면 가격을 생성하지 않고 다시 조회한다',
   await expect(p.getByText('호가가 없습니다.', { exact: false })).toBeVisible()
   await expect(p.locator('.level')).toHaveCount(0)
   await button(p, '다시 조회').click()
-  await expect(p.locator('.level')).toHaveCount(6)
+  await expect(p.locator('.level.ask')).toHaveCount(10)
+  await expect(p.locator('.level.bid')).toHaveCount(10)
   expect(await snapshotCount(p)).toBe(2)
 })
 
@@ -583,7 +590,8 @@ test('UI-18 늦은 일봉은 마지막 선택을 덮어쓰지 않는다', async 
   const graph = p.getByRole('img', { name: 'QQQ 1년 합성 일봉 차트' })
   await expect(graph).toBeVisible()
   await p.evaluate(() => window.dispatchEvent(new Event('finish-chart')))
-  expect((await graph.locator('path').last().getAttribute('d'))!.split(' L')).toHaveLength(250)
+  await expect(graph).toHaveAttribute('aria-description', /250개 일봉$/)
+  await expect(graph.locator('canvas').first()).toBeAttached()
 })
 
 test('UI-10·19 두 탭의 조회 위치만 복원하고 초안과 미리보기는 폐기한다', async ({ page: p }) => {
@@ -620,7 +628,7 @@ test('UI-10·19 두 탭의 조회 위치만 복원하고 초안과 미리보기�
   await expect(quantity(p)).toHaveValue('1')
   await expect(button(p, '매수')).toHaveAttribute('aria-pressed', 'true')
   await button(p, '작업 공간 주식 거래 2').click()
-  await expect(p.getByRole('img')).toHaveAccessibleName('QQQ 1년 합성 일봉 차트')
+  await expect(p.getByRole('img', { name: /합성 일봉 차트/ })).toHaveAccessibleName('QQQ 1년 합성 일봉 차트')
 })
 
 test('UI-19 미지원 버전과 저장 실패를 구별하고 셸을 유지한다', async ({ page: p }) => {
@@ -669,10 +677,14 @@ test('UI-07 절전으로 타이머가 멈췄다가 재개되면 조회와 구독
 
 test('UI-18 현재가 이벤트가 마지막 봉만 갱신하고 다음 주문의 시작 가격이 된다', async ({ page: p }) => {
   await p.goto('/tests/')
-  const line = p.getByRole('img').locator('path').last()
-  const before = await line.getAttribute('d')
+  const plot = p.getByRole('img', { name: /합성 일봉 차트/ })
+  await expect(p.locator('.candle-info')).toContainText('종가 72,480')
+  const canvas = await plot.locator('canvas').first().elementHandle()
+  const before = await plot.screenshot()
   await tick(p, 2, '72485')
-  await expect(line).not.toHaveAttribute('d', before!)
+  await expect(p.locator('.candle-info')).toContainText('종가 72,485')
+  await expect.poll(async () => (await plot.screenshot()).equals(before)).toBe(false)
+  expect(await canvas!.evaluate((el) => el.isConnected)).toBe(true)
   expect(await calls(p, 'market_chart')).toHaveLength(1)
   await menu(p, '주문')
   const price = p.getByRole('textbox', { name: '지정가, KRW' })
@@ -680,4 +692,160 @@ test('UI-18 현재가 이벤트가 마지막 봉만 갱신하고 다음 주문�
   await tick(p, 3, '72490')
   await expect(p.locator('.quote b')).toHaveText('72,490원')
   await expect(price).toHaveValue('72485')
+})
+
+test('UI-20 일봉 커서와 거래량을 확인하고 앱의 스타일 정책을 지킨다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await menu(p, '잔고')
+  await p.evaluate(() => {
+    const violations: string[] = []
+    Object.assign(window, { violations })
+    document.addEventListener('securitypolicyviolation', (e) => violations.push(e.violatedDirective))
+    const meta = document.createElement('meta')
+    meta.httpEquiv = 'Content-Security-Policy'
+    meta.content = "style-src 'self'"
+    document.head.appendChild(meta)
+  })
+  await menu(p, '차트')
+  const plot = p.getByRole('img', { name: /합성 일봉 차트/ })
+  const info = p.locator('.candle-info')
+  await expect(info.locator('b')).toHaveText(['71,530', '72,620', '71,320', '72,480', '6,369,245'])
+  const date = info.locator('time')
+  await expect(date).toHaveAttribute('datetime', '2026-12-23')
+  // 62개 일봉과 오른쪽 여백 두 칸에서 마지막 두 거래일을 가리킨다.
+  const pane = plot.locator('canvas').first()
+  for (const width of [1200, 900, 1440]) {
+    await p.setViewportSize({ width, height: 720 })
+    await expect
+      .poll(() => plot.evaluate((el) => Math.abs(el.clientWidth - el.querySelector('table')!.clientWidth)))
+      .toBeLessThanOrEqual(1)
+    for (const [index, day] of [
+      [60, '2026-12-22'],
+      [61, '2026-12-23'],
+    ] as const) {
+      await expect
+        .poll(async () => {
+          const box = (await pane.boundingBox())!
+          const x = box.x + (box.width * (index + 0.5)) / 64
+          await p.mouse.move(x - 1, box.y + 80)
+          await p.mouse.move(x, box.y + 80)
+          return date.getAttribute('datetime')
+        })
+        .toBe(day)
+      if (index === 60)
+        await expect(info.locator('b')).toHaveText(['71,250', '71,950', '71,040', '71,600', '4,591,747'])
+    }
+  }
+  await p.mouse.move(5, 5)
+  await expect(date).toHaveAttribute('datetime', '2026-12-23')
+  expect(await p.evaluate(() => Reflect.get(window, 'violations'))).toEqual([])
+  await p.locator('.chart-source button').click()
+  await expect(p.getByRole('dialog')).toContainText('TradingView Lightweight Charts')
+  await p.keyboard.press('Escape')
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+})
+
+test('UI-21 작은 창에 국내·미국 최우선 호가를 표시하고 지정가만 변경한다', async ({ page: p }) => {
+  await p.setViewportSize({ width: 900, height: 620 })
+  await p.goto('/tests/')
+  const asks = p.locator('.level.ask')
+  const bids = p.locator('.level.bid')
+  await expect(asks).toHaveCount(10)
+  await expect(bids).toHaveCount(10)
+  await expect(asks.last()).toBeInViewport({ ratio: 1 })
+  await expect(bids.first()).toBeInViewport({ ratio: 1 })
+  await expect(asks.last()).toHaveAccessibleName('매도 호가 72,485원, 잔량 836주')
+  await expect(bids.first()).toHaveAccessibleName('매수 호가 72,480원, 잔량 1,058주')
+  await expect(p.locator('.book-sum strong')).toHaveText(['59,050', '56,370'])
+  await menu(p, '주문')
+  await button(p, '매도').click()
+  await quantity(p).fill('7')
+  await asks.last().click()
+  await expect(p.getByRole('textbox', { name: '지정가, KRW' })).toHaveValue('72485')
+  await expect(button(p, '매도')).toHaveAttribute('aria-pressed', 'true')
+  await expect(quantity(p)).toHaveValue('7')
+  await stock(p, 'QQQ')
+  await menu(p, '주문')
+  await expect(asks).toHaveCount(10)
+  await expect(bids).toHaveCount(10)
+  await expect(asks.last()).toBeInViewport({ ratio: 1 })
+  await expect(bids.first()).toBeInViewport({ ratio: 1 })
+  await expect(asks.last()).toHaveAccessibleName('매도 호가 $540.01, 잔량 836주')
+  await bids.nth(1).click()
+  await expect(p.getByRole('textbox', { name: '지정가, USD' })).toHaveValue('539.99')
+  await expect(button(p, '매수')).toHaveAttribute('aria-pressed', 'true')
+  await expect(quantity(p)).toHaveValue('1')
+})
+
+test('UI-21 짧은 호가는 받은 잔량만 합산한다', async ({ page: p }) => {
+  await p.goto('/tests/?shallow')
+  await expect(p.locator('.level.ask')).toHaveCount(1)
+  await expect(p.locator('.level.bid')).toHaveCount(2)
+  await expect(p.locator('.book-sum strong')).toHaveText(['836', '3,322'])
+})
+
+test('UI-22 수동 새로고침은 창당 한 번 실행하고 완료 시 활성 탭의 일봉만 불러온다', async ({ page: p }) => {
+  await p.goto('/tests/?manual')
+  await menu(p, '주문')
+  await quantity(p).fill('27')
+  await button(p, '매도').click()
+  await p.locator('.level.ask').last().click()
+  await button(p, '새 탭').click()
+  await button(p, '주식 거래').click()
+  await stock(p, 'QQQ')
+  await menu(p, '차트')
+  await button(p, '1개월').click()
+  await expect(p.getByRole('img', { name: 'QQQ 1개월 합성 일봉 차트' })).toBeVisible()
+  const count = (await calls(p, 'market_chart')).length
+  await button(p, '작업 공간 주식 거래').click()
+  const refresh = button(p, '새로고침')
+  await refresh.click()
+  await expect(refresh).toBeDisabled()
+  await refresh.evaluate((el) => (el as HTMLButtonElement).click())
+  await expect(quantity(p)).toHaveValue('27')
+  await button(p, '작업 공간 주식 거래 2').click()
+  await expect(refresh).toBeDisabled()
+  await expect(p.getByRole('img', { name: 'QQQ 1개월 합성 일봉 차트' })).toBeVisible()
+  await p.evaluate(() => window.dispatchEvent(new Event('finish-refresh')))
+  await expect(refresh).toBeEnabled()
+  await expect(p.locator('footer:visible')).toContainText('15:21:24')
+  expect(await snapshotCount(p)).toBe(2)
+  const newCalls = (await calls(p, 'market_chart')).slice(count)
+  expect(newCalls).toEqual([{ market: 'NASDAQ', symbol: 'QQQ', interval: '1d', range: '1m', nextKey: null }])
+  await button(p, '작업 공간 주식 거래').click()
+  await expect(quantity(p)).toHaveValue('27')
+  await expect(button(p, '매도')).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.getByRole('textbox', { name: '지정가, KRW' })).toHaveValue('72485')
+  expect(
+    await p.evaluate(() => Reflect.get(window, 'commands').filter((s: string) => s.includes('order'))),
+  ).toEqual([])
+})
+
+test('UI-22 계좌 갱신 실패 후 기존 시세와 초안으로 재시도한다', async ({ page: p }) => {
+  await p.goto('/tests/?refresh-error')
+  await menu(p, '주문')
+  await quantity(p).fill('3')
+  await button(p, '새로고침').click()
+  await expect(p.getByRole('alert')).toContainText('모의 계좌를 불러올 수 없습니다.')
+  await expect(quantity(p)).toHaveValue('3')
+  await expect(p.locator('.level')).toHaveCount(20)
+  await button(p, '다시 시도').click()
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await expect(quantity(p)).toHaveValue('3')
+  expect(await snapshotCount(p)).toBe(3)
+})
+
+test('UI-22 차트 갱신 실패와 재시도 사이에도 마지막 차트를 유지한다', async ({ page: p }) => {
+  await p.goto('/tests/?chart-error')
+  const plot = p.getByRole('img', { name: /합성 일봉 차트/ })
+  const canvas = await plot.locator('canvas').first().elementHandle()
+  await button(p, '새로고침').click()
+  await expect(p.getByRole('alert')).toContainText('차트를 불러올 수 없습니다.')
+  await expect(plot).toBeVisible()
+  await button(p, '다시 조회').click()
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await expect(button(p, '새로고침')).toBeEnabled()
+  expect(await canvas!.evaluate((el) => el.isConnected)).toBe(true)
+  expect(await calls(p, 'market_chart')).toHaveLength(3)
+  expect(await snapshotCount(p)).toBe(2)
 })

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 const paths = {
+  refresh: 'M20 7v5h-5M4 17v-5h5M20 12a8 8 0 0 0-14-5m-2 5a8 8 0 0 0 14 5',
   stock: 'M3 3v18h18 M4 13l5-5 5 5 7-6 M9 7v2 M14 12v2 M21 6v2',
   wallet: 'M20 10V7H4a2 2 0 0 0-2 2v10h18v-4 M4 7l12-4 1 4 M22 10h-5a2.5 2.5 0 0 0 0 5h5z',
   plus: 'M4 12h16M12 4v16',

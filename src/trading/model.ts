@@ -12,7 +12,7 @@ export type Snapshot = Omit<typeof demo, 'instruments'> &
   }
 export type MarketUpdate = Stamp & Pick<Stock, 'market' | 'symbol' | 'currency' | 'price' | 'change' | 'book'>
 export type AccountUpdate = Stamp & { accountRef: string; summary: Summary }
-export type Candle = { date: string; close: string }
+export type Candle = { date: string; open: string; high: string; low: string; close: string; volume: string }
 export const pages = ['대시보드', '차트', '주문', '잔고', '주문·체결'] as const
 export type Page = (typeof pages)[number]
 export const rangeCodes = { '1개월': '1m', '3개월': '3m', '6개월': '6m', '1년': '1y' } as const
@@ -114,16 +114,4 @@ export function stepValue(value: bigint, increment: bigint, direction: 1n | -1n)
   const remainder = value % increment
   const next = direction > 0n ? value + increment - remainder : value - (remainder || increment)
   return next > 0n ? next : null
-}
-
-export function trend(candles: Candle[], range: Range, currentPrice: string) {
-  const values = candles.map((candle, index) =>
-    Number(index === candles.length - 1 ? currentPrice : candle.close),
-  )
-  const labels = [0, 1, 2, 3].map((index) => {
-    const date = candles[Math.round(((candles.length - 1) * index) / 3)].date
-    const [year, month, day] = date.split('-').map(Number)
-    return range === '1년' ? (year % 100) + '.' + month : month + '.' + day
-  })
-  return { values, labels }
 }

@@ -19,7 +19,16 @@ export function TradingWorkspace(props: WorkspaceProps) {
           : ''
   const retry = status === 'delayed' || status === 'failed'
   if (account)
-    return <Trading {...props} account={account} refresh={refresh} message={message} retry={retry} />
+    return (
+      <Trading
+        {...props}
+        account={account}
+        refresh={refresh}
+        message={message}
+        retry={retry}
+        loading={status === 'loading'}
+      />
+    )
   return (
     <main className="center">
       <div role={retry ? 'alert' : 'status'}>{message}</div>
