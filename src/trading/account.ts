@@ -7,7 +7,7 @@ interface State {
   refresh: number
 }
 
-// WebView마다 모의 계좌 하나를 공유한다. 초안과 화면 선택은 이 저장소에 넣지 않는다.
+// WebView마다 모의 계좌와 시세를 공유한다. 초안과 화면 선택은 이 저장소에 넣지 않는다.
 let state: State = { status: 'idle', refresh: 0 }
 const listeners = new Map<string, () => void>()
 const revisions = new Map<string, number>()
@@ -47,11 +47,34 @@ function receive(event: AccountUpdate | MarketUpdate) {
   }
   revisions.set(key, event.revision)
   if ('accountRef' in event) {
+    const quotes = new Map(event.exchangeRates.map((q) => [q.accountSequence, q]))
+    if (
+      quotes.size !== event.exchangeRates.length ||
+      quotes.size !== account.portfolios.length ||
+      account.portfolios.some((a) => !quotes.has(a.accountSequence))
+    ) {
+      reload()
+      return
+    }
+    let portfolios = account.portfolios
+    account.portfolios.forEach((a, i) => {
+      const { buyRate, sellRate, isOpenapiOrderable } = quotes.get(a.accountSequence)!
+      if (a.buyRate === buyRate && a.sellRate === sellRate && a.isOpenapiOrderable === isOpenapiOrderable)
+        return
+      if (portfolios === account.portfolios) portfolios = portfolios.slice()
+      portfolios[i] = { ...a, buyRate, sellRate, isOpenapiOrderable }
+    })
     lastResponse = Date.now()
     publish({
       ...state,
       status: state.status === 'delayed' ? 'ready' : state.status,
-      account: { ...account, dataAt: event.dataAt, summary: event.summary },
+      account: {
+        ...account,
+        portfolios,
+        baseRate: event.baseRate,
+        dataAt: event.dataAt,
+        summary: event.summary,
+      },
     })
   } else {
     const instruments = account.instruments.map((item) =>
@@ -79,7 +102,11 @@ async function register() {
 }
 
 export function reload() {
-  const id = listeners.keys().next().value
+  requestSnapshot(listeners.keys().next().value)
+}
+
+export function requestSnapshot(id?: string) {
+  const previous = state.status
   if (pending || !id) return
   const request = ++generation
   pending = true
@@ -91,8 +118,18 @@ export function reload() {
     .then(
       (account) => {
         if (request !== generation) return
-        revisions.clear()
         pending = false
+        const current = state.account
+        if (
+          account.workspaceId !== id ||
+          (current &&
+            current.sessionId === account.sessionId &&
+            account.revision < Math.max(current.revision, ...revisions.values()))
+        ) {
+          publish({ ...state, status: 'failed' })
+          return
+        }
+        revisions.clear()
         lastResponse = Date.now()
         publish({ status: 'ready', account, refresh: state.refresh + 1 })
       },
@@ -103,6 +140,13 @@ export function reload() {
         publish({ ...state, status: 'failed' })
       },
     )
+  // 수동 조회를 시작한 종목이나 계좌가 바뀌면 이 요청만 무효화한다.
+  return () => {
+    if (request !== generation || !pending) return
+    ++generation
+    pending = false
+    publish({ ...state, status: previous })
+  }
 }
 
 export function watchFailed() {

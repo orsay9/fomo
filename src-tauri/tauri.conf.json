@@ -13,13 +13,13 @@
       {
         "label": "main",
         "title": "fomo",
-        "width": 1200,
-        "height": 760,
-        "minWidth": 900,
-        "minHeight": 620,
+        "width": 1320,
+        "height": 840,
+        "minWidth": 1180,
+        "minHeight": 740,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 14, "y": 20 }
+        "trafficLightPosition": { "x": 15, "y": 28 }
       }
     ],
     "security": {

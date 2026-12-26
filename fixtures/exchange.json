@@ -1,0 +1,40 @@
+[
+  {
+    "sequence": 1,
+    "buy": {
+      "result": {
+        "data_at": "2026-12-23T15:20:05+09:00",
+        "sell_currency": "KRW",
+        "buy_currency": "USD",
+        "applied_rate": "0.0007116171"
+      }
+    },
+    "sell": {
+      "result": {
+        "data_at": "2026-12-23T15:20:05+09:00",
+        "sell_currency": "USD",
+        "buy_currency": "KRW",
+        "applied_rate": "1402.45"
+      }
+    }
+  },
+  {
+    "sequence": 2,
+    "buy": {
+      "result": {
+        "data_at": "2026-12-23T15:20:05+09:00",
+        "sell_currency": "KRW",
+        "buy_currency": "USD",
+        "applied_rate": "0.0007097736"
+      }
+    },
+    "sell": {
+      "result": {
+        "data_at": "2026-12-23T15:20:05+09:00",
+        "sell_currency": "USD",
+        "buy_currency": "KRW",
+        "applied_rate": "1398.80"
+      }
+    }
+  }
+]

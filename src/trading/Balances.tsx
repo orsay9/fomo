@@ -1,0 +1,237 @@
+import { Icon } from '../shell/Controls'
+import { Badge } from './Market'
+import { SortHeader } from './Watch'
+import {
+  compare,
+  depositPair,
+  depositWon,
+  dollarCash,
+  holding,
+  krw,
+  money,
+  num,
+  rate,
+  valuationRate,
+  referenceAccount,
+  tint,
+  unsorted,
+  won,
+  type Account,
+  type Catalog,
+  type Security,
+  type Sort,
+} from './model'
+import { terms } from './terms'
+
+import { CurrencySwitch, displayAmount, ExchangeRates, type Unit } from './Exchange'
+
+export function Position({ s, a, applied, ...unit }: Unit & { s: Security; a: Account; applied: bigint }) {
+  const p = holding(a, s)
+  const rows = [
+    [terms.holdings, num(p.quantity) + '주', ''],
+    [terms.averagePrice, displayAmount(p.average, s, applied, unit.converted), ''],
+    [terms.valuation, displayAmount(p.value, s, applied, unit.converted), ''],
+    [terms.unrealized, displayAmount(p.pnl, s, applied, unit.converted, true), tint(p.pnl)],
+    [terms.returnRate, rate(s.price - p.average, p.average), tint(p.pnl)],
+  ] as const
+  return (
+    <section className="position">
+      <div className="row panel-head">
+        <h2>
+          <Icon name="wallet" />
+          보유 잔고
+        </h2>
+        {s.us && p.quantity > 0n ? <CurrencySwitch {...unit} /> : <small>{a.name}</small>}
+      </div>
+      {p.quantity ? (
+        rows.map(([label, v, c]) => (
+          <div className="row" key={label}>
+            <span>{label}</span>
+            <b className={c}>{v}</b>
+          </div>
+        ))
+      ) : (
+        <p className="empty">이 계좌에 보유한 수량이 없습니다</p>
+      )}
+    </section>
+  )
+}
+const columns = [
+  ['name', '보유 종목'],
+  ['quantity', terms.holdings],
+  ['average', terms.averagePrice],
+  ['price', '현재가'],
+  ['value', terms.valuation],
+  ['pnl', terms.unrealized],
+  ['change', terms.returnRate],
+]
+type Row = ReturnType<typeof holding>
+function sorted(rows: Row[], sort: Sort, applied: bigint) {
+  function key(r: Row) {
+    switch (sort.key) {
+      case 'name':
+        return r.s.name
+      case 'change':
+        return ((r.s.price - r.average) * 1000000000n) / r.average
+      case 'quantity':
+        return r.quantity
+      case 'price':
+        return krw(r.s.price, r.s, applied)
+      case 'average':
+      case 'value':
+      case 'pnl':
+        return krw(r[sort.key], r.s, applied)
+      default:
+        return 0n
+    }
+  }
+  return sort.key ? rows.sort((a, b) => compare(key(a), key(b), sort)) : rows
+}
+function Funds({
+  krwCash,
+  dollarValue,
+  deposit,
+  converted,
+}: {
+  krwCash: bigint
+  dollarValue: bigint
+  deposit: bigint
+  converted: boolean
+}) {
+  return (
+    <div className="funds">
+      <div className="cash">
+        <span>보유 현금</span>
+        <div className="cash-unit">
+          <span>원화</span>
+          <b>{money(krwCash)}</b>
+        </div>
+        <div className="cash-unit dollars">
+          <span>{converted ? '달러 환산' : '달러'}</span>
+          <b>{converted ? money(dollarValue) : dollarCash(dollarValue)}</b>
+        </div>
+      </div>
+      <div className="deposit">
+        <span>추정예수금</span>
+        <b>{money(deposit)}</b>
+      </div>
+    </div>
+  )
+}
+const days = ['오늘', 'D+1', 'D+2']
+export const balanceDefaults = { day: 2, sorts: [] as Sort[] }
+interface Props extends Unit {
+  accounts: Account[]
+  catalog: Catalog
+  fx: bigint
+  go: (id: string, i: number) => void
+  state: typeof balanceDefaults
+  change: (next: typeof balanceDefaults) => void
+}
+export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: Props) {
+  const { day, sorts } = state
+  let domestic = 0n,
+    foreign = 0n,
+    overseas = 0n,
+    total = 0n,
+    cashKRW = 0n,
+    dollarTotal = 0n
+  const sheets = accounts.map((a, i) => {
+    const [local, dollars] = depositPair(a.deposits[day])
+    const cash = depositPair(a.deposits[0])
+    cashKRW += cash[0]
+    const applied = valuationRate(a, fx)
+    const dollarValue = unit.converted ? depositWon(cash[1], applied) : cash[1]
+    dollarTotal += dollarValue
+    const deposit = local + depositWon(dollars, fx)
+    total += deposit
+    const sort = sorts[i] ?? unsorted
+    const rows = a.holdings.map((h) => holding(a, catalog[h.symbol]))
+    for (const r of rows) {
+      if (r.s.us) {
+        overseas += r.value
+        foreign += won(r.value, applied)
+      } else domestic += r.value
+    }
+    return (
+      <section className="sheet positions" key={a.accountSequence} aria-label={a.name}>
+        <div className="row panel-head">
+          <h2>
+            <Icon name="wallet" />
+            {a.name}
+          </h2>
+          <Funds krwCash={cash[0]} dollarValue={dollarValue} converted={unit.converted} deposit={deposit} />
+        </div>
+        <div className="holding-row labels">
+          <SortHeader
+            columns={columns}
+            sort={sort}
+            change={(sort) => {
+              const next = sorts.slice()
+              next[i] = sort
+              change({ ...state, sorts: next })
+            }}
+          />
+        </div>
+        {sorted(rows, sort, applied).map(({ s, quantity, average, value: v, pnl }) => (
+          <button
+            className="holding-row"
+            data-action="holding"
+            key={s.id}
+            data-id={s.id}
+            data-index={i}
+            onClick={() => go(s.id, i)}
+          >
+            <b>
+              <Badge s={s} />
+              {s.name}
+            </b>
+            <span>{num(quantity)}주</span>
+            <span>{displayAmount(average, s, applied, unit.converted)}</span>
+            <span>{displayAmount(s.price, s, applied, unit.converted)}</span>
+            <b>{displayAmount(v, s, applied, unit.converted)}</b>
+            <span className={tint(pnl)}>{displayAmount(pnl, s, applied, unit.converted, true)}</span>
+            <b className={tint(pnl)}>{rate(s.price - average, average)}</b>
+          </button>
+        ))}
+      </section>
+    )
+  })
+  const totals = [
+    ['잔고 ' + terms.valuation, money(domestic + foreign)],
+    ['한국 주식', money(domestic)],
+    ['미국 주식', unit.converted ? money(foreign) : money(overseas, { us: true })],
+  ]
+  return (
+    <div className="page accounts-page">
+      <div className="page-title">
+        <h1>내 계좌</h1>
+        <ExchangeRates base={fx} account={referenceAccount(accounts)} accounts={accounts} />
+        <div className="row">
+          <small>예수금 기준</small>
+          <div className="switches" role="group" aria-label="예수금 기준">
+            {days.map((d, i) => (
+              <button key={d} aria-pressed={i === day} onClick={() => change({ ...state, day: i })}>
+                {d}
+              </button>
+            ))}
+          </div>
+          <CurrencySwitch {...unit} />
+        </div>
+      </div>
+      <section className="sheet account-overview">
+        <div className="totals">
+          {totals.map(([key, amount]) => (
+            <div className="valuation" key={key}>
+              <span>{key}</span>
+              <strong>{amount}</strong>
+            </div>
+          ))}
+          <Funds krwCash={cashKRW} dollarValue={dollarTotal} converted={unit.converted} deposit={total} />
+        </div>
+      </section>
+      <h2 className="balances-heading">계좌별 잔고</h2>
+      {sheets}
+    </div>
+  )
+}

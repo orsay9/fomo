@@ -13,6 +13,6 @@ const terms = Object.freeze({
   orderAmount: '주문 금액',
   fillPrice: '체결 가격',
   fillAmount: '체결 금액',
-  baseRate: '고시 기준환율',
-  appliedRate: '달러 매도 적용환율',
+  baseRate: '고시환율',
+  appliedRate: '실시간 적용환율',
 })

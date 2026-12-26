@@ -186,7 +186,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let file = SubmenuBuilder::new(app, "파일")
         .item(&item("new-window", "새 창", "CmdOrCtrl+N")?)
         .item(&item("new-tab", "새 작업 공간", "CmdOrCtrl+T")?)
-        .item(&item("close-tab", "작업 공간 닫기", "CmdOrCtrl+W")?)
+        .item(&item("close-tab", "현재 탭 닫기…", "CmdOrCtrl+W")?)
+        .separator()
+        .item(&item("refresh", "현재 화면 새로고침", "CmdOrCtrl+R")?)
         .build()?;
     let edit = SubmenuBuilder::new(app, "편집")
         .undo_with_text("실행 취소")
@@ -242,7 +244,10 @@ fn main() {
                 if new_window(app).is_err() {
                     eprintln!("새 창을 열 수 없습니다.");
                 }
-            } else if matches!(action, "new-tab" | "close-tab" | "about" | "settings") {
+            } else if matches!(
+                action,
+                "new-tab" | "close-tab" | "refresh" | "about" | "settings"
+            ) {
                 if let Some(window) = app
                     .webview_windows()
                     .values()

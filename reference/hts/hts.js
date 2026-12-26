@@ -5,6 +5,7 @@ const query = $('#query')
 const results = $('#results')
 const modal = $('dialog')
 const paths = {
+  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5M12 7.5v.3',
   home: 'M3 10 12 3l9 7v10H15v-6H9v6H3Z',
   star: 'M12 2.8l2.9 6 6.7.9-4.8 4.7 1.1 6.7-5.9-3.2-5.9 3.2 1.1-6.7-4.8-4.7 6.7-.9Z',
   wallet: 'M20 10V7H5a2 2 0 0 1 0-4h13v4M3 5v14a2 2 0 0 0 2 2h15v-5m1-6h-5a3 3 0 0 0 0 6h5Zm-5 3h.1',
@@ -148,7 +149,8 @@ function go(id, accountIndex) {
 function closeTab(id) {
   const i = tabs.findIndex((t) => t.id === id)
   tabs.splice(i, 1)
-  if (active === id) go((tabs[i] ?? tabs[i - 1])?.id ?? 'watch')
+  if (!tabs.length) go('home')
+  else if (active === id) go((tabs[i] ?? tabs[i - 1]).id)
   else navigation()
 }
 // 검색 결과는 화면 검토용 종목 안에서만 찾는다.
@@ -201,7 +203,7 @@ document.addEventListener('pointerdown', (e) => {
 })
 document.addEventListener('keydown', (e) => {
   if (modal.open) return
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+  if (space && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     query.focus()
     query.select()
@@ -229,7 +231,7 @@ function renderSpaces() {
   $('.current')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   $('#space-tools').innerHTML =
     `<button class="icon" title="새 작업 공간" aria-label="새 작업 공간" data-action="new-space">${icon('plus', 17)}</button>${managerButton('space', spaces.length)}`
-  query.disabled = !space
+  $('.mock').hidden = $('.search').hidden = !space
 }
 function switchTo(w) {
   space = w
@@ -298,10 +300,11 @@ function askClose(outer, id) {
   }
   if (!(outer ? changed(w) : dirty(t))) return remove()
   dialog(
-    '작성 중인 주문이 있습니다',
-    `<p>${outer ? w.title : lookup[id].name} 탭을 닫으면 입력한 주문 조건이 사라집니다.</p>
-    <div class="actions"><button data-action="dismiss">계속 작성</button><button class="danger" id="discard">초안 버리고 닫기</button></div>`,
+    (outer ? w.title + ' 작업 공간' : lookup[id].name + ' 종목 탭') + '을 닫을까요?',
+    `<p>${outer ? `열려 있는 종목 탭 ${w.tabs.length}개가 함께 닫힙니다.<br>` : ''}작성 중인 주문 초안이 사라집니다.</p>
+    <div class="actions"><button class="keep-tab" data-action="dismiss">계속 작성</button><button class="danger" id="discard">초안 버리고 닫기</button></div>`,
   )
+  modal.querySelector('.keep-tab').focus()
   $('#discard').onclick = () => {
     modal.close()
     remove()
@@ -315,11 +318,11 @@ function stockSummary(s) {
     ['저가', money(last.low, s), 'down'],
     ['거래량', num(last.volume) + '주'],
   ]
-  if (s.us) metrics.unshift([terms.appliedRate, rateLabel(account().appliedRate)])
-  return `<div class="identity ${s.us ? 'us-identity' : ''}">
-    ${badge(s)}<div><h1>${s.name} ${star(s)}</h1><small>${s.market}　${s.id}</small></div>
-    <div class="price"><strong>${money(s.price, s)}</strong>${s.us ? '<small class="price-won">약 ' + money(krw(s.price, s, account().appliedRate)) + '</small>' : ''}<span class="${tint(s.change)}">전일 대비　${signed(s.change, s)} (${pct(s)})</span></div>
-    <div class="metrics">${metrics.map(([k, v, c]) => `<div><small>${k}</small><b class="${c || ''}">${v}</b></div>`).join('')}</div>
+  return `<div class="identity"><div class="instrument-summary">
+    ${badge(s)}<div class="instrument-name"><h1>${s.name} ${star(s)}</h1><small>${s.market}　${s.id}</small></div>
+    <div class="price"><strong>${money(s.price, s)}</strong><span class="${tint(s.change)}">전일 대비　${signed(s.change, s)} (${pct(s)})</span></div>
+    </div><div class="metrics">${metrics.map(([k, v, c]) => `<div><small>${k}</small><b class="${c || ''}">${v}</b></div>`).join('')}</div>
+    ${exchangeRates(account())}
   </div>`
 }
 function chartPanel() {

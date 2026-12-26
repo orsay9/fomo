@@ -25,6 +25,20 @@ React는 사용자가 보는 작업 공간과 입력 중인 주문을 관리한�
 - 인증 계약은 `POST /oauth2/token`의 form 인코딩과 `client_credentials` 방식이다. 토큰은 24시간 유효하고 갱신 토큰이 없다. 동일 API 키로 재발급하면 기존 토큰이 즉시 폐기된다. 발급 주체를 하나로 정하고 중복 갱신을 합친다. 다른 프로그램과 토큰 재발급을 반복하는 상황에서는 자동 재발급을 중단한다.
 - **M2의 `openapi:read`는 주문 내역 목록을 허용하지 않는다.** 권한표상 주문 검증·상세·매수 가능 금액·매도 가능 수량은 조회 권한이고, 주문 목록·생성·취소는 `openapi:trade`에 속한다. M2에서는 계좌·시세·잔고부터 검증한다. M3는 로컬 모의 어댑터에서 주문 사고를 재현한다. M4에서는 두 권한이 있는 단일 토큰으로 목록 조회와 복구 경로를 먼저 확인한 후에만 실주문을 켠다. 환전 명령은 노출하지 않는다.
 
+### 환율 조회 계약
+
+2026-12-26에 [카카오페이증권 OpenAPI v1](https://connect.kakaopaysec.com/docs)의 계좌 목록, 기준 환율, 적용 환율, 추정 예수금과 호출 제한을 대조했다. 아래 조회에는 `openapi:read` 권한을 쓴다. 두 방향은 별도 요청이며 [공통 조회 예산](#2-외부-요청과-조회-예산)을 공유한다. 같은 계좌의 동시 조회는 창과 탭을 통틀어 합친다.
+
+| GET 경로 | 계좌와 응답 처리 |
+|---|---|
+| `/api/v1/accounts` | `result.accounts`에서 `is_openapi_orderable`이 참인 주식계좌만 적용환율을 조회한다. 현재 한 사용자당 종합계좌·주식계좌 각각 최대 한 개다. `account_sequence`는 정수로 비교한다. |
+| `/api/v1/exchange-rate/base?base_currency=USD` | 계좌 헤더를 생략한다. `result.exchange_rate`는 서울외국환중개 매매기준율이다. 소수 자릿수를 고정하지 않고 원본을 보존한다. 고시 수신 시각은 `received_at`으로 구분한다. |
+| `/api/v1/exchange-rate/applied?sell_currency=KRW&buy_currency=USD` | 해당 주식계좌의 `account-sequence`를 보낸다. 달러 매수 방향의 `result.applied_rate`는 1원당 USD로 소수 10자리다. 표시할 때 역수를 구해 1달러당 원화로 반올림한다. |
+| `/api/v1/exchange-rate/applied?sell_currency=USD&buy_currency=KRW` | 같은 헤더를 보낸다. 달러 매도 방향의 `result.applied_rate`는 1달러당 원화다. |
+| `/api/v1/cash-balance` | 보유 현금은 `biz_day=0`의 `deposit`을 통화별로 읽는다. 추정예수금은 같은 `biz_day`의 `krw_deposit`을 합산한다. 음수와 소수부를 보존하고 휴장 시 미국 D+3도 고려한다. |
+
+방향별 응답의 통화 쌍을 검증한다. 우대율과 수수료는 이미 반영돼 있다. 적용환율은 조회 시점의 예상치다. 422로 계좌가 거절되면 계좌 목록을 다시 확인한다. 타 계좌 환율을 대신 사용하지 않는다. 증권사의 평가용 환율은 기준 환율이고, [앱의 매도 기준 환산](UI.md#환율과-통화-표시)은 사용자가 달러를 팔 때를 가정한 별도의 추정치다.
+
 ## 2. 외부 요청과 조회 예산
 
 기본 주소는 `https://openapi.kakaopaysec.com`이다. 아래 경로에는 `/api/v1`을 앞에 붙인다. 인증 후 `Authorization: Bearer …`를 사용한다. 계좌 지정 API에서만 `account-sequence` 헤더에 `GET /accounts`의 `account_sequence`를 보낸다. 계좌번호는 마스킹해서 표시한다.
@@ -37,7 +51,7 @@ React는 사용자가 보는 작업 공간과 입력 중인 주문을 관리한�
 | `POST /instruments/prices` | 관심종목을 중복 제거한 후 국내·미국을 섞어 1~100개씩 조회한다. HTTP 200에서도 각 항목의 `instrument_status`를 확인한다. 누락 가격을 0으로 채우지 않는다. |
 | `GET /instruments/orderbook`, `GET /instruments/charts` | 호가는 빈 배열이나 1단계도 허용한다. 차트는 `interval=1d`만 지원하고, 한 번에 1~500개를 받는다. 이전 구간은 `next_key`로 읽는다. 장중 마지막 봉은 바뀔 수 있다. |
 | `GET /instruments/warnings` | 매수 전에 유의사항을 확인하고 표시한다. 현재가가 있어도 거래가 정지됐을 수 있다. |
-| `GET /orders/buyable-amount`, `GET /orders/sellable-quantity` | 매수는 종목 통화의 `buying_power`, 매도는 해당 시장·종목의 `sellable_quantity`를 사용한다. KRW·USD 매수 가능 금액은 같은 재원을 환산한 값이므로 합산하지 않는다. |
+| `GET /orders/buyable-amount`, `GET /orders/sellable-quantity` | 매수 직전에 주문 통화의 `buying_power`를 한 번 조회한다. [매수 가능 금액 조회](https://connect.kakaopaysec.com/docs)는 원화와 달러를 통합한 매수 한도다. 결제 예정 금액, 미체결 주문, 수수료와 환율 변동 여유분을 반영한다. 두 통화의 응답을 더하거나 수수료를 다시 빼지 않는다. KRW는 정수, USD는 소수 넷째 자리까지 보존한다. 매도는 해당 시장·종목의 `sellable_quantity`를 사용한다. |
 | `POST /orders/check`, `POST /orders` | 같은 주문 조건을 검증한 뒤 사용자 확인을 받아 한 번만 생성한다. 검증은 자금을 예약하지 않는다. |
 | `POST /orders/{order_id}/cancel` | 원주문 번호를 경로에 넣고 본문 없이 요청한다. 잔량 전체를 대상으로 한다. |
 | `GET /orders`, `GET /orders/{order_id}` | 주문 상태 반복 확인에는 목록을 쓴다. 사용자가 체결별 내역을 펼칠 때 해당 주문 상세를 조회한다. |
@@ -98,6 +112,7 @@ React는 사용자가 보는 작업 공간과 입력 중인 주문을 관리한�
 | M1 | 동일 계좌를 두 탭에서 열고 하나를 닫음 | 엔진의 조회는 공유되고 남은 탭이 정상 갱신된다. 마지막 관측 시각이 보인다. |
 | M2 | 조회 토큰, 잘못된 공인 IP, 만료, 다른 프로그램의 토큰 재발급 | 권한 밖 API를 호출하지 않는다. 실패 이유를 구분하고 무한 재발급하지 않는다. |
 | M2 | 국내·미국 101종목, 미존재 종목, 빈 호가, 429 | 가격 요청을 둘로 나누고 종목별 누락을 표시한다. 제한된 그룹만 대기한다. |
+| M2 | 종합계좌가 먼저 오는 목록, 주식계좌 없음, 한 방향만 실패한 뒤 복구 | [환율 조회 계약](#환율-조회-계약)에 따라 대상 계좌와 통화 단위를 검증한다. 종합계좌로 적용환율을 요청하지 않는다. [화면의 환산 기준](UI.md#환율과-통화-표시)과 계산에 사용하는 환율이 일치한다. |
 | M3 | 같은 명령의 반복과 서로 다른 명령의 동일 미리보기 사용 | 로컬 모의 증권사가 신규 요청을 한 번만 받는다. |
 | M3 | DB 커밋 실패, 커밋 직후 종료, 접수 직후 응답 유실 | 순서대로 전송 0건, 복구 시 재전송 0건, 복구 시 재전송 0건이다. |
 | M3 | 키 충돌, 504, 목록 반영 지연, 타 채널 동일 조건 주문 | 자동 재전송과 오인 연결이 없고 후보 대조가 가능하다. |

@@ -2,9 +2,13 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { AccountUpdate, Candle, MarketUpdate, RangeCode, Snapshot, Stock } from './trading/model'
 
-export type Action = 'about' | 'settings' | 'new-tab' | 'close-tab'
+export type Action = 'about' | 'settings' | 'new-tab' | 'close-tab' | 'refresh'
 export type Mode = 'light' | 'dark' | 'system'
-export type ViewLocation = Record<string, string>
+export type ViewLocation = {
+  page: string
+  selected: string | null
+  stocks: { market: string; symbol: string; range: RangeCode }[]
+}
 export type SavedTab = { moduleId: string; title: string; view?: ViewLocation | null }
 
 function listen<T>(name: string, handle: (value: T) => void) {

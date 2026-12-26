@@ -1,6 +1,6 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useImperativeHandle, useSyncExternalStore } from 'react'
 import type { WorkspaceProps } from '../shell/AppShell'
-import { getState, reload, subscribe } from './account'
+import { getState, requestSnapshot, subscribe } from './account'
 import { Trading } from './Trading'
 
 export function TradingWorkspace(props: WorkspaceProps) {
@@ -18,6 +18,8 @@ export function TradingWorkspace(props: WorkspaceProps) {
           ? '모의 계좌를 불러오는 중입니다.'
           : ''
   const retry = status === 'delayed' || status === 'failed'
+  const reload = () => requestSnapshot(props.workspaceId)
+  useImperativeHandle(account ? null : props.menuRef, () => ({ refresh: retry ? reload : undefined }))
   if (account)
     return (
       <Trading
@@ -33,7 +35,7 @@ export function TradingWorkspace(props: WorkspaceProps) {
     <main className="center">
       <div role={retry ? 'alert' : 'status'}>{message}</div>
       {retry && (
-        <button className="cta" onClick={reload}>
+        <button className="retry-button" onClick={reload}>
           다시 시도
         </button>
       )}

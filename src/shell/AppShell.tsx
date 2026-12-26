@@ -7,6 +7,7 @@ import {
   useState,
   type ComponentType,
   type ReactNode,
+  type Ref,
 } from 'react'
 import {
   initialMode,
@@ -18,11 +19,26 @@ import {
   type ViewLocation,
   type SavedTab,
 } from '../desktop'
-import { Icon, Sheet } from './Controls'
+import { Icon, Modal, TabManager, ManagerButton, useManager, dot } from './Controls'
+
+interface WorkspaceMenu {
+  closeTab?: () => void
+  refresh?: () => void
+}
+
+interface WorkspaceStatus {
+  dirty: boolean
+  info: string
+  closeNote?: string
+}
 
 export interface WorkspaceProps {
   workspaceId: string
   active: boolean
+  toolbar: HTMLElement | null
+  first: boolean
+  menuRef?: Ref<WorkspaceMenu>
+  onStatus: (id: string, status: WorkspaceStatus) => void
   initialView?: ViewLocation
   onNavigate: (id: string, view: ViewLocation) => void
 }
@@ -34,9 +50,10 @@ export interface WorkspaceModule {
   icon: ReactNode
   View: ComponentType<WorkspaceProps>
 }
-interface Tab {
+interface Tab extends Partial<WorkspaceStatus> {
   id: string
   title: string
+  first?: boolean
   module?: WorkspaceModule
   view?: ViewLocation
 }
@@ -80,7 +97,8 @@ function ModeButton() {
   }, [mode])
   return (
     <button
-      className="mode"
+      className="icon mode"
+      id="theme"
       title={name + ' · ' + action}
       aria-label={name + ' · ' + action}
       onMouseDown={(e) => e.preventDefault()}
@@ -97,7 +115,7 @@ function ModeButton() {
 function Wordmark() {
   return (
     <span className="wordmark">
-      <span aria-hidden="true">🫧</span> fomo
+      <span aria-hidden="true">🫧</span> <span>fomo</span>
     </span>
   )
 }
@@ -109,8 +127,14 @@ function storageMessage(error: unknown) {
 }
 
 export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
+  const manager = useManager()
+  const moduleMenu = useRef<WorkspaceMenu>(null)
+  const limit = 8
   const [tabs, setTabs] = useState<Tab[]>([])
   const [active, select] = useState('')
+  // 마지막 탭을 닫은 뒤 남는 모듈 선택기는 작업 공간 수에 포함하지 않는다.
+  const spaces = tabs.length === 1 && !tabs[0].module ? [] : tabs
   const [sheet, setSheet] = useState<'about' | 'settings' | null>(null)
   const [storageError, setStorageError] = useState('')
   const [writable, setWritable] = useState(false)
@@ -126,7 +150,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
         const module = modules.find((m) => m.id === record.moduleId)
         return module ? [{ ...makeTab(module), title: record.title, view: record.view ?? undefined }] : []
       })
-      const initial = loaded.length ? loaded : [makeTab(modules[0])]
+      const initial = loaded.length ? loaded : [{ ...makeTab(modules[0]), first: true }]
       setTabs((existing) => [...initial, ...existing])
       select((id) => id || initial[0].id)
       previous.current = JSON.stringify(saved)
@@ -162,32 +186,61 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
   }, [tabs, writable])
 
   const onNavigate = useCallback((id: string, view: ViewLocation) => {
-    setTabs((current) => current.map((tab) => (tab.id === id ? { ...tab, view } : tab)))
+    setTabs((current) => {
+      const tab = current.find((t) => t.id === id)
+      if (!tab || JSON.stringify(tab.view) === JSON.stringify(view)) return current
+      return current.map((t) => (t === tab ? { ...tab, view } : t))
+    })
   }, [])
 
-  function choose(module: WorkspaceModule) {
+  const onStatus = useCallback((id: string, status: WorkspaceStatus) => {
+    setTabs((tabs) => tabs.map((tab) => (tab.id === id ? { ...tab, ...status } : tab)))
+  }, [])
+  function named(module: WorkspaceModule) {
     const titles = new Set(tabs.map((tab) => tab.title))
     let title = module.title
     for (let count = 2; titles.has(title); count++) title = module.title + ' ' + count
-    setTabs(tabs.map((tab) => (tab.id === active && !tab.module ? { ...tab, module, title } : tab)))
+    return { ...makeTab(module), title }
+  }
+  function choose(module: WorkspaceModule) {
+    const tab = named(module)
+    setTabs(tabs.map((item) => (item.id === active ? tab : item)))
+    select(tab.id)
   }
 
   function close(id: string) {
     const index = tabs.findIndex((tab) => tab.id === id)
     const remaining = tabs.filter((tab) => tab.id !== id)
-    if (!remaining.length) remaining.push(makeTab())
+    if (!remaining.length) {
+      manager.show(null)
+      remaining.push(makeTab())
+    }
     setTabs(remaining)
     if (id === active) select(remaining[Math.min(index, remaining.length - 1)].id)
   }
 
+  function requestClose(id: string) {
+    if (tabs.find((t) => t.id === id)?.dirty) manager.ask(id)
+    else close(id)
+  }
   function handle(action: Action) {
     if (document.querySelector('dialog[open]')) return
     if (action === 'new-tab') {
-      const tab = makeTab()
+      if (!tabs.length) return
+      if (modules.length === 1 && tabs.length === 1 && !tabs[0].module) return choose(modules[0])
+      if (tabs.length >= limit) return manager.show('full')
+      const tab = modules.length === 1 ? named(modules[0]) : makeTab()
       setTabs([...tabs, tab])
       select(tab.id)
-    } else if (action === 'close-tab' && active) close(active)
-    else if (action === 'settings' || action === 'about') setSheet(action)
+    } else if (action === 'settings' || action === 'about') setSheet(action)
+    else if (spaces.length && !toolbar?.querySelector('[role="combobox"][aria-expanded="true"]')) {
+      const menu = moduleMenu.current
+      if (action === 'refresh') menu?.refresh?.()
+      else if (action === 'close-tab') {
+        if (menu?.closeTab) menu.closeTab()
+        else manager.ask(active)
+      }
+    }
   }
 
   const onMenu = useEffectEvent(handle)
@@ -198,13 +251,14 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
     }
   }, [])
   useLayoutEffect(() => {
-    document.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    document.querySelector('.space.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [active])
 
   return (
     <>
-      <header className="top" data-tauri-drag-region>
+      <header className="mast" data-tauri-drag-region>
         <button
+          className="brand"
           aria-label="fomo 정보"
           aria-haspopup="dialog"
           onMouseDown={(e) => e.preventDefault()}
@@ -212,9 +266,9 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
         >
           <Wordmark />
         </button>
-        <nav aria-label="작업 공간" className="tabs" data-tauri-drag-region>
-          {tabs.map((tab) => (
-            <div key={tab.id} className={'tab' + (tab.id === active ? ' active' : '')}>
+        <div id="spaces" aria-label="작업 공간" data-tauri-drag-region>
+          {spaces.map((tab) => (
+            <div key={tab.id} className={'space' + (tab.id === active ? ' current' : '')}>
               <button
                 aria-label={'작업 공간 ' + tab.title}
                 aria-pressed={tab.id === active}
@@ -222,32 +276,82 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
               >
                 {tab.module?.icon ?? <Icon name="blank" />}
                 {tab.title}
+                {tab.dirty && dot}
               </button>
-              <button title="탭 닫기" aria-label={tab.title + ' 닫기'} onClick={() => close(tab.id)}>
+              <button
+                className="icon close"
+                title="작업 공간 닫기"
+                aria-label={tab.title + ' 닫기'}
+                onClick={() => requestClose(tab.id)}
+              >
                 <Icon name="close" />
               </button>
             </div>
           ))}
-        </nav>
+        </div>
+        <div className="tools" id="space-tools">
+          <button
+            className="icon"
+            title="새 작업 공간 (⌘T)"
+            aria-label="새 작업 공간"
+            onClick={() => handle('new-tab')}
+          >
+            <Icon name="plus" />
+          </button>
+          <ManagerButton
+            name="작업 공간"
+            count={spaces.length}
+            limit={limit}
+            open={() => manager.show('list')}
+          />
+        </div>
+        <div id="toolbar" ref={setToolbar} />
         <ModeButton />
-        <button title="새 작업 공간 (⌘T)" aria-label="새 탭" onClick={() => handle('new-tab')}>
-          <Icon name="plus" />
-        </button>
       </header>
+      <TabManager
+        manager={manager}
+        name="작업 공간"
+        limit={limit}
+        current={active}
+        select={select}
+        remove={close}
+        entries={spaces.map((t) => ({
+          id: t.id,
+          title: t.title,
+          icon: t.module?.icon,
+          dirty: t.dirty,
+          info: t.info ?? '',
+          closeNote: t.closeNote,
+        }))}
+      />
       {storageError && (
         <div className="storage-error" role="alert">
           {storageError}
         </div>
       )}
-      {tabs.map(({ id, module, view }) => (
+      {tabs.map(({ id, module, view, first }) => (
         <div key={id} className="workspace" hidden={id !== active}>
           {module ? (
-            <module.View workspaceId={id} active={id === active} initialView={view} onNavigate={onNavigate} />
+            <module.View
+              first={!!first}
+              toolbar={id === active ? toolbar : null}
+              menuRef={id === active ? moduleMenu : undefined}
+              onStatus={onStatus}
+              workspaceId={id}
+              active={id === active}
+              initialView={view}
+              onNavigate={onNavigate}
+            />
           ) : (
             <div className="center">
               <h2>새 작업 공간</h2>
               {modules.map((item) => (
-                <button className="choose" key={item.id} aria-label={item.title} onClick={() => choose(item)}>
+                <button
+                  className="choose"
+                  key={item.id}
+                  aria-label={item.title + ' 열기'}
+                  onClick={() => choose(item)}
+                >
                   {item.icon}
                   {item.title}
                   <span aria-hidden="true">›</span>
@@ -258,7 +362,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
         </div>
       ))}
       {sheet === 'about' && (
-        <Sheet title="fomo 정보" close={() => setSheet(null)}>
+        <Modal title="fomo 정보" close={() => setSheet(null)}>
           <div className="about" lang="en">
             <h1>
               <Wordmark />
@@ -272,13 +376,13 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
               ))}
             </div>
           </div>
-        </Sheet>
+        </Modal>
       )}
       {sheet === 'settings' && (
-        <Sheet title="설정" close={() => setSheet(null)}>
+        <Modal title="설정" close={() => setSheet(null)}>
           <h2>증권사 연결</h2>
           <p>모의 계좌 · 외부 연결 없음</p>
-        </Sheet>
+        </Modal>
       )}
     </>
   )

@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CandlestickSeries, createChart, HistogramSeries } from 'lightweight-charts'
 import { chart } from '../desktop'
-import { Sheet } from '../shell/Controls'
-import { rangeCodes, stockKey, units, type Stock, type Range, type Candle } from './model'
+import { Modal, Icon } from '../shell/Controls'
+import { money, tint, num, rangeCodes, stockKey, units, type Stock, type Range, type Candle } from './model'
 import notice from '../../reference/hts/vendor/NOTICE?raw'
 import license from '../../reference/hts/vendor/LICENSE?raw'
 import canvasLicense from '../../reference/hts/vendor/fancy-canvas.LICENSE?raw'
 
+export type ChartCache = Map<string, { refresh: number; candles: Candle[] }>
 interface DailyChartProps {
+  cache: ChartCache
   item: Stock
   range: Range
-  active: boolean
+  onDay: (day: Candle) => void
   refresh: number
   onLoading: (loading: boolean) => void
 }
@@ -19,14 +21,16 @@ export function DailyChart(props: DailyChartProps) {
   return <DailySeries key={stockKey(props.item) + ':' + props.range} {...props} />
 }
 
-function DailySeries({ item, range, refresh, active, onLoading }: DailyChartProps) {
-  const [candles, setCandles] = useState<Candle[]>()
+function DailySeries({ item, range, refresh, cache, onDay, onLoading }: DailyChartProps) {
+  const key = stockKey(item) + ':' + range
+  const cached = cache.get(key)
+  const [candles, setCandles] = useState<Candle[] | undefined>(cached?.candles)
   const [problem, setProblem] = useState('')
   const [attempt, retry] = useState(0)
-  const loaded = useRef<number | undefined>(undefined)
+  const loaded = useRef<number | undefined>(cached?.refresh)
   const { market, symbol } = item
   useEffect(() => {
-    if (!active || loaded.current === refresh) return
+    if (loaded.current === refresh) return
     const controller = new AbortController()
     let pending = true
     onLoading(true)
@@ -39,6 +43,7 @@ function DailySeries({ item, range, refresh, active, onLoading }: DailyChartProp
       if (!rows?.length) setProblem(rows ? '표시할 일봉이 없습니다.' : '차트를 불러올 수 없습니다.')
       else {
         loaded.current = refresh
+        cache.set(key, { refresh, candles: rows })
         setCandles(rows)
       }
     }
@@ -53,10 +58,10 @@ function DailySeries({ item, range, refresh, active, onLoading }: DailyChartProp
       controller.abort()
       onLoading(false)
     }
-  }, [active, market, symbol, range, refresh, attempt, onLoading])
+  }, [market, symbol, range, refresh, attempt, onLoading, cache, key])
 
   return (
-    <div className="trend">
+    <>
       {problem && (
         <div className="chart-problem" role="alert">
           {problem}{' '}
@@ -66,11 +71,11 @@ function DailySeries({ item, range, refresh, active, onLoading }: DailyChartProp
         </div>
       )}
       {candles ? (
-        <DailyPlot candles={candles} item={item} range={range} />
+        <DailyPlot onDay={onDay} candles={candles} item={item} range={range} />
       ) : (
         !problem && <div className="center muted">차트를 불러오는 중입니다.</div>
       )}
-    </div>
+    </>
   )
 }
 
@@ -106,8 +111,8 @@ function mountPlot(
 ) {
   const usd = currency === 'USD'
   const plot = createChart(node, {
-    // 내장 로고의 인라인 스타일이 앱 CSP에 막혀 출처 링크는 차트 아래에 둔다.
-    layout: { fontFamily: '-apple-system, system-ui, sans-serif', fontSize: 11, attributionLogo: false },
+    // 내장 로고의 인라인 스타일이 앱 CSP에 막혀 출처 링크는 하단에 둔다.
+    layout: { fontFamily: getComputedStyle(node).fontFamily, fontSize: 12, attributionLogo: false },
     localization: {
       locale: 'ko-KR',
       dateFormat: 'yyyy.MM.dd',
@@ -118,7 +123,7 @@ function mountPlot(
     rightPriceScale: {
       borderVisible: false,
       entireTextOnly: true,
-      scaleMargins: { top: 0.09, bottom: 0.27 },
+      scaleMargins: { top: 0.15, bottom: 0.27 },
     },
   })
   const prices = plot.addSeries(CandlestickSeries, {
@@ -143,7 +148,7 @@ function mountPlot(
     down = color('fall')
     const line = color('muted') + '28'
     plot.applyOptions({
-      layout: { background: { color: color('surface') }, textColor: color('muted') },
+      layout: { background: { color: color('panel') }, textColor: color('muted') },
       grid: { horzLines: { color: line } },
       timeScale: { borderColor: line },
     })
@@ -156,7 +161,9 @@ function mountPlot(
   let fit = true
   function resize() {
     if (!node.clientWidth || !node.clientHeight) return
-    plot.resize(node.clientWidth, node.clientHeight)
+    // 일봉 축이 짝수 픽셀로 정렬될 때 소수점 높이의 패널을 넘어가지 않도록 한다.
+    const height = node.getBoundingClientRect().height
+    plot.resize(node.clientWidth, 2 * Math.floor(height / 2))
     if (fit && data.length) {
       plot.timeScale().fitContent()
       fit = false
@@ -189,11 +196,11 @@ function DailyPlot({
   item,
   range,
   candles,
-}: Pick<DailyChartProps, 'item' | 'range'> & { candles: Candle[] }) {
+  onDay,
+}: Pick<DailyChartProps, 'item' | 'range' | 'onDay'> & { candles: Candle[] }) {
   const node = useRef<HTMLDivElement>(null)
   const api = useRef<ReturnType<typeof mountPlot> | null>(null)
   const [hover, point] = useState<number>()
-  const [credits, showCredits] = useState(false)
   const { currency, tick, price } = item
   const last = candles[candles.length - 1]
   const latest = useMemo(() => withQuote(last, price, currency), [last, price, currency])
@@ -210,15 +217,16 @@ function DailyPlot({
   }, [candles, currency, tick])
   useLayoutEffect(() => {
     api.current?.last(bar(latest))
-  }, [latest, candles, currency, tick])
+    onDay(latest)
+  }, [latest, candles, currency, tick, onDay])
 
   const current =
     hover !== undefined && candles[hover] && hover !== candles.length - 1 ? candles[hover] : latest
-  const format = (price: string) => (currency === 'USD' ? price : BigInt(price).toLocaleString('ko-KR'))
+  const format = (price: string) => money(units(price, currency), { us: currency === 'USD' }, false)
   const description = `${candles[0].date} ~ ${last.date} · ${candles.length}개 일봉`
   return (
     <>
-      <div className="candle-info muted">
+      <div className="legend candle-info">
         <time dateTime={current.date}>{current.date.slice(5).replace('-', '.')}</time>
         {(
           [
@@ -229,11 +237,14 @@ function DailyPlot({
           ] as const
         ).map(([label, value]) => (
           <span key={label}>
-            {label} <b>{format(value)}</b>
+            {label}{' '}
+            <b className={tint(units(current.close, currency) - units(current.open, currency))}>
+              {format(value)}
+            </b>
           </span>
         ))}
         <span>
-          거래량 <b>{BigInt(current.volume).toLocaleString('ko-KR')}</b>
+          거래량 <b>{num(BigInt(current.volume))}</b>
         </span>
       </div>
       <div
@@ -243,22 +254,72 @@ function DailyPlot({
         aria-label={item.name + ' ' + range + ' 합성 일봉 차트'}
         aria-description={description}
       />
-      <div className="chart-source row muted">
-        <span>{description}</span>
-        <span>
-          <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
-            TradingView
-          </a>{' '}
-          <button title="차트 라이선스" onClick={() => showCredits(true)}>
-            Lightweight Charts™
+    </>
+  )
+}
+
+export function ChartPanel({
+  range,
+  change,
+  children,
+}: {
+  range: Range
+  change: (value: Range) => void
+  children: React.ReactNode
+}) {
+  const [expanded, expand] = useState(false)
+  useEffect(() => {
+    if (!expanded) return
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) expand(false)
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [expanded])
+  return (
+    <>
+      {expanded && <div className="chart-shade" onClick={() => expand(false)} />}
+      <section className={'chart' + (expanded ? ' expanded' : '')}>
+        <div className="row panel-head">
+          <h2>
+            <Icon name="chart" />
+            일봉
+          </h2>
+          <div className="ranges" role="group" aria-label="차트 기간">
+            {(Object.keys(rangeCodes) as Range[]).map((r) => (
+              <button key={r} aria-pressed={r === range} onClick={() => change(r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+          <button
+            className="icon"
+            aria-label={expanded ? '차트 축소' : '차트 확대'}
+            onClick={() => expand(!expanded)}
+          >
+            <Icon name={expanded ? 'shrink' : 'expand'} size={16} />
           </button>
-        </span>
-      </div>
-      {credits && (
-        <Sheet title="차트 라이선스" close={() => showCredits(false)}>
-          <h2>TradingView Lightweight Charts™</h2>
+        </div>
+        {children}
+      </section>
+    </>
+  )
+}
+
+export function Credits() {
+  const [open, show] = useState(false)
+  return (
+    <>
+      <button onClick={() => show(true)}>TradingView Lightweight Charts™</button>
+      {open && (
+        <Modal title="차트 라이선스" close={() => show(false)}>
+          <h2>
+            <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
+              TradingView Lightweight Charts™
+            </a>
+          </h2>
           <pre className="license">{[notice, license, canvasLicense].join('\n')}</pre>
-        </Sheet>
+        </Modal>
       )}
     </>
   )

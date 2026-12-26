@@ -26,14 +26,15 @@ function historyPanel() {
         <button data-action="scope" data-id="closed" aria-pressed="${!open}">완료 <b>${byScope('closed').length}</b></button>
       </div><small>${account().name}</small>
     </div>
-    <div class="table-wrap"><table><thead><tr><th>시간 (KST) · 주문번호</th><th>구분 / 유형</th><th>${terms.orderPrice}</th><th>체결 / 주문</th><th>상태</th><th></th></tr></thead>
+    <div class="table-wrap"><table><thead><tr><th>시간 (KST)</th><th>구분</th><th>${terms.orderPrice}</th><th>체결 / 주문</th><th>잔량</th><th>상태</th><th></th></tr></thead>
     <tbody>${list
       .map(
         (o) => `<tr data-action="detail" data-id="${o.id}">
-      <td><button aria-label="${o.id} 주문 상세">${o.time}<small>${o.id}</small></button></td>
-      <td><b class="${sideColor(o)}">${sideText(o)}</b> ${actionTitles[o.action]}<small>${orderTypes[o.type]}</small></td>
+      <td><button title="${o.id}" aria-label="${o.id} 주문 상세">${o.time}</button></td>
+      <td><b class="${sideColor(o)}">${sideText(o)}</b> ${actionTitles[o.action]}</td>
       <td>${priceText(o)}</td>
-      <td>${o.action === 'CANCEL' ? '—' : o.filled} / ${o.quantity}주${o.remaining ? `<small>잔량 ${o.remaining}주</small>` : ''}</td>
+      <td>${o.action === 'CANCEL' ? '—' : o.filled} / ${o.quantity}주</td>
+      <td>${o.remaining ? o.remaining + '주' : '—'}</td>
       <td>${statusPill(o)}</td><td>${icon('right', 14)}</td></tr>`,
       )
       .join('')}</tbody></table></div>

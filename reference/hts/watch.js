@@ -13,8 +13,8 @@ const watchColumns = [
   ['name', '종목명', (s) => s.name],
   ['market', '거래소', (s) => s.market],
   ['id', '종목코드 / 티커', (s) => s.id],
-  ['price', '현재가', (s) => krw(s.price, s)],
-  ['change', '전일 대비', (s) => krw(s.change, s)],
+  ['price', '현재가', (s, fx) => krw(s.price, s, fx)],
+  ['change', '전일 대비', (s, fx) => krw(s.change, s, fx)],
   ['rate', '등락률', (s) => s.change / (s.price - s.change)],
 ]
 function htmlText(value) {
@@ -32,6 +32,8 @@ function toggleSort(state, key, numeric) {
   render()
 }
 function watchlist() {
+  const first = referenceAccount(accounts)
+  const applied = valuationRate(first)
   const markets = Array.from(favorites, (id) => lookup[id]).filter(
     (s) => space.filter === '전체' || s.us === (space.filter === '미국'),
   )
@@ -45,14 +47,14 @@ function watchlist() {
   const sortBy = watchColumns.find(([key]) => key === space.sort)?.[2]
   if (sortBy)
     list.sort((a, b) => {
-      const first = sortBy(a),
-        second = sortBy(b)
+      const first = sortBy(a, applied),
+        second = sortBy(b, applied)
       return (
         space.direction * (typeof first === 'number' ? first - second : first.localeCompare(second, 'ko'))
       )
     })
   return `<div class="page watch-page"><div class="page-title"><h1>관심종목 <span>${favorites.size}</span></h1>
-    <div class="switches">${['전체', '한국', '미국'].map((k) => `<button data-action="filter" data-id="${k}" aria-pressed="${space.filter === k}">${k}</button>`).join('')}</div></div>
+    ${exchangeRates(first)}<div class="row"><div class="switches">${['전체', '한국', '미국'].map((k) => `<button data-action="filter" data-id="${k}" aria-pressed="${space.filter === k}">${k}</button>`).join('')}</div>${balanceToggle()}</div></div>
     <div class="group-bar row"><div class="group-tabs">${filters.map((g) => `<button data-action="group" data-id="${g.id}" aria-pressed="${space.group === g.id}">${htmlText(g.name)} <span>${markets.filter((s) => g.members.includes(s.id)).length}</span></button>`).join('')}</div>
     <button data-action="groups">${icon('folder', 16)}그룹 관리</button></div>
     <section class="sheet"><div class="watch-row labels"><span></span>${watchColumns
@@ -69,12 +71,12 @@ function watchlist() {
         memberships(s.id)
           .map((g) => g.name)
           .join(' · ') || '미분류',
-      )}</small></span></b><span>${s.market}</span><span>${s.id}</span><b>${money(s.price, s)}</b><span class="${tint(s.change)}">${signed(s.change, s)}</span><b class="${tint(s.change)}">${pct(s)}</b></button>
+      )}</small></span></b><span>${s.market}</span><span>${s.id}</span><b>${balanceValue(s.price, s, first)}</b><span class="${tint(s.change)}">${balanceValue(s.change, s, first, true)}</span><b class="${tint(s.change)}">${pct(s)}</b></button>
     </div>`,
         )
         .join('') || '<p class="empty">이 조건에 맞는 종목이 없습니다. 종목명 옆의 별을 눌러 추가하세요.</p>'
     }</section>
-    <div class="sorting-hint row"><span>${['price', 'change'].includes(space.sort) ? '원화 환산 기준 · 1 USD = ' + rateLabel(baseRate) : ''}</span>${space.sort ? '<button data-action="sort" data-id="">등록순으로 보기</button>' : ''}</div>
+    <div class="sorting-hint row"><span>${['price', 'change'].includes(space.sort) ? '원화 환산 기준 정렬' : ''}</span>${space.sort ? '<button data-action="sort" data-id="">등록순으로 보기</button>' : ''}</div>
   </div>`
 }
 function editGroups(id) {

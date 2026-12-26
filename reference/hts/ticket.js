@@ -51,8 +51,8 @@ function field(name, label, unit, disabled = false) {
 function orderCapacity(s) {
   const a = account()
   return draft().side === '매수'
-    ? `<div class="row capacity"><span>${terms.buyingPower}</span>${s.us ? `<small class="power-won">${orderReference(a.power[1])}</small>` : ''}<b>${money(a.power[+s.us], s)}</b></div>`
-    : `<div class="row capacity"><span>${terms.sellable}</span><b>${num(position(s, a)[2])}주</b></div>`
+    ? `<div class="row capacity"><div class="capacity-label">${terms.buyingPower}${infoTip('power-note', '주문 가능 금액 안내', '<strong>통합증거금</strong>원화와 달러를 합산한 매수 한도입니다.<br>국내 주식은 원화, 미국 주식은 달러로 표시합니다.')}</div><b>${money(a.power[+s.us], s)}</b></div>`
+    : `<div class="row capacity"><div class="capacity-label">${terms.sellable}</div><b>${num(position(s, a)[2])}주</b></div>`
 }
 function orderPanel(s) {
   const d = draft(),
@@ -72,7 +72,6 @@ function orderPanel(s) {
               `<button type="button" data-action="type" data-id="${type}" aria-pressed="${type === d.type}">${label}</button>`,
           )
           .join('')}
-        <small id="holding-change"></small>
       </div>
       ${field('price', priceLabel, s.us ? 'USD' : '원', market)}
       ${field('qty', '수량', '주')}
@@ -126,16 +125,14 @@ const noFillEstimate = '최우선 호가가 예상 주문 가격 범위를 벗�
 function projection(s, order) {
   const { fillPrice, fillAmount, qty, buy, error } = order
   const [held, average] = position(s, account())
-  const next = buy ? held + qty : held - qty
-  $('#holding-change').textContent =
-    `${terms.holdings} ${num(held)}주` + (fillAmount === null ? '' : ` → ${num(next)}주`)
   if (error) return `<small id="error">${error}</small>`
   if (fillAmount === null) return `<small>${noFillEstimate}</small>`
-  const before = held ? rate(s.price - average, average) : '—'
   const line = (label, value) => `<div class="row"><span>${label}</span><b>${value}</b></div>`
   const delta = (from, to, style = '') =>
     `<small>${from}</small>${icon('right', 13)}<strong class="${style}">${to}</strong>`
   if (buy) {
+    const before = held ? rate(s.price - average, average) : '—'
+    const next = held + qty
     const cost = held * average + fillAmount
     const gain = s.price * next - cost
     return (
@@ -146,16 +143,7 @@ function projection(s, order) {
     )
   }
   const realized = (fillPrice - average) * qty
-  return (
-    line(
-      '잔여 주식 ' + terms.returnRate,
-      delta(before, next ? before : '전량 매도', next ? tint(s.price - average) : ''),
-    ) +
-    line(
-      '예상 실현손익',
-      `<strong class="${tint(realized)}">${signed(realized, s)} (${rate(fillPrice - average, average)})</strong>`,
-    )
-  )
+  return line('예상 실현손익', `<strong class="${tint(realized)}">${signed(realized, s)}</strong>`)
 }
 function updateOrder() {
   const s = current(),
@@ -168,8 +156,6 @@ function updateOrder() {
   }
   const amount = $('#total')
   amount.textContent = error ? '—' : money(total, s)
-  if (s.us && !error) amount.title = orderReference(total)
-  else amount.removeAttribute('title')
   $('.projection').innerHTML = projection(s, order)
   $('.submit').disabled = !!error
   if (dirty(selected()) !== !!$('.chosen .draft-dot')) navigation()
@@ -178,10 +164,7 @@ function previewAmounts(s, order) {
   const { qty, orderPrice, fillPrice, fillAmount, total, market, buy } = order
   const row = (price, amount) =>
     `<div class="row"><span>${money(price, s)} × ${num(qty)}주</span><strong>${money(amount, s)}</strong></div>`
-  if (!market) {
-    const converted = s.us ? `<p class="basis">한 주당 ${orderReference(orderPrice)}</p>` : ''
-    return row(orderPrice, total) + converted
-  }
+  if (!market) return row(orderPrice, total)
   const basis = marketBasis(s, buy)
   const estimate =
     fillAmount === null
@@ -221,7 +204,7 @@ function fillOrder() {
       <p>${account().name} · ${s.market} · ${s.id}</p>
       ${previewAmounts(s, order)}
       </div>
-      ${s.us ? `<p>${terms.baseRate} ${rateLabel(baseRate)} · ${terms.orderAmount} ${orderReference(order.total)}<br>자동환전은 결제일 환율이 적용됩니다.</p>` : ''}
+      ${s.us ? `<p>자동환전은 결제일 환율이 적용됩니다.</p>` : ''}
       <p>전량 체결 및 현재가 유지 가정 · 수수료와 세금 제외<br>모의 계좌로 실제 주문은 전송되지 않습니다.</p>
       <button class="return" data-action="dismiss">돌아가기</button>`,
     )

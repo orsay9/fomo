@@ -2,6 +2,8 @@
   color-scheme: light;
   --bg: #f2f4f8;
   --panel: #fff;
+  --ask-quantity: #345d95;
+  --bid-quantity: #9b4056;
   --sub: #f6f8fb;
   --ink: #192739;
   --muted: #65738a;
@@ -19,7 +21,7 @@
   --gap: 9px;
   --pad: clamp(14px, 1.35vw, 24px);
   --status: 30px;
-  --identity: 90px;
+  --identity: 96px;
   --head: 54px;
   --nav: 46px;
   --bottom: 176px;
@@ -42,6 +44,8 @@
   color-scheme: dark;
   --bg: #11151d;
   --panel: #1b212c;
+  --ask-quantity: #95bfff;
+  --bid-quantity: #ff9dac;
   --sub: #222a37;
   --ink: #e8eef7;
   --muted: #a5b1c3;
@@ -128,15 +132,13 @@ nav,
 #spaces,
 .open-tabs,
 footer,
-.metrics,
-.identity,
+.instrument-summary,
 .scope,
 .sides,
 .fractions,
 .ranges,
 .switches,
 .page-title,
-.deposit,
 .actions {
   display: flex;
   align-items: center;
@@ -301,6 +303,9 @@ a {
   border-radius: 9px;
   height: 34px;
 }
+.search[hidden] + #theme {
+  margin-left: auto;
+}
 .search input {
   flex: 1;
   outline: 0;
@@ -422,12 +427,29 @@ footer i {
   flex-shrink: 0;
 }
 /* 종목 정보 */
+.identity,
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--book) var(--ticket);
+  gap: var(--gap);
+}
 .identity {
   height: var(--identity);
+  padding-top: 6px;
+  align-items: center;
+  padding-inline: var(--gap);
   background: var(--panel);
-  padding: 0 calc(var(--x) + 6px);
-  gap: 14px;
   border-bottom: 1px solid var(--border);
+}
+.instrument-summary {
+  gap: 14px;
+  min-width: 0;
+  padding-left: 10px;
+}
+@media (min-width: 1151px) {
+  .instrument-name {
+    min-width: 164px;
+  }
 }
 .identity .badge {
   width: 44px;
@@ -460,25 +482,10 @@ footer i {
   font-size: 13px;
   font-weight: 550;
 }
-.metrics {
-  margin-left: auto;
-  gap: clamp(24px, 3.1vw, 60px);
-}
-.metrics div {
-  display: grid;
-  text-align: right;
-  gap: 4px;
-}
-.metrics b {
-  font-size: 15px;
-}
 .desk {
   height: calc(100vh - var(--head) - var(--nav) - var(--identity) - var(--status));
   min-height: calc(399px + var(--bottom) + var(--balance) + 3 * var(--gap));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--book) var(--ticket);
   grid-template-rows: 1fr var(--bottom) var(--balance);
-  gap: var(--gap);
   padding: var(--gap) var(--gap) 0;
 }
 section {
@@ -609,18 +616,23 @@ section {
   font-weight: 650;
 }
 .ask {
+  --quantity: var(--ask-quantity);
   --shade: var(--fall);
 }
 .bid {
+  --quantity: var(--bid-quantity);
   --shade: var(--rise);
 }
 .level strong {
   background: color-mix(in srgb, var(--shade) 8%, transparent);
 }
 .depth {
+  color: var(--quantity);
+  font-size: min(1em, 13px);
+  font-weight: 500;
   background: linear-gradient(
     to left,
-    color-mix(in srgb, var(--shade) 17%, transparent) var(--fill),
+    color-mix(in srgb, var(--shade) 11%, transparent) var(--fill),
     transparent var(--fill)
   );
   justify-content: flex-end;
@@ -630,7 +642,7 @@ section {
   transform: none;
   background: linear-gradient(
     to right,
-    color-mix(in srgb, var(--shade) 17%, transparent) var(--fill),
+    color-mix(in srgb, var(--shade) 11%, transparent) var(--fill),
     transparent var(--fill)
   );
   justify-content: flex-start;
@@ -747,16 +759,12 @@ select {
 .types button[aria-pressed='true']:before {
   border: 4px solid var(--side);
 }
-#holding-change {
-  margin-left: auto;
-  font-size: 11.5px;
-  white-space: nowrap;
-}
 .capacity,
 .position {
   font-size: 13px;
 }
 .capacity {
+  position: relative;
   padding-inline: 2px;
 }
 .capacity b {
@@ -789,6 +797,11 @@ select {
   font-size: 13px;
   font-weight: 650;
 }
+.sell .projection strong {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
 .projection:has(#error) {
   background: color-mix(in srgb, var(--rise) 6%, var(--panel));
 }
@@ -808,11 +821,10 @@ select {
 .book .level:disabled:hover {
   background: none;
 }
-.capacity span,
+.capacity-label,
 .position span,
 .amount span,
-.field span,
-.deposit span {
+.field span {
   color: var(--muted);
 }
 .field {
@@ -933,31 +945,31 @@ select {
   background: var(--selected);
   color: var(--brand);
 }
-table {
+.history table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
   white-space: nowrap;
 }
-td,
-th {
+.history td,
+.history th {
   text-align: right;
   padding: 5px 6px;
   font-weight: 500;
   border-bottom: 1px solid var(--line);
 }
-th {
+.history th {
   font-size: 12px;
   color: var(--muted);
   padding-block: 5px;
   background: var(--sub);
   border: 0;
 }
-td:nth-child(-n + 2),
-th:nth-child(-n + 2) {
+.history td:nth-child(-n + 2),
+.history th:nth-child(-n + 2) {
   text-align: left;
 }
-tr:last-child td {
+.history tr:last-child td {
   border-bottom: 0;
 }
 .position {
@@ -1088,40 +1100,316 @@ footer button {
 }
 .totals {
   display: grid;
-  grid-template-columns: 1.17fr 1fr 1fr 1fr;
+  grid-template-columns: 1.1fr 1fr 1fr minmax(416px, 1.85fr);
   align-items: center;
-  padding: 22px 0;
+  padding: 20px 2.2%;
 }
-.totals div {
+.valuation {
   display: grid;
-  gap: 4px;
-  padding-left: 10%;
+  gap: 5px;
+}
+.totals > :not(:first-child) {
   border-left: 1px solid var(--line);
+  padding-left: clamp(18px, 2vw, 34px);
 }
-.totals div:first-child {
-  border: 0;
-}
-.totals span {
+.totals span,
+.funds span {
   color: var(--muted);
   font-size: 13px;
 }
-.totals strong {
+.valuation strong {
   font-size: clamp(20px, 1.75vw, 27px);
-  letter-spacing: -0.04em;
+  letter-spacing: -0.035em;
 }
-.totals div:first-child strong {
+.valuation:first-child strong {
   color: var(--brand);
+}
+.funds,
+.funds > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.totals .funds {
+  display: grid;
+  gap: 9px;
+  font-size: 15px;
+}
+.totals .funds > div > span {
+  margin-right: auto;
+}
+.positions .funds {
+  margin-left: auto;
+  font-size: 13px;
+  gap: 22px;
+}
+.positions .deposit {
+  border-left: 1px solid var(--border);
+  padding-left: 22px;
+}
+/* 원화 잔액과 달러에서 환산한 금액은 같은 단위에서도 구별한다. */
+.cash-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cash-unit > span {
+  font-size: 11px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: var(--brand);
+  background: var(--selected);
+}
+.cash-unit.dollars > span {
+  color: #137459;
+  background: #e5f6ef;
+}
+:root[data-mode='dark'] .cash-unit.dollars > span {
+  color: #81dbc1;
+  background: #173f39;
+}
+
+/* 환율은 세 화면에서 같은 순서로 읽고 계좌별 숫자는 세로로 맞춘다. */
+.exchange-rates {
+  --rate-gap: clamp(18px, 1.8vw, 28px);
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--rate-gap);
+  padding-left: var(--rate-gap);
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.page-title .exchange-rates {
+  margin: 0 auto 0 24px;
+}
+.identity .exchange-rates {
+  justify-content: center;
+  padding-left: 0;
+  border-left: 0;
+}
+.exchange-rates b {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 19px;
+}
+.base-rate,
+.fx-pair,
+.fx-missing {
+  display: grid;
+  gap: 3px var(--rate-gap);
+}
+.fx-pair,
+.fx-missing {
+  grid-template-columns: repeat(2, minmax(72px, max-content));
+}
+.fx-pair > span,
+.fx-missing > span {
+  grid-column: 1 / -1;
+  line-height: 19px;
+}
+.rate-label,
+.capacity-label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.info-tip {
+  display: flex;
+}
+.info-tip button {
+  position: relative;
+  z-index: 9;
+  width: 20px;
+  height: 20px;
+  margin: -2px;
+  color: var(--muted);
+}
+.info-tip [role='tooltip'] {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 8;
+  background: var(--panel);
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 24px #0f20321c;
+  white-space: normal;
+  width: min(268px, 100%);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.info-tip [role='tooltip']::before {
+  content: '';
+  position: absolute;
+  inset: -43px 0 100%;
+}
+.capacity .info-tip [role='tooltip'] {
+  inset: auto auto calc(100% + 8px) 0;
+}
+.capacity .info-tip [role='tooltip']::before {
+  inset: 100% 0 -16px;
+}
+.info-tip strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+}
+.info-tip strong + strong {
+  margin-top: 8px;
+}
+.info-tip strong small {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.accounts-page .exchange-rates [role='tooltip'] {
+  width: 312px;
+}
+.rate-compare {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 8px;
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+}
+.rate-compare :is(th, td) {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 500;
+  text-align: right;
+}
+.rate-compare th:first-child {
+  text-align: left;
+}
+.rate-compare tbody :is(td, th) {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.identity h1,
+.identity .price,
+.identity .metrics {
+  white-space: nowrap;
+}
+.identity .metrics {
+  display: grid;
+  padding-inline: var(--pad);
+  grid-template-columns: 0.85fr 1.15fr;
+  align-items: baseline;
+  gap: 4px clamp(14px, 2vw, 32px);
+}
+.identity .metrics div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.identity .metrics div:nth-child(2) {
+  grid-area: 1 / 1;
+}
+.identity .metrics div:nth-child(3) {
+  grid-area: 2 / 1;
+}
+.identity .metrics b {
+  font-size: 14px;
+}
+.identity .metrics small {
+  font-size: 12px;
+}
+@media (max-width: 1280px) {
+  .instrument-summary {
+    gap: 10px;
+  }
+  .identity .price {
+    margin-left: 6px;
+    padding-left: 16px;
+  }
+  .identity .metrics {
+    gap: 4px 16px;
+  }
+  .identity .metrics div {
+    gap: 8px;
+  }
+  .identity .metrics b {
+    font-size: 13px;
+  }
+  .identity .exchange-rates {
+    --rate-gap: 20px;
+  }
+}
+@media (max-width: 1150px) {
+  .identity .metrics {
+    gap: 4px 10px;
+    padding-inline: 8px;
+  }
+  .page-title {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .page-title .exchange-rates {
+    margin: 0 auto;
+  }
+}
+@media (max-width: 1100px) {
+  .identity .exchange-rates {
+    --rate-gap: 10px;
+    margin-left: 0;
+  }
+  .identity .exchange-rates b {
+    font-size: 13px;
+  }
+  .identity .price {
+    margin-left: 0;
+    padding-left: 10px;
+  }
+  .identity .price span {
+    font-size: 11px;
+  }
+  .identity .metrics div {
+    gap: 5px;
+  }
+  .identity .metrics b {
+    font-size: 12px;
+  }
+  .totals {
+    grid-template-columns: 1fr 1fr 1fr 366px;
+  }
+  .totals .funds {
+    font-size: 13px;
+  }
+  .funds > div {
+    gap: 8px;
+  }
+}
+.balances-heading {
+  font-size: 17px;
+  margin: 16px 0 10px;
 }
 .positions {
   margin-bottom: 14px;
 }
 .positions .panel-head {
-  height: 54px;
+  height: 46px;
   padding-inline: 2.2%;
-}
-.deposit {
-  font-size: 13px;
-  gap: 12px;
 }
 .holding-row {
   grid-template-columns: 1.5fr 0.6fr 1fr 1fr 1.12fr 1.16fr 0.8fr;
@@ -1241,6 +1529,13 @@ dialog .return {
 .actions button {
   flex: 1;
 }
+.keep-tab {
+  align-self: stretch;
+  border-radius: 9px;
+  background: var(--sub);
+  font-size: 15px;
+  font-weight: 600;
+}
 .danger {
   --action: var(--buy);
 }
@@ -1259,8 +1554,8 @@ dialog .return {
   :root {
     --head: 48px;
     --nav: 42px;
-    --identity: 75px;
-    --bottom: 145px;
+    --identity: 82px;
+    --bottom: 139px;
     --balance: 60px;
     --status: 26px;
     --panel-head: 42px;
@@ -1292,12 +1587,6 @@ dialog .return {
   .totals {
     padding-block: 13px;
   }
-  .positions .panel-head {
-    height: 42px;
-  }
-  .holding-row:not(.labels) {
-    min-height: 40px;
-  }
   .positions .labels {
     min-height: 30px;
   }
@@ -1312,12 +1601,6 @@ dialog .return {
     --pad: 12px;
     --gap: 6px;
   }
-  .metrics {
-    gap: 17px;
-  }
-  .metrics b {
-    font-size: 13px;
-  }
   .price {
     padding-left: 14px;
     margin-left: 1px;
@@ -1325,9 +1608,8 @@ dialog .return {
   .price strong {
     font-size: 23px;
   }
-  .identity {
-    gap: 10px;
-    padding-inline: 15px;
+  .instrument-summary {
+    gap: 8px;
   }
   .identity h1 {
     font-size: 18px;
@@ -1369,8 +1651,8 @@ dialog .return {
   .book .panel-head {
     padding: 0 7px;
   }
-  td,
-  th {
+  .history td,
+  .history th {
     padding-inline: 4px;
   }
   .page {
@@ -1381,6 +1663,9 @@ dialog .return {
   }
 }
 @media (max-width: 880px) {
+  .identity {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
   .mast {
     gap: 6px;
     padding-inline: 8px;
@@ -1428,11 +1713,13 @@ dialog .return {
   .watch-row {
     min-width: 790px;
   }
-  .deposit small {
-    display: none;
-  }
 }
 @media (max-width: 610px) {
+  .identity {
+    height: auto;
+    grid-template-columns: 1fr;
+    padding-block: 10px;
+  }
   .mast {
     flex-wrap: wrap;
     height: auto;
@@ -1516,9 +1803,6 @@ dialog .return {
   .totals strong {
     font-size: 16px;
   }
-  .deposit {
-    gap: 4px;
-  }
 }
 
 /* 전체 높이의 일봉과 우측 주문 영역 */
@@ -1557,8 +1841,10 @@ dialog .return {
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 .history table {
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
 }
@@ -1567,17 +1853,40 @@ dialog .return {
   top: 0;
   z-index: 1;
 }
+.history td,
+.history th {
+  padding-block: 0;
+}
 .history th:first-child,
 .history td:first-child {
   padding-left: var(--pad);
+  width: 19%;
 }
+.history th:nth-child(2) {
+  width: 15%;
+}
+.history th:nth-child(5) {
+  width: 11%;
+}
+.history th:nth-child(6),
+.history td:nth-child(6) {
+  width: 17%;
+  text-align: center;
+}
+.history th:last-child,
 .history td:last-child {
-  padding-right: calc(var(--pad) - 4px);
+  width: 5%;
+  text-align: left;
   color: var(--muted);
-  width: 22px;
+  padding-inline: 0;
+}
+.history .order-status {
+  display: inline-block;
+  min-width: 63px;
+  padding: 3px 5px;
 }
 .history td {
-  height: 50px;
+  height: 36px;
 }
 .history tr[data-action] {
   cursor: pointer;
@@ -1587,24 +1896,10 @@ dialog .return {
   background: var(--sub);
 }
 .history td button {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
   font-weight: 600;
 }
 .history td button:hover {
   background: transparent;
-}
-.history td small {
-  display: block;
-  font-size: 11px;
-  letter-spacing: 0;
-}
-.history td button small {
-  font:
-    11px/1.45 ui-monospace,
-    monospace;
-  color: var(--muted);
 }
 .order-status {
   font-size: 12px;
@@ -1630,7 +1925,7 @@ dialog .return {
 }
 @media (max-height: 825px) {
   .history td {
-    height: 40px;
+    height: 32px;
   }
   .history th {
     font-size: 11px;
@@ -1638,10 +1933,6 @@ dialog .return {
   }
   .history .panel-head {
     height: 36px;
-  }
-  .history td small,
-  .history td button small {
-    font-size: 10.5px;
   }
 }
 @media (max-width: 1100px) {
@@ -1654,9 +1945,6 @@ dialog .return {
   .history th,
   .order-status {
     font-size: 11px;
-  }
-  .history td button small {
-    font-size: 10px;
   }
   .order-status {
     padding: 3px 5px;
@@ -2043,12 +2331,13 @@ dialog textarea {
 .trace-drawer {
   inset: auto 0 0 0;
   width: 100%;
-  height: min(540px, 70vh);
+  height: min(620px, 74vh);
   border-top: 1px solid var(--border);
   border-radius: 15px 15px 0 0;
   box-shadow: 0 -12px 50px #101e3826;
 }
 .trace-drawer > .row {
+  flex-shrink: 0;
   padding: 12px 20px;
 }
 .trace-tools {
@@ -2069,12 +2358,13 @@ dialog textarea {
 }
 .trace-drawer > .privacy {
   margin: 0;
-  padding: 9px 20px;
+  padding: 7px 20px;
   border-top: 1px solid var(--line);
 }
 .trace-body {
   display: grid;
-  grid-template-columns: clamp(356px, 32vw, 525px) 1fr;
+  grid-template-columns: clamp(356px, 32vw, 525px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   flex: 1;
 }
@@ -2090,7 +2380,7 @@ dialog textarea {
   text-align: left;
   align-items: center;
   gap: 5px;
-  padding: 13px 10px;
+  padding: 7px 10px;
   font-size: 13px;
 }
 .trace-index time,
@@ -2122,6 +2412,12 @@ dialog textarea {
 .trace-index small {
   text-align: right;
 }
+.trace-index span small {
+  display: block;
+  text-align: left;
+  font-weight: 500;
+  margin-top: 2px;
+}
 .trace-view {
   min-width: 0;
   min-height: 0;
@@ -2139,19 +2435,29 @@ dialog textarea {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 15px;
   margin-top: 15px;
-  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  grid-auto-rows: minmax(0, 1fr);
+}
+.payload > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .payload b {
   color: var(--muted);
   font-size: 12px;
 }
 .payload pre {
+  flex: 1;
+  overflow: auto;
   margin: 8px 0 0;
   background: var(--sub);
   border-radius: 9px;
-  padding: 13px;
+  padding: 11px;
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 1.4;
+  tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2225,35 +2531,6 @@ dialog textarea {
     font-size: 14px;
   }
 }
-/* 원화 참고액은 통화별 본문보다 한 단계 작게 표시한다. */
-.us-identity .price-won {
-  font-size: 13px;
-  font-weight: 600;
-}
-.us-identity .metrics {
-  gap: clamp(16px, 2.4vw, 44px);
-}
-.power-won {
-  font-size: 11.5px;
-  margin-left: auto;
-  margin-right: 7px;
-}
-.dual {
-  display: grid;
-  line-height: 1.25;
-  gap: 1px;
-}
-.dual small,
-.position .dual small {
-  font-weight: 500;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.position .dual,
-.position .dual span {
-  color: inherit;
-  font-size: inherit;
-}
 .position .row {
   text-align: right;
 }
@@ -2272,73 +2549,12 @@ dialog textarea {
   font-size: 11px;
   padding: 3px 5px;
 }
-.cash-total,
-.account-cash,
-.balances-heading,
-.holding-row.labels button {
-  display: flex;
-  align-items: center;
-}
-.account-overview .totals {
-  padding: 15px 0;
-}
-.account-overview .totals div {
-  gap: 3px;
-}
-.cash-total {
-  background: var(--sub);
-  border-top: 1px solid var(--line);
-  padding: 12px 2.2%;
-  gap: 24px;
-}
-.cash-total span,
-.account-cash span {
-  color: var(--muted);
-  font-size: 13px;
-}
-.cash-total strong {
-  color: var(--ink);
-  font-size: 16px;
-  margin-left: 5px;
-}
-.cash-total > small {
-  margin-left: auto;
-}
-.cash-total b small {
-  padding-left: 4px;
-}
-.balances-heading {
-  margin: 13px 0;
-  gap: 14px;
-}
-.balances-heading h2 {
-  font-size: 17px;
-}
-.balances-heading .unit-switch {
-  margin-left: auto;
-}
-.balances-heading button {
-  font-size: 12px;
-  padding: 5px 13px;
-}
-.account-cash {
-  font-size: 13px;
-  gap: 10px;
-  margin-left: 22px;
-  border-left: 1px solid var(--border);
-  padding-left: 22px;
-}
-.positions .deposit {
-  margin-left: auto;
-  gap: 9px;
-}
-.positions .panel-head {
-  height: 46px;
-}
 .holding-row.labels {
   min-height: 32px;
 }
 .holding-row.labels button {
+  display: flex;
+  align-items: center;
   height: 30px;
   gap: 4px;
   justify-self: end;
@@ -2354,39 +2570,12 @@ dialog textarea {
   color: var(--brand);
   font-weight: 650;
 }
-.holding-row:has(.dual) {
-  min-height: 49px;
-}
 .holding-row:not(.labels):hover {
   background: var(--sub);
-}
-.rate-note {
-  text-align: right;
-  color: var(--muted);
-  font-size: 11.5px;
-  padding: 6px 2.2%;
 }
 #request-cancel {
   background: var(--buy);
   color: white;
-}
-.trace-index button {
-  padding-block: 9px;
-}
-.trace-index span small {
-  display: block;
-  text-align: left;
-  font-weight: 500;
-  margin-top: 2px;
-}
-.trace-view pre {
-  font-size: 12px;
-  line-height: 1.37;
-  padding: 11px;
-  tab-size: 2;
-}
-.trace-drawer > .privacy {
-  padding-block: 7px;
 }
 @media (min-height: 990px) {
   .level,
@@ -2394,33 +2583,9 @@ dialog textarea {
     font-size: 13.5px;
   }
 }
-@media (max-width: 1150px) {
-  .positions .deposit small {
-    display: none;
-  }
-}
 @media (max-width: 1100px) {
-  .us-identity .metrics {
-    gap: 12px;
-  }
-  .us-identity .metrics b {
-    font-size: 12px;
-  }
-  .us-identity .metrics small {
-    font-size: 11px;
-  }
-  .us-identity .price span {
-    font-size: 11px;
-  }
-  .us-identity .price strong {
-    font-size: 21px;
-  }
   .position .unit-switch button {
     padding-inline: 3px;
-    font-size: 10px;
-  }
-  .position .dual small,
-  .power-won {
     font-size: 10px;
   }
   .types {
@@ -2431,7 +2596,6 @@ dialog textarea {
   .projection strong {
     font-size: 12px;
   }
-  #holding-change,
   .projection small {
     font-size: 11px;
   }
@@ -2450,9 +2614,6 @@ dialog textarea {
     margin-left: 3px;
     padding: 1px 3px;
   }
-  .cash-total {
-    gap: 14px;
-  }
   .holding-row.labels button {
     font-size: 11px;
     gap: 2px;
@@ -2463,35 +2624,14 @@ dialog textarea {
   .level strong {
     font-size: 11.5px;
   }
-  .us-identity .price {
-    gap: 0;
-  }
-  .us-identity .price strong {
-    font-size: 22px;
-  }
-  .cash-total {
-    padding-block: 8px;
-  }
-  .account-overview .totals {
-    padding-block: 10px;
-  }
   .balances-heading {
     margin: 8px 0;
   }
   .positions .panel-head {
     height: 38px;
   }
-  .positions .holding-row:has(.dual) {
-    min-height: 44px;
-  }
-  .positions .holding-row:not(.labels):not(:has(.dual)) {
+  .positions .holding-row:not(.labels) {
     min-height: 36px;
-  }
-  .rate-note {
-    padding-block: 3px;
-  }
-  .position .dual small {
-    font-size: 10px;
   }
   .position.overseas .row {
     gap: 1px;
@@ -2501,20 +2641,21 @@ dialog textarea {
   }
 }
 @media (max-width: 880px) {
-  .cash-total,
-  .positions .panel-head {
+  .positions .panel-head,
+  .funds,
+  .accounts-page .page-title,
+  .accounts-page .page-title .row {
     flex-wrap: wrap;
+    gap: 8px;
     height: auto;
-    gap: 8px 14px;
-    padding-block: 10px;
+    padding-block: 6px;
   }
-  .account-cash {
+  .totals > :not(:first-child) {
     padding-left: 0;
-    margin-left: 0;
     border: 0;
   }
-  .cash-total > small {
-    margin-left: 0;
+  .totals .funds {
+    font-size: 13px;
   }
 }
 

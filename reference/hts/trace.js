@@ -59,7 +59,7 @@ function recordTrace(kind, a, input, output, time = mockTime()) {
   const result = traceFields(traceKeys[kind][1], output)
   if (!request || !result || typeof time !== 'string' || !/^\d\d:\d\d:\d\d$/.test(time)) return
   const [title, method, suffix, ms] = routes[kind]
-  const headers = { 'account-sequence': String(accounts.indexOf(a) + 1) }
+  const headers = { 'account-sequence': String(a.accountSequence) }
   if (kind === 'order') {
     headers['Content-Type'] = 'application/json'
     headers['Idempotency-Key'] = crypto.randomUUID()
@@ -147,7 +147,7 @@ function relatedTraces(id) {
   } while (ids.size !== before)
   return traces.filter(
     (t) =>
-      t.request.headers['account-sequence'] === String(selected().account + 1) &&
+      t.request.headers['account-sequence'] === String(account().accountSequence) &&
       ids.has(t.response.body.result.order_id),
   )
 }
@@ -212,7 +212,7 @@ function showTraces(id) {
     const [request, response] = modal.querySelectorAll('pre')
     request.textContent = JSON.stringify(entry.request, null, 2)
     response.textContent = JSON.stringify(entry.response, null, 2)
-    $('.payload').scrollTop = 0
+    request.scrollTop = response.scrollTop = 0
     $('#copy-trace').onclick = (e) =>
       copyText(e.currentTarget, JSON.stringify({ mock: true, ...entry }, null, 2))
   }

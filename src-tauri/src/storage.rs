@@ -23,10 +23,17 @@ pub struct Tab {
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct View {
+    page: String,
+    selected: Option<String>,
+    stocks: Vec<StockTab>,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct StockTab {
     market: String,
     symbol: String,
     range: String,
-    page: String,
 }
 
 impl Tab {
@@ -38,15 +45,18 @@ impl Tab {
         self.module_id == "trading"
             && title
             && self.view.as_ref().is_none_or(|v| {
-                matches!(v.range.as_str(), "1m" | "3m" | "6m" | "1y")
-                    && matches!(
-                        v.page.as_str(),
-                        "dashboard" | "chart" | "balance" | "orders"
-                    )
-                    && matches!(
-                        (v.market.as_str(), v.symbol.as_str()),
-                        ("KOSPI", "069500" | "005930") | ("NASDAQ", "QQQ" | "AAPL")
-                    )
+                let mut symbols = std::collections::HashSet::new();
+                v.stocks.len() <= 12
+                    && v.stocks.iter().all(|s| {
+                        symbols.insert(s.symbol.as_str())
+                            && matches!(s.range.as_str(), "1m" | "3m" | "6m" | "1y")
+                            && crate::domain::known_instrument(&s.market, &s.symbol)
+                    })
+                    && match v.page.as_str() {
+                        "stock" => v.selected.as_deref().is_some_and(|id| symbols.contains(id)),
+                        "home" | "watch" | "accounts" => v.selected.is_none(),
+                        _ => false,
+                    }
             })
     }
 }
@@ -76,8 +86,25 @@ impl Storage {
                 );
                 PRAGMA user_version = 1;",
             )?,
-            1 => (),
+            1 | 2 => (),
             _ => return Err(NEWER),
+        }
+        if transaction.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
+            transaction.execute_batch("
+            CREATE TABLE stock_tabs (
+                position INTEGER NOT NULL REFERENCES tabs(position) ON DELETE CASCADE,
+                slot INTEGER NOT NULL,market TEXT NOT NULL,symbol TEXT NOT NULL,range TEXT NOT NULL,
+                PRIMARY KEY(position,slot), UNIQUE(position,symbol)
+            );
+            INSERT INTO stock_tabs SELECT position,0,market,symbol,range FROM trading_views;
+            CREATE TABLE workspace_views (
+                position INTEGER PRIMARY KEY REFERENCES tabs(position) ON DELETE CASCADE,
+                page TEXT NOT NULL,selected TEXT
+            );
+            INSERT INTO workspace_views SELECT position,CASE WHEN page='balance' THEN 'accounts' ELSE 'stock' END,
+               CASE WHEN page='balance' THEN NULL ELSE symbol END FROM trading_views;
+            DROP TABLE trading_views;
+            PRAGMA user_version=2;")?;
         }
         transaction.commit()?;
         Ok(Self(db))
@@ -86,18 +113,28 @@ impl Storage {
     pub fn load(&self) -> Result<Vec<Tab>> {
         let mut query = self.0.prepare(
             "
-            SELECT module_id, title, market, symbol, range, page
-            FROM tabs LEFT JOIN trading_views USING(position) ORDER BY position",
+            SELECT module_id, title, page, selected, position
+            FROM tabs LEFT JOIN workspace_views USING(position) ORDER BY position",
+        )?;
+        let mut children = self.0.prepare(
+            "SELECT market,symbol,range FROM stock_tabs WHERE position=?1 ORDER BY slot",
         )?;
         let mut rows = query.query([])?;
         let mut tabs = Vec::new();
         while let Some(row) = rows.next()? {
             let view = match row.get::<_, Option<String>>(2)? {
-                Some(market) => Some(View {
-                    market,
-                    symbol: row.get(3)?,
-                    range: row.get(4)?,
-                    page: row.get(5)?,
+                Some(page) => Some(View {
+                    page,
+                    selected: row.get(3)?,
+                    stocks: children
+                        .query_map([row.get::<_, i64>(4)?], |r| {
+                            Ok(StockTab {
+                                market: r.get(0)?,
+                                symbol: r.get(1)?,
+                                range: r.get(2)?,
+                            })
+                        })?
+                        .collect::<rusqlite::Result<_>>()?,
                 }),
                 None => None,
             };
@@ -127,9 +164,15 @@ impl Storage {
             )?;
             if let Some(v) = &tab.view {
                 transaction.execute(
-                    "INSERT INTO trading_views VALUES (?1,?2,?3,?4,?5)",
-                    params![position, v.market, v.symbol, v.range, v.page],
+                    "INSERT INTO workspace_views VALUES (?1,?2,?3)",
+                    params![position, v.page, v.selected],
                 )?;
+                for (slot, stock) in v.stocks.iter().enumerate() {
+                    transaction.execute(
+                        "INSERT INTO stock_tabs VALUES (?1,?2,?3,?4,?5)",
+                        params![position, slot, stock.market, stock.symbol, stock.range],
+                    )?;
+                }
             }
         }
         transaction.commit()?;
@@ -144,7 +187,7 @@ mod tests {
 
     fn tab() -> Tab {
         serde_json::from_value(json!({"moduleId":"trading","title":"주식 거래",
-            "view":{"market":"NASDAQ","symbol":"QQQ","range":"1y","page":"chart"}}))
+            "view":{"stocks":[{"market":"NASDAQ","symbol":"QQQ","range":"1y"}],"page":"stock","selected":"QQQ"}}))
         .unwrap()
     }
 
@@ -158,6 +201,33 @@ mod tests {
     }
 
     #[test]
+    fn migrate_saved_chart_and_validate_stock_tabs() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&root).unwrap();
+        Connection::open(root.join("mock.sqlite3")).unwrap().execute_batch("
+        CREATE TABLE tabs(position INTEGER PRIMARY KEY,module_id TEXT,title TEXT UNIQUE);
+        CREATE TABLE trading_views(position INTEGER PRIMARY KEY,market TEXT,symbol TEXT,range TEXT,page TEXT);
+        INSERT INTO tabs VALUES (0,'trading','주식 거래');
+        INSERT INTO trading_views VALUES (0,'NASDAQ','QQQ','1y','chart');
+        PRAGMA user_version=1;").unwrap();
+        let mut storage = Storage::open(&root).unwrap();
+        assert_eq!(storage.load().unwrap(), vec![tab()]);
+        let mut row = tab();
+        let view = row.view.as_mut().unwrap();
+        view.stocks.push(StockTab {
+            market: "KOSPI".into(),
+            symbol: "005930".into(),
+            range: "3m".into(),
+        });
+        storage.save(&[row]).unwrap();
+        let mut rows = storage.load().unwrap();
+        assert_eq!(rows[0].view.as_ref().unwrap().stocks.len(), 2);
+        rows[0].view.as_mut().unwrap().stocks[1].symbol = "QQQ".into();
+        assert!(storage.save(&rows).is_err());
+        drop(storage);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn migration_mode_isolation_rollback_and_newer_version() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut store = Storage::open(&root).unwrap();
@@ -169,7 +239,7 @@ mod tests {
         assert!(store
             .0
             .execute(
-                "INSERT INTO trading_views SELECT 123,market,symbol,range,page FROM trading_views",
+                "INSERT INTO stock_tabs SELECT 123,slot,market,symbol,range FROM stock_tabs",
                 []
             )
             .is_err());
@@ -182,7 +252,7 @@ mod tests {
                 .unwrap(),
             99
         );
-        store.0.execute_batch("PRAGMA user_version=2").unwrap();
+        store.0.execute_batch("PRAGMA user_version=3").unwrap();
         assert!(matches!(Storage::open(&root), Err(NEWER)));
         assert_eq!(store.load().unwrap(), vec![tab()]);
         drop((store, other));

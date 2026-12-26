@@ -9,7 +9,7 @@ const modules = [
     id: 'trading',
     persistent: true,
     title: '주식 거래',
-    icon: <Icon name="stock" />,
+    icon: <Icon name="chart" size={16} />,
     View: TradingWorkspace,
   },
 ]

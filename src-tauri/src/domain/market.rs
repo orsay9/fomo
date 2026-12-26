@@ -1,4 +1,4 @@
-use super::{evaluate, snapshot, units, Instrument, Level, Snapshot, Summary, DEMO};
+use super::{evaluate, snapshot, units, ExchangeRates, Instrument, Level, Snapshot, Summary, DEMO};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime, Weekday};
@@ -91,6 +91,8 @@ pub struct AccountUpdate {
     #[serde(flatten)]
     stamp: Stamp,
     account_ref: String,
+    base_rate: String,
+    exchange_rates: Vec<ExchangeRates>,
     summary: Summary,
 }
 
@@ -143,8 +145,8 @@ fn levels(item: &Instrument, step: u64) -> Result<Vec<Level>> {
     let price = units(&item.price, &item.currency).ok_or(INVALID_DATA)?;
     let tick = units(&item.tick, &item.currency).ok_or(INVALID_DATA)?;
     Ok([
-        5613, 15504, 3047, 12243, 4175, 5086, 8715, 2411, 1420, 836, 1058, 2264, 1320, 3534, 8427,
-        12451, 9876, 3641, 8382, 5417,
+        5613, 15504, 3047, 12243, 4175, 5086, 8715, 4319, 12538, 8650, 10314, 6591, 15780, 3534,
+        8427, 12451, 9876, 3641, 8382, 5417,
     ]
     .into_iter()
     .enumerate()
@@ -157,6 +159,7 @@ fn levels(item: &Instrument, step: u64) -> Result<Vec<Level>> {
 }
 
 struct MockBroker {
+    alternate_rates: Vec<ExchangeRates>,
     credentials: MockCredentials,
     initial: Snapshot,
     start: OffsetDateTime,
@@ -169,7 +172,9 @@ impl MockBroker {
             OffsetDateTime::parse(&initial.account.as_of, &Rfc3339).map_err(|_| INVALID_DATA)?;
         let mut credentials = MockCredentials::default();
         credentials.replace(Some(1))?;
+        let alternate_rates = super::exchange::mock_rates(&initial.account).ok_or(INVALID_DATA)?;
         Ok(Self {
+            alternate_rates,
             credentials,
             initial,
             start,
@@ -187,8 +192,11 @@ impl MockBroker {
 
     fn quote(&self, id: &InstrumentId, step: u64, include_book: bool) -> Result<Instrument> {
         let mut item = self.find(id)?.clone();
-        // 주문 예시 종목은 고정하고 미보유 종목을 기준가에서 최대 9틱 움직인다.
-        if item.quantity == "0" {
+        // 주문 예시 종목은 고정하고 애플과 관심 후보 종목을 기준가에서 최대 9틱 움직인다.
+        if matches!(
+            item.symbol.as_str(),
+            "AAPL" | "MSFT" | "035720" | "TSLA" | "GOOGL" | "AMZN"
+        ) {
             let parse = |text: &str| units(text, &item.currency).ok_or(INVALID_DATA);
             let delta = (step % 10) as i128 * parse(&item.tick)?;
             let signed = signed_change(&item)?;
@@ -242,13 +250,18 @@ impl MockBroker {
                 let open = (prior_close + ((seed / 21 % 5) as i128 - 2) * movement).max(tick);
                 let high = open.max(price) + (1 + seed / 105 % 6) as i128 * movement;
                 let low = (open.min(price) - (1 + seed / 630 % 6) as i128 * movement).max(tick);
+                let (open, high, low, volume) = if item.symbol == "005930" && candles.is_empty() {
+                    (81700, 83200, 81300, 18432100)
+                } else {
+                    (open, high, low, 250_000 + seed % 12_000_000)
+                };
                 candles.push(Candle {
                     date: date.to_string(),
                     open: amount(open, &item.currency),
                     high: amount(high, &item.currency),
                     low: amount(low, &item.currency),
                     close: amount(price, &item.currency),
-                    volume: (250_000 + seed % 12_000_000).to_string(),
+                    volume: volume.to_string(),
                 });
                 price = prior_close;
             }
@@ -427,6 +440,27 @@ impl Market {
                 .map_err(|_| INVALID_DATA)?,
         };
         let mut account = self.current.account.clone();
+        // 5초마다 초기 시세와 두 번째 모의 응답을 번갈아 사용한다.
+        if step.is_multiple_of(5) {
+            for p in &mut account.portfolios {
+                let sequence = p.rates.account_sequence;
+                let rates = if (step / 5) % 2 == 1 {
+                    self.broker
+                        .alternate_rates
+                        .iter()
+                        .find(|r| r.account_sequence == sequence)
+                } else {
+                    self.broker
+                        .initial
+                        .account
+                        .portfolios
+                        .iter()
+                        .map(|a| &a.rates)
+                        .find(|r| r.account_sequence == sequence)
+                };
+                p.rates = rates.ok_or(INVALID_DATA)?.clone();
+            }
+        }
         let mut markets = Vec::new();
         for id in all.instruments {
             let item = account
@@ -457,6 +491,14 @@ impl Market {
         let account = AccountUpdate {
             stamp,
             account_ref: self.current.account.account_ref.clone(),
+            base_rate: self.current.account.base_rate.clone(),
+            exchange_rates: self
+                .current
+                .account
+                .portfolios
+                .iter()
+                .map(|a| a.rates.clone())
+                .collect(),
             summary: self.current.summary.clone(),
         };
         Ok(Some(Updates {
@@ -652,6 +694,39 @@ mod tests {
             }
             assert!(rows.next().is_none());
         }
+    }
+
+    #[test]
+    fn exchange_rates_and_account_valuation_update_together() {
+        let mut market = Market::new("demo".into()).unwrap();
+        market.watch("main", "a".into(), vec![qqq()], None).unwrap();
+        for _ in 0..4 {
+            market.tick().unwrap();
+        }
+        let update = market.tick().unwrap().unwrap().account;
+        assert_eq!(update.base_rate, "1400.50");
+        assert_eq!(
+            update.exchange_rates[0].buy_rate.as_deref(),
+            Some("1405.25")
+        );
+        assert_eq!(
+            update.exchange_rates[0].sell_rate.as_deref(),
+            Some("1402.45")
+        );
+        assert_eq!(
+            update.exchange_rates[1].sell_rate.as_deref(),
+            Some("1398.80")
+        );
+        assert_eq!(update.summary.cash, "6687234");
+        let snapshot = market.snapshot("a".into(), "demo-01").unwrap();
+        assert_eq!(
+            snapshot.snapshot.account.portfolios[1]
+                .rates
+                .buy_rate
+                .as_deref(),
+            Some("1408.90")
+        );
+        assert_eq!(snapshot.snapshot.summary.total, update.summary.total);
     }
 
     #[test]

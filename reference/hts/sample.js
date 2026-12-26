@@ -95,7 +95,10 @@ function sampleOrder(
 const accounts = [
   {
     name: '모의 계좌 01',
-    appliedRate: 140235,
+    accountSequence: 1,
+    isOpenapiOrderable: true,
+    buyRate: 140515,
+    sellRate: 140235,
     deposits: [
       [3090400, 85000],
       [2926600, 85000],
@@ -138,7 +141,10 @@ const accounts = [
   },
   {
     name: '모의 계좌 02',
-    appliedRate: 139870,
+    accountSequence: 2,
+    isOpenapiOrderable: true,
+    buyRate: 140880,
+    sellRate: 139870,
     deposits: [
       [1648000, 54100],
       [1648000, 40500],
