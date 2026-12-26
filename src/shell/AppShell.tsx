@@ -381,7 +381,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
       {sheet === 'settings' && (
         <Modal title="설정" close={() => setSheet(null)}>
           <h2>증권사 연결</h2>
-          <p>모의 계좌 · 외부 연결 없음</p>
+          <p>모의 계좌 · 주식 거래 상단의 인증에서 조회 연결을 확인할 수 있습니다.</p>
         </Modal>
       )}
     </>

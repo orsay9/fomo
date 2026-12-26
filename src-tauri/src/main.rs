@@ -1,10 +1,13 @@
+#[cfg(target_os = "macos")]
+mod broker;
+#[cfg(target_os = "macos")]
+mod credentials;
 mod domain;
 mod storage;
 
 use domain::market::{Chart, InstrumentId, Market, Subscription, Workspace};
 use domain::{Failure, Result};
 use std::sync::{mpsc, Mutex};
-use std::time::Duration;
 use storage::{Storage, Tab};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -126,7 +129,9 @@ async fn workspace_save(window: WebviewWindow, tabs: Vec<Tab>) -> Result<()> {
 
 fn start_updates(app: AppHandle, stop: mpsc::Receiver<()>) {
     std::thread::spawn(move || {
-        while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(Duration::from_secs(1)) {
+        while let Err(mpsc::RecvTimeoutError::Timeout) =
+            stop.recv_timeout(domain::market::POLL_INTERVAL)
+        {
             let Ok(Some(updates)) = app.state::<Core>().access(Market::tick) else {
                 continue;
             };
@@ -262,6 +267,16 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            credentials::credential_status,
+            #[cfg(target_os = "macos")]
+            credentials::credential_session,
+            #[cfg(target_os = "macos")]
+            credentials::credential_connect,
+            #[cfg(target_os = "macos")]
+            credentials::credential_set,
+            #[cfg(target_os = "macos")]
+            credentials::credential_delete,
             workspace_snapshot,
             workspace_restore,
             workspace_save,

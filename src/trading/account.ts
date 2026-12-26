@@ -3,7 +3,7 @@ import { stockKey, type AccountUpdate, type MarketUpdate, type Snapshot } from '
 
 interface State {
   status: 'idle' | 'loading' | 'ready' | 'delayed' | 'failed'
-  account?: Snapshot
+  account?: Snapshot & { receivedAt: number }
   refresh: number
 }
 
@@ -13,7 +13,8 @@ const listeners = new Map<string, () => void>()
 const revisions = new Map<string, number>()
 let registration: Promise<(() => void)[]> | undefined
 let pending = false
-let lastResponse = 0
+const responseGraceMs = 5000
+let requestStarted = 0
 let timer: number | undefined
 let generation = 0
 
@@ -64,7 +65,7 @@ function receive(event: AccountUpdate | MarketUpdate) {
       if (portfolios === account.portfolios) portfolios = portfolios.slice()
       portfolios[i] = { ...a, buyRate, sellRate, isOpenapiOrderable }
     })
-    lastResponse = Date.now()
+    scheduleDelay(account.pollIntervalMs)
     publish({
       ...state,
       status: state.status === 'delayed' ? 'ready' : state.status,
@@ -73,6 +74,7 @@ function receive(event: AccountUpdate | MarketUpdate) {
         portfolios,
         baseRate: event.baseRate,
         dataAt: event.dataAt,
+        receivedAt: Date.now(),
         summary: event.summary,
       },
     })
@@ -110,7 +112,8 @@ export function requestSnapshot(id?: string) {
   if (pending || !id) return
   const request = ++generation
   pending = true
-  lastResponse = Date.now()
+  requestStarted = Date.now()
+  scheduleDelay(0)
   publish({ ...state, status: 'loading' })
   registration ??= register()
   void registration
@@ -130,8 +133,12 @@ export function requestSnapshot(id?: string) {
           return
         }
         revisions.clear()
-        lastResponse = Date.now()
-        publish({ status: 'ready', account, refresh: state.refresh + 1 })
+        scheduleDelay(account.pollIntervalMs)
+        publish({
+          status: 'ready',
+          account: { ...account, receivedAt: Date.now() },
+          refresh: state.refresh + 1,
+        })
       },
       () => {
         if (request !== generation) return
@@ -145,6 +152,7 @@ export function requestSnapshot(id?: string) {
     if (request !== generation || !pending) return
     ++generation
     pending = false
+    scheduleDelay(state.account?.pollIntervalMs ?? 0)
     publish({ ...state, status: previous })
   }
 }
@@ -159,19 +167,27 @@ function pageShown(event: PageTransitionEvent) {
 
 function resume() {
   if (document.visibilityState !== 'visible') return
-  if (pending && Date.now() - lastResponse > 5000) pending = false
+  if (pending && Date.now() - requestStarted >= responseGraceMs) pending = false
   reload()
 }
 
-function checkDelay() {
-  const elapsed = Date.now() - lastResponse
-  if (elapsed > 5000 && state.status !== 'failed' && state.status !== 'delayed') {
+// 스냅샷은 바로, 구독 이벤트는 다음 예정 시각부터 응답 지연을 판단한다.
+function scheduleDelay(interval: number) {
+  clearTimeout(timer)
+  const delay = interval + responseGraceMs
+  const deadline = Date.now() + delay
+  timer = window.setTimeout(() => {
+    if (Date.now() - deadline > responseGraceMs && document.visibilityState === 'visible') {
+      resume()
+      return
+    }
+    if (state.status !== 'loading' && state.status !== 'ready') return
     if (pending) {
       generation++
       pending = false
     }
     publish({ ...state, status: 'delayed' })
-  }
+  }, delay)
 }
 
 export function subscribe(id: string, notify: () => void) {
@@ -179,16 +195,9 @@ export function subscribe(id: string, notify: () => void) {
   if (listeners.size === 1) {
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('pageshow', pageShown)
-    let previous = Date.now()
-    timer = window.setInterval(() => {
-      const now = Date.now()
-      if (now - previous > 5000) resume()
-      else checkDelay()
-      previous = now
-    }, 1000)
     if (state.status === 'idle') reload()
     else if (state.status === 'ready') {
-      lastResponse = Date.now()
+      scheduleDelay(state.account!.pollIntervalMs)
       registration = register()
       void registration.catch(() => {
         unregister()
@@ -201,7 +210,7 @@ export function subscribe(id: string, notify: () => void) {
     if (listeners.size) return
     generation++
     pending = false
-    clearInterval(timer)
+    clearTimeout(timer)
     document.removeEventListener('visibilitychange', resume)
     window.removeEventListener('pageshow', pageShown)
     unregister()

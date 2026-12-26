@@ -13,6 +13,8 @@ import { unwatch, watch, type ViewLocation } from '../desktop'
 import { requestSnapshot, watchFailed } from './account'
 import { Icon, ManagerButton, TabManager, useManager, dot } from '../shell/Controls'
 import { Badge, Book, Search, Summary } from './Market'
+import { Authentication } from './Authentication'
+import { koreaTime } from './clock'
 import { ChartPanel, Credits, DailyChart, type ChartCache } from './DailyChart'
 import { Order } from './Order'
 import { History, Traces } from './History'
@@ -137,7 +139,7 @@ function Desk({
 }
 
 type Props = WorkspaceProps & {
-  account: Snapshot
+  account: Snapshot & { receivedAt: number }
   refresh: number
   message: string
   retry: boolean
@@ -232,7 +234,7 @@ export function Trading({
   const busy = loading || (!!item && chartLoading)
   useImperativeHandle(menuRef, () => ({
     closeTab: tab ? () => manager.ask(tab.id) : undefined,
-    refresh: !busy && (page !== 'home' || retry) ? reload : undefined,
+    refresh: busy ? undefined : reload,
   }))
   if (!active) return null
   function go(id: string, index?: number) {
@@ -300,22 +302,23 @@ export function Trading({
           })}
         </div>
         <ManagerButton name="종목 탭" limit={limit} count={tabs.length} open={() => manager.show('list')} />
-        {page !== 'home' && (
-          <div className={'refresh' + (retry ? ' retry' : '')}>
-            <small aria-live="polite">{busy ? '갱신 중' : retry ? '갱신 실패' : time + ' 기준'}</small>
-            <button
-              data-action="refresh"
-              aria-label={retry ? '다시 시도' : '새로고침'}
-              title="현재 탭 새로고침 (⌘R)"
-              aria-busy={busy}
-              disabled={busy}
-              onClick={reload}
-            >
-              <Icon name="refresh" />
-              {retry ? '다시 시도' : ''}
-            </button>
-          </div>
-        )}
+        <Authentication />
+        <div className={'refresh' + (retry ? ' retry' : '')}>
+          <small title="마지막 계좌 갱신 시각 · 한국 시간">
+            {busy ? '갱신 중' : koreaTime(account.receivedAt) + ' KST'}
+          </small>
+          <button
+            data-action="refresh"
+            aria-label={retry ? '다시 시도' : '새로고침'}
+            title="현재 탭 새로고침 (⌘R)"
+            aria-busy={busy}
+            disabled={busy}
+            onClick={reload}
+          >
+            <Icon name="refresh" />
+            {retry ? '다시 시도' : ''}
+          </button>
+        </div>
       </nav>
       <TabManager
         manager={manager}
@@ -366,9 +369,7 @@ export function Trading({
         </span>
         <span>{account.dataAt.slice(0, 10).replaceAll('-', '.')} 기준</span>
         {message ? (
-          <span role={retry ? 'alert' : 'status'}>
-            {message} {retry && page === 'home' && <button onClick={reload}>다시 시도</button>}
-          </span>
+          <span role={retry ? 'alert' : 'status'}>{message}</span>
         ) : (
           <span className="notice">실제 주문은 전송되지 않습니다</span>
         )}

@@ -368,6 +368,7 @@ test('UI-05·09·11 미리보기와 정보창 키보드, 초안, 전송 차단',
   expect(requests).toEqual([])
   const commands: string[] = await p.evaluate(() => Reflect.get(window, 'commands'))
   expect([...new Set(commands)].sort()).toEqual([
+    'credential_session',
     'initial_display_mode',
     'market_chart',
     'market_watch',
@@ -392,7 +393,7 @@ test('UI-12 모듈 등록과 메뉴 이벤트, 마지막 탭 닫기', async ({ p
   await button(p, '작업 공간 닫기').click()
   await expect(p.getByText('새 작업 공간')).toBeVisible()
   await action(p, 'settings')
-  await expect(p.getByRole('dialog')).toContainText('외부 연결 없음')
+  await expect(p.getByRole('dialog')).toContainText('인증에서 조회 연결')
   await action(p, 'new-tab')
   await expect(p.locator('.space')).toHaveCount(0)
   await expect(p.getByText('새 작업 공간')).toBeVisible()
@@ -756,7 +757,9 @@ test('UI-06 지연과 오류를 구분하고 마지막 응답과 초안을 보�
   await p.goto('/tests/')
   await stock(p)
   await quantity(p).fill('12')
-  await p.clock.runFor(7000)
+  await p.clock.runFor(11000)
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await p.clock.runFor(5000)
   await expect(p.getByRole('alert')).toContainText('지연')
   await button(p, '다시 시도').click()
   await expect(p.getByRole('alert')).toHaveCount(0)
@@ -774,6 +777,7 @@ test('UI-07 탭별 수요 해제와 남은 탭의 종목·계좌 갱신', async 
   await expect.poll(() => calls(p, 'market_unwatch')).toEqual([{ workspaceId: first }])
   await tick(p, 2, '72485')
   await expect(p.locator('.price strong')).toHaveText('72,485원')
+  await p.clock.setFixedTime(new Date('2026-12-27T15:04:05Z'))
   await p.evaluate(() =>
     Reflect.get(window, 'emit')('account-updated', {
       accountRef: 'demo-01',
@@ -788,7 +792,7 @@ test('UI-07 탭별 수요 해제와 남은 탭의 종목·계좌 갱신', async 
       ],
     }),
   )
-  await expect(p.locator('.refresh')).toContainText('15:20:01')
+  await expect(p.locator('.refresh')).toContainText('00:04:05 KST')
   await button(p, '내 계좌').click()
   await expect(p.locator('.totals')).toContainText('25,261,648원')
   await button(p, '주식 거래 2 닫기').click()
@@ -1045,8 +1049,6 @@ test('UI-22 새로고침 단축키는 활성 화면만 재조회하고 중복 �
   await expect(button(p, '삼성전자')).toBeVisible()
   await action(p, 'new-tab')
   await expect(button(p, '홈')).toHaveAttribute('aria-pressed', 'true')
-  await action(p, 'refresh')
-  expect(await snapshotCount(p)).toBe(1)
   await stock(p, 'QQQ')
   await button(p, '1개월').click()
   await quantity(p).fill('4')
@@ -1057,9 +1059,10 @@ test('UI-22 새로고침 단축키는 활성 화면만 재조회하고 중복 �
   await expect(refresh).toBeDisabled()
   await action(p, 'refresh')
   expect(await snapshotCount(p)).toBe(2)
+  await p.clock.setFixedTime(new Date('2026-12-27T04:56:23Z'))
   await p.evaluate(() => window.dispatchEvent(new Event('finish-refresh')))
   await expect(refresh).toBeEnabled()
-  await expect(p.locator('.refresh')).toContainText('15:21:24')
+  await expect(p.locator('.refresh')).toContainText('13:56:23 KST')
   await expect(quantity(p)).toHaveValue('4')
   await expect(quantity(p)).toBeFocused()
   await expect(button(p, '1개월')).toHaveAttribute('aria-pressed', 'true')
@@ -1100,9 +1103,10 @@ test('UI-22 수동 새로고침은 창당 한 번 실행하고 완료 시 활성
   await button(p, '작업 공간 주식 거래 2').click()
   await expect(refresh).toBeDisabled()
   await expect(p.getByRole('img', { name: 'Invesco QQQ 1개월 합성 일봉 차트' })).toBeVisible()
+  await p.clock.setFixedTime(new Date('2026-12-27T04:56:23Z'))
   await p.evaluate(() => window.dispatchEvent(new Event('finish-refresh')))
   await expect(refresh).toBeEnabled()
-  await expect(p.locator('.refresh')).toContainText('15:21:24')
+  await expect(p.locator('.refresh')).toContainText('13:56:23 KST')
   expect(await snapshotCount(p)).toBe(2)
   const newCalls = (await calls(p, 'market_chart')).slice(count)
   expect(newCalls).toEqual([{ market: 'NASDAQ', symbol: 'QQQ', interval: '1d', range: '1m', nextKey: null }])
@@ -1155,8 +1159,9 @@ test('HTS-09·11 취소와 초안은 수동 갱신·작업 공간 전환 후에�
   await button(p, '주문 취소').click()
   await button(p, '5주 취소 확정').click()
   await expect(p.locator('.capacity')).toContainText('20주')
+  await p.clock.setFixedTime(new Date('2026-12-27T04:56:23Z'))
   await p.evaluate(() => window.dispatchEvent(new Event('finish-refresh')))
-  await expect(p.locator('.refresh')).toContainText('15:21:24')
+  await expect(p.locator('.refresh')).toContainText('13:56:23 KST')
   await expect(p.getByRole('dialog')).toContainText('취소 완료')
   await p.keyboard.press('Escape')
   await expect(quantity(p)).toHaveValue('4')
@@ -1194,14 +1199,16 @@ test('HTS-11 수동 조회 이후에도 관심 필터·정렬·환산·예수금
 })
 for (const target of ['계좌', '종목'])
   test('HTS-11 ' + target + ' 변경 후 도착한 수동 조회 결과를 버린다', async ({ page: p }) => {
+    await p.clock.setFixedTime(new Date('2026-12-27T04:56:13Z'))
     await p.goto('/tests/?manual')
     await button(p, '새로고침').click()
     await expect(button(p, '새로고침')).toBeDisabled()
     if (target === '계좌') await p.getByLabel('주문 계좌').selectOption('1')
     else await button(p, 'QQQ').click()
+    await p.clock.setFixedTime(new Date('2026-12-27T04:56:23Z'))
     await p.evaluate(() => window.dispatchEvent(new Event('finish-refresh')))
     await expect(button(p, '새로고침')).toBeEnabled()
-    await expect(p.locator('.refresh')).not.toContainText('15:21:24')
+    await expect(p.locator('.refresh')).toContainText('13:56:13 KST')
   })
 test('UI-18 최신 시세보다 오래된 스냅샷은 폐기하고 재시도할 수 있다', async ({ page: p }) => {
   await p.goto('/tests/')
@@ -1482,4 +1489,322 @@ test('UI-13 호가 잔량은 매도·매수 막대와 같은 색 계열이고 �
       }
     }
   }
+})
+
+async function openAuthentication(p: Page, query = '') {
+  await p.goto('/tests/' + query)
+  await expect(p.locator('.stock-tab.chosen')).toBeVisible()
+  await expect(button(p, '인증')).toBeVisible()
+  await button(p, '홈').click()
+  await button(p, '인증').click()
+  return p.getByRole('dialog', { name: '카카오페이증권 인증' })
+}
+
+async function fillPair(p: Page) {
+  for (const label of ['Client ID', 'Client Secret']) {
+    const input = p.getByLabel(label, { exact: true })
+    await expect(input).toHaveAttribute('type', 'password')
+    await expect(input).toHaveAttribute('autocomplete', 'off')
+    await expect(input).toHaveValue('')
+    await input.fill(crypto.randomUUID())
+  }
+}
+
+test('UI-26 입력 중인 두 키를 개별적으로 확인하고 다시 가린다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p)
+  const id = dialog.getByLabel('Client ID', { exact: true })
+  const secret = dialog.getByLabel('Client Secret', { exact: true })
+  await fillPair(p)
+  const initialId = await id.inputValue()
+  const initialSecret = await secret.inputValue()
+  await button(p, 'Client Secret 보기').click()
+  await expect(secret).toHaveAttribute('type', 'text')
+  await expect(secret).toBeFocused()
+  await expect(id).toHaveAttribute('type', 'password')
+  await button(p, 'Client ID 보기').press('Space')
+  await expect(id).toHaveAttribute('type', 'text')
+  await expect(secret).toHaveAttribute('type', 'text')
+  await button(p, 'Client Secret 숨기기').click()
+  await expect(secret).toHaveAttribute('type', 'password')
+  await expect(id).toHaveAttribute('type', 'text')
+  expect((await id.inputValue()) === initialId && (await secret.inputValue()) === initialSecret).toBe(true)
+  await expect(button(p, '키체인에 저장')).toBeEnabled()
+  await p.keyboard.press('Escape')
+  await button(p, '인증').click()
+  await fillPair(p)
+  await button(p, 'Client ID 보기').click()
+  await button(p, '키체인에 저장').click()
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /보기|숨기기/ })).toHaveCount(0)
+  await button(p, '재설정').click()
+  await fillPair(p)
+  await button(p, 'Client Secret 보기').click()
+  await expect(secret).toHaveAttribute('type', 'text')
+  await button(p, '취소').click()
+  await button(p, '재설정').click()
+  await expect(secret).toHaveAttribute('type', 'password')
+  await expect(secret).toHaveValue('')
+})
+
+test('UI-26 홈 인증에서 두 키를 가려서 등록하고 재설정·삭제한다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p)
+  await expect(dialog.getByText('미등록')).toBeVisible()
+  await expect(button(p, '키체인에 저장')).toBeDisabled()
+  if (process.env.FOMO_CAPTURE_DIR) {
+    await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/auth.png' })
+  }
+  await p.getByLabel('Client ID', { exact: true }).fill(' ')
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await button(p, '인증').click()
+  await fillPair(p)
+  await action(p, 'close-tab')
+  await action(p, 'refresh')
+  await expect(p.getByRole('dialog')).toHaveCount(1)
+  await button(p, '키체인에 저장').click()
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  await expect(dialog.locator('input')).toHaveCount(0)
+  await expect(p.locator('.mock')).toHaveText('모의투자')
+  await p.mouse.click(8, 8)
+  await expect(dialog).toHaveCount(0)
+  await button(p, '인증').click()
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  await expect(dialog.locator('input')).toHaveCount(0)
+  if (process.env.FOMO_CAPTURE_DIR) {
+    await dialog.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/auth-registered.png' })
+  }
+  await button(p, '재설정').click()
+  await fillPair(p)
+  await button(p, '취소').click()
+  await button(p, '재설정').click()
+  await fillPair(p)
+  await button(p, '새 키 저장').click()
+  await expect(dialog.getByRole('status')).toHaveText('키를 재설정했습니다.')
+  await button(p, '삭제').click()
+  await button(p, '취소').click()
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  await button(p, '삭제').click()
+  await button(p, '키 삭제').click()
+  await expect(dialog.getByText('미등록')).toBeVisible()
+  await expect(dialog.locator('input')).toHaveCount(2)
+  await expect(dialog.getByLabel('Client Secret', { exact: true })).toHaveValue('')
+  await button(p, '취소').click()
+  await button(p, '관심종목').click()
+  await expect(button(p, '인증')).toBeVisible()
+  expect(await snapshotCount(p)).toBe(1)
+  const changes = await p.evaluate(() => {
+    const commands: string[] = Reflect.get(window, 'commands')
+    const calls: { command: string }[] = Reflect.get(window, 'calls')
+    return {
+      writes: commands.filter((c) => c === 'credential_set' || c === 'credential_delete'),
+      recorded: calls.some((c) => c.command.startsWith('credential_')),
+    }
+  })
+  expect(changes).toEqual({
+    writes: ['credential_set', 'credential_set', 'credential_delete'],
+    recorded: false,
+  })
+})
+
+test('UI-26 허용되지 않은 화면에서 온 요청은 키체인 접근 실패와 구분한다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p, '?invalid-window')
+  await expect(dialog.getByRole('alert')).toContainText('이 화면에서는')
+  await expect(dialog.locator('input')).toHaveCount(0)
+  await button(p, '다시 시도').click()
+  await expect(dialog.getByText('미등록')).toBeVisible()
+  await expect(dialog.getByLabel('Client ID', { exact: true })).toHaveValue('')
+})
+
+test('UI-26 키체인 확인·재설정·삭제 실패 시 기존 등록 상태를 유지하고 입력은 비운다', async ({ page: p }) => {
+  await p.emulateMedia({ colorScheme: 'dark' })
+  const dialog = await openAuthentication(p, '?keychain-error')
+  await expect(dialog.getByText('확인 실패')).toBeVisible()
+  await expect(dialog.locator('input')).toHaveCount(0)
+  await button(p, '다시 시도').click()
+  await button(p, '재설정').click()
+  if (process.env.FOMO_CAPTURE_DIR) {
+    await dialog.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/auth-reset-dark.png' })
+  }
+  await fillPair(p)
+  await button(p, 'Client ID 보기').click()
+  await button(p, 'Client Secret 보기').click()
+  await button(p, '새 키 저장').click()
+  await expect(dialog.getByRole('alert')).toContainText('접근')
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  await expect(dialog.locator('input[type=password]')).toHaveCount(2)
+  await expect(dialog.getByLabel('Client ID', { exact: true })).toHaveValue('')
+  await expect(dialog.getByLabel('Client Secret', { exact: true })).toHaveValue('')
+  await expect(button(p, '새 키 저장')).toBeDisabled()
+  await button(p, '취소').click()
+  await button(p, '삭제').click()
+  await button(p, '키 삭제').click()
+  await expect(dialog.getByRole('alert')).toContainText('접근')
+  await p.keyboard.press('Escape')
+  await button(p, '인증').click()
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+})
+
+test('UI-26 다른 창에서 키를 변경했으면 상태를 다시 확인하기 전에는 덮어쓰지 않는다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p, '?keychain-changed')
+  await fillPair(p)
+  await button(p, '키체인에 저장').click()
+  await expect(dialog.getByRole('alert')).toContainText('다른 창')
+  await expect(dialog.locator('input')).toHaveCount(0)
+  await button(p, '다시 시도').click()
+  await expect(dialog.getByLabel('Client Secret', { exact: true })).toHaveValue('')
+})
+
+const connections = (p: Page) =>
+  p.evaluate(() => Reflect.get(window, 'commands').filter((s: string) => s === 'credential_connect').length)
+
+async function expectAuthColor(p: Page, name: 'muted' | 'brand' | 'rise') {
+  const auth = p.locator('.auth-button')
+  const expected = await auth.evaluate((element, variable) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--' + variable + ')'
+    element.append(probe)
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  }, name)
+  await expect(auth).toHaveCSS('color', expected)
+}
+
+test.describe('한국 시간과 조회 연결', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+
+  test('UI-22 홈의 버튼과 단축키는 계좌만 갱신하고 인증은 모든 화면에서 제공한다', async ({ page: p }) => {
+    await p.clock.setFixedTime(new Date('2026-12-27T15:05:06Z'))
+    await p.goto('/tests/?manual')
+    for (const tab of ['삼성전자', '관심종목', '내 계좌', '홈']) {
+      await button(p, tab).click()
+      const nav = p.getByRole('navigation', { name: '주식 거래 화면' })
+      await expect(nav.locator('.auth-button + .refresh')).toContainText('00:05:06 KST')
+      await button(p, '인증').click()
+      await expect(p.getByText('미등록')).toBeVisible()
+      await p.keyboard.press('Escape')
+    }
+    const charts = await calls(p, 'market_chart')
+    await button(p, '새로고침').click()
+    await expect(button(p, '새로고침')).toBeDisabled()
+    await action(p, 'refresh')
+    expect(await snapshotCount(p)).toBe(2)
+    await p.clock.setFixedTime(new Date('2026-12-27T15:05:08Z'))
+    await p.evaluate(() => window.dispatchEvent(new Event('finish-refresh')))
+    await expect(p.locator('.refresh')).toContainText('00:05:08 KST')
+    await action(p, 'refresh')
+    await expect.poll(() => snapshotCount(p)).toBe(3)
+    expect(await calls(p, 'market_chart')).toEqual(charts)
+    expect(await connections(p)).toBe(0)
+  })
+
+  test('UI-27 조회 권한과 한국 발급 시각, 잔여 시간, 재확인과 재설정', async ({ page: p }) => {
+    await p.clock.setFixedTime(new Date('2026-12-27T15:05:06Z'))
+    const dialog = await openAuthentication(p, '?token-read')
+    await expect(dialog.getByText('액세스 토큰 미발급')).toBeVisible()
+    await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
+    await expectAuthColor(p, 'muted')
+    expect(await connections(p)).toBe(0)
+    await button(p, '조회 연결').click()
+    const details = dialog.locator('.token-details')
+    await expect(details).toContainText('조회 전용')
+    await expect(details).toContainText('openapi:read')
+    await expect(details).toContainText('2026.12.28 00:05:06 KST')
+    await expect(details).toContainText('24:00:00')
+    await expect(details).toContainText('전체 2개 · 주식계좌 1개')
+    await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+    await expectAuthColor(p, 'brand')
+    await p.clock.setFixedTime(new Date('2026-12-27T16:08:10Z'))
+    await expect(details).toContainText('22:56:56')
+    if (process.env.FOMO_CAPTURE_DIR)
+      await dialog.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/auth-read.png' })
+    await p.keyboard.press('Escape')
+    await button(p, '내 계좌').click()
+    await action(p, 'refresh')
+    await button(p, '인증').click()
+    await expect(details).toContainText('22:56:56')
+    expect(await connections(p)).toBe(1)
+    await button(p, '계좌 조회 다시 확인').click()
+    await expect(details).toContainText('00:05:06 KST')
+    await button(p, '재설정').click()
+    await fillPair(p)
+    await button(p, '새 키 저장').click()
+    await expect(dialog.getByText('액세스 토큰 미발급')).toBeVisible()
+    await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
+    expect(await connections(p)).toBe(2)
+  })
+})
+
+test('UI-27 토큰이 만료되면 재발급 없이 회색 상태로 돌아간다', async ({ page: p }) => {
+  await p.clock.install()
+  const dialog = await openAuthentication(p, '?token-expiry')
+  await button(p, '조회 연결').click()
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+  await p.clock.fastForward(6000)
+  await expect(dialog.getByText('액세스 토큰 미발급')).toBeVisible()
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
+  expect(await connections(p)).toBe(1)
+})
+
+test('UI-27 합성 거래 권한은 조회보다 우선하고 삭제 시 초기화한다', async ({ page: p }) => {
+  await p.emulateMedia({ colorScheme: 'dark' })
+  const dialog = await openAuthentication(p, '?token-trade')
+  await button(p, '조회 연결').click()
+  await expect(dialog.locator('.token-details')).toContainText('거래 권한')
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'trade')
+  await expectAuthColor(p, 'rise')
+  await button(p, '삭제').click()
+  await button(p, '키 삭제').click()
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
+})
+
+test('UI-28 Mac 암호 확인을 취소하면 키를 유지하고 직접 재시도할 수 있다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p, '?token-password')
+  await button(p, '조회 연결').click()
+  await expect(dialog.getByRole('alert')).toContainText('Mac 암호 확인')
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  await expect(dialog.getByText('액세스 토큰 미발급')).toBeVisible()
+  await expectAuthColor(p, 'muted')
+  await p.keyboard.press('Escape')
+  await button(p, '인증').click()
+  await expect(button(p, '조회 연결')).toBeEnabled()
+  expect(await connections(p)).toBe(1)
+  await button(p, '조회 연결').click()
+  await expect(dialog.locator('.token-details')).toContainText('조회 전용')
+})
+
+test('UI-27 키 확인 거절은 허용 IP 오류와 구분하고 등록 상태를 유지한다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p, '?token-client')
+  await button(p, '조회 연결').click()
+  await expect(dialog.getByRole('alert')).toContainText('증권사에서 키를 확인하지 못했습니다')
+  await expect(dialog.getByRole('alert')).not.toContainText('IP')
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  await expect(dialog.locator('.token-details')).toHaveCount(0)
+  await expectAuthColor(p, 'muted')
+  await button(p, '재설정').click()
+  await expect(dialog.getByLabel('Client ID', { exact: true })).toHaveValue('')
+  await expect(dialog.getByLabel('Client Secret', { exact: true })).toHaveValue('')
+  await button(p, '취소').click()
+  await expect(dialog.getByText('등록됨')).toBeVisible()
+  expect(await connections(p)).toBe(1)
+})
+
+test('UI-27 허용 IP 오류는 수동으로 재시도할 수 있다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p, '?token-error')
+  await button(p, '조회 연결').click()
+  await expect(dialog.getByRole('alert')).toContainText('허용되지 않은 IP')
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
+  await button(p, '조회 연결').click()
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+})
+
+test('UI-27 다른 앱의 재발급으로 무효가 된 경우 자동 재연결하지 않는다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p, '?token-revoked')
+  await button(p, '조회 연결').click()
+  await button(p, '계좌 조회 다시 확인').click()
+  await expect(dialog.getByRole('alert')).toContainText('다른 곳에서')
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
+  expect(await connections(p)).toBe(2)
 })

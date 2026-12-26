@@ -2609,6 +2609,8 @@ dialog textarea {
 }
 .refresh small {
   font-size: 11.5px;
+  min-width: 84px;
+  text-align: right;
 }
 .refresh button {
   color: var(--brand);
@@ -2762,4 +2764,158 @@ footer .notice {
 }
 .chart .center {
   margin: auto;
+}
+
+.auth-button {
+  flex: none;
+  margin-left: 8px;
+  padding: 6px 13px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+  background: color-mix(in srgb, currentColor 10%, var(--panel));
+  border-radius: 8px;
+}
+.auth-button[data-access='read'],
+.token-details [data-access='read'] {
+  color: var(--brand);
+}
+.auth-button[data-access='trade'],
+.token-details [data-access='trade'] {
+  color: var(--rise);
+}
+.auth-button:hover {
+  background: color-mix(in srgb, currentColor 18%, var(--panel));
+}
+dialog.auth {
+  width: min(432px, 92vw);
+}
+.key-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  padding: 14px;
+  background: var(--sub);
+  border-radius: 12px;
+}
+.key-summary > span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  color: var(--brand);
+  background: var(--selected);
+}
+.key-summary small {
+  display: block;
+  margin-top: 2px;
+}
+.key-summary strong {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 650;
+  padding: 4px 9px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--panel);
+}
+.key-summary .registered {
+  background: var(--selected);
+  color: var(--brand);
+}
+.token-empty p {
+  margin: 5px 0 18px;
+}
+.token-details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 2px 22px;
+}
+.token-details dt,
+.key-actions {
+  font-size: 13px;
+  color: var(--muted);
+}
+.token-details dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+.token-details small {
+  margin-left: 4px;
+  font-weight: 500;
+}
+.key-actions {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.key-actions button {
+  padding: 6px 10px;
+  font-weight: 550;
+}
+.key-field {
+  position: relative;
+  margin-top: 15px;
+}
+.key-field .icon {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 32px;
+  height: 32px;
+}
+.key-field .icon:hover,
+.key-field:has(input[type='text']) .icon {
+  color: var(--brand);
+}
+.auth label {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.auth input {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 11px 44px 11px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 400;
+}
+.auth input::placeholder {
+  color: var(--muted);
+}
+.auth .actions {
+  margin-top: 22px;
+}
+.auth .keep-tab {
+  flex: 0 0 30%;
+}
+.auth p {
+  word-break: keep-all;
+}
+.auth p[role='alert'],
+.auth .remove-key {
+  color: var(--rise);
+}
+.auth p[role='alert'] {
+  margin-bottom: 15px;
+}
+.auth p[role='status'] {
+  color: var(--brand);
+}
+.auth .auth-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 16px 0 0;
 }

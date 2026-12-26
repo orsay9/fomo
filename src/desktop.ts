@@ -20,6 +20,29 @@ export const listenToMenu = (handle: (action: Action) => void) => listen('shell-
 export const restore = () => invoke<SavedTab[]>('workspace_restore')
 export const save = (tabs: SavedTab[]) => invoke<void>('workspace_save', { tabs })
 
+export type CredentialStatus = { registered: boolean; revision: number }
+export type TokenSession = {
+  scope: string
+  issuedAt: number
+  expiresAt: number
+  accountCount: number | null
+  stockCount: number | null
+}
+export const credentialSession = () => invoke<TokenSession | null>('credential_session')
+export const listenToCredentials = (handle: () => void) => listen('credential-changed', handle)
+export const connectReadOnly = (revision: number, allowIssue: boolean) =>
+  invoke<CredentialStatus>('credential_connect', { revision, allowIssue })
+export const credentialStatus = () => invoke<CredentialStatus>('credential_status')
+export const setCredentials = (clientId: string, clientSecret: string, status: CredentialStatus) =>
+  invoke<CredentialStatus>('credential_set', {
+    clientId,
+    clientSecret,
+    replace: status.registered,
+    revision: status.revision,
+  })
+export const deleteCredentials = (revision: number) =>
+  invoke<CredentialStatus>('credential_delete', { revision })
+
 export const listenToMarket = (handle: (event: MarketUpdate) => void) => listen('market-updated', handle)
 export const listenToAccount = (handle: (event: AccountUpdate) => void) => listen('account-updated', handle)
 export const snapshot = (workspaceId: string) =>

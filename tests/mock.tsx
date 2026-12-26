@@ -9,17 +9,64 @@ import { reload } from '../src/trading/account'
 import daily from '../fixtures/daily.json'
 import examples from '../contracts/m1.jsonl?raw'
 import type { Snapshot } from '../src/trading/model'
+import type { TokenSession } from '../src/desktop'
 import '../src/style.css'
 
 const demo: Snapshot = JSON.parse(examples.split('\n')[0]).result
 const commands: string[] = []
 const calls: { command: string; args: Record<string, unknown> }[] = []
 let revision = 1
+let keyStatus = {
+  registered: location.search === '?keychain-error' || location.search.startsWith('?token-'),
+  revision: 0,
+}
+let session: TokenSession | null = null
 mockWindows('main')
 mockIPC(
   async (command, payload) => {
     const args = payload as Record<string, unknown>
     commands.push(command)
+    // 인증 명령의 인자는 테스트 기록에도 보관하지 않는다.
+    if (command.startsWith('credential_')) {
+      if (command === 'credential_session') return session
+      const first = commands.filter((name) => name === command).length === 1
+      if (location.search === '?invalid-window' && first) throw { reason: 'INVALID_WINDOW' }
+      if (location.search === '?keychain-error' && first) throw { reason: 'KEYCHAIN_ACCESS' }
+      if (command === 'credential_status') return keyStatus
+      if (args.revision !== keyStatus.revision || location.search === '?keychain-changed')
+        throw { reason: 'KEYCHAIN_CHANGED' }
+      if (command === 'credential_connect') {
+        if (args.allowIssue !== (!session || session.expiresAt <= Date.now()))
+          throw { reason: 'INVALID_COMMAND' }
+        if (location.search === '?token-error' && first) throw { code: 'BROKER', reason: 'IP_NOT_ALLOWED' }
+        if (location.search === '?token-client') throw { code: 'BROKER', reason: 'INVALID_CLIENT' }
+        if (location.search === '?token-password' && first) throw { reason: 'PASSWORD_REQUIRED' }
+        if (location.search === '?token-revoked' && !first) {
+          session = null
+          throw { code: 'BROKER', reason: 'REVOKED_TOKEN' }
+        }
+        if (!session || session.expiresAt <= Date.now()) {
+          session = {
+            scope: location.search === '?token-trade' ? 'openapi:read openapi:trade' : 'openapi:read',
+            issuedAt: Date.now(),
+            expiresAt: Date.now() + (location.search === '?token-expiry' ? 5000 : 86400000),
+            accountCount: 2,
+            stockCount: 1,
+          }
+        }
+        return keyStatus
+      }
+      const save = command === 'credential_set'
+      if (save) {
+        if (!args.clientId || !args.clientSecret || args.replace !== keyStatus.registered)
+          throw { reason: 'CREDENTIALS' }
+      } else if (command !== 'credential_delete' || !keyStatus.registered) {
+        throw { reason: 'INVALID_COMMAND' }
+      }
+      keyStatus = { registered: save, revision: keyStatus.revision + 1 }
+      session = null
+      return keyStatus
+    }
     calls.push({ command, args })
     if (command === 'workspace_restore') {
       if (location.search === '?newer') throw { code: 'UNSUPPORTED_VERSION' }

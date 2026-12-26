@@ -5,3 +5,13 @@ src-tauri/target/
 src-tauri/gen/
 test-results/
 playwright-report/
+
+# 로컬 서명 자료는 저장소 밖에 보관한다.
+*.p12
+*.pfx
+*.p8
+*.key
+*.pem
+*.keychain
+*.keychain-db
+*.mobileprovision

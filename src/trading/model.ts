@@ -7,6 +7,7 @@ export type Stock = (typeof demo)['instruments'][number] & { book?: Level[] }
 export type Snapshot = Omit<typeof demo, 'instruments' | 'portfolios'> &
   Stamp & {
     workspaceId: string
+    pollIntervalMs: number
     summary: Summary
     instruments: Stock[]
     portfolios: Account[]

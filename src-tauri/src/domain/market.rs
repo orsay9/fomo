@@ -5,6 +5,7 @@ use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime, We
 
 use super::{Failure, Result};
 const INVALID_DATA: Failure = Failure::new("INVALID_SNAPSHOT", "MOCK_DATA");
+pub const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Default)]
 struct MockCredentials {
@@ -66,6 +67,7 @@ struct Stamp {
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
     workspace_id: String,
+    poll_interval_ms: u64,
     #[serde(flatten)]
     stamp: Stamp,
     #[serde(flatten)]
@@ -345,6 +347,7 @@ impl Market {
         }
         Ok(Workspace {
             workspace_id,
+            poll_interval_ms: POLL_INTERVAL.as_millis() as u64,
             stamp: self.stamp.clone(),
             snapshot: self.current.clone(),
         })
@@ -440,7 +443,7 @@ impl Market {
                 .map_err(|_| INVALID_DATA)?,
         };
         let mut account = self.current.account.clone();
-        // 5초마다 초기 시세와 두 번째 모의 응답을 번갈아 사용한다.
+        // 모의 갱신 다섯 번마다 두 환율 응답을 번갈아 사용한다.
         if step.is_multiple_of(5) {
             for p in &mut account.portfolios {
                 let sequence = p.rates.account_sequence;
