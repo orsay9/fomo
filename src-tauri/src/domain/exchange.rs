@@ -15,14 +15,14 @@ struct Response {
 }
 
 #[derive(Deserialize)]
-struct AppliedQuote {
+pub(crate) struct AppliedQuote {
     sell_currency: String,
     buy_currency: String,
     applied_rate: String,
 }
 
 impl AppliedQuote {
-    fn won_per_dollar(&self, sell: &str, buy: &str) -> Option<String> {
+    pub(crate) fn won_per_dollar(&self, sell: &str, buy: &str) -> Option<String> {
         if self.sell_currency != sell || self.buy_currency != buy {
             return None;
         }
@@ -44,8 +44,12 @@ impl AppliedQuote {
 }
 
 fn quote_pair(sample: &Sample) -> Option<(String, String)> {
-    let buy = sample.buy.as_ref()?.result.won_per_dollar("KRW", "USD")?;
-    let sell = sample.sell.as_ref()?.result.won_per_dollar("USD", "KRW")?;
+    applied_pair(&sample.buy.as_ref()?.result, &sample.sell.as_ref()?.result)
+}
+
+pub(crate) fn applied_pair(buy: &AppliedQuote, sell: &AppliedQuote) -> Option<(String, String)> {
+    let buy = buy.won_per_dollar("KRW", "USD")?;
+    let sell = sell.won_per_dollar("USD", "KRW")?;
     (hundredths(&buy)? >= hundredths(&sell)?).then_some((buy, sell))
 }
 

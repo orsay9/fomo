@@ -20,7 +20,7 @@ export const listenToMenu = (handle: (action: Action) => void) => listen('shell-
 export const restore = () => invoke<SavedTab[]>('workspace_restore')
 export const save = (tabs: SavedTab[]) => invoke<void>('workspace_save', { tabs })
 
-export type CredentialStatus = { registered: boolean; revision: number }
+export type CredentialStatus = { registered: boolean; revision: number; traceCleanupFailed?: boolean }
 export type TokenSession = {
   scope: string
   issuedAt: number
@@ -28,7 +28,46 @@ export type TokenSession = {
   accountCount: number | null
   stockCount: number | null
 }
-export const credentialSession = () => invoke<TokenSession | null>('credential_session')
+type MockSample = import('./trading/trace').MockSample
+export const mockTraces = (action: 'seed' | 'append' | 'read' | 'clear', samples: MockSample[] = []) =>
+  invoke<MockSample[]>('mock_traces', { action, samples })
+
+export interface AccountTrace {
+  id: number
+  startedAt: number
+  ms: number
+  screen: 'accounts' | 'auth'
+  accountNumber?: string
+  path:
+    | '/api/v1/positions'
+    | '/api/v1/cash-balance'
+    | '/api/v1/accounts'
+    | '/api/v1/exchange-rate/base?base_currency=USD'
+    | '/api/v1/exchange-rate/applied?sell_currency=USD&buy_currency=KRW'
+    | '/api/v1/exchange-rate/applied?sell_currency=KRW&buy_currency=USD'
+  diagnostic?: { source: 'SERVER' | 'TRANSPORT' | 'APP'; code: string }
+  status: number | null
+  request: { headers: Record<string, string> }
+}
+export interface TraceResponse {
+  headers: Record<string, string>
+  body: { result?: unknown; error?: { code?: string; request_id?: string } } | null
+}
+export const accountTraces = (issuedAt: number, clear = false) =>
+  invoke<{ entries: AccountTrace[]; failed: boolean }>('account_traces', { issuedAt, clear })
+export const accountTraceResponse = (issuedAt: number, id: number) =>
+  invoke<TraceResponse>('account_trace_response', { issuedAt, id })
+export const listenToAccountTraces = (handle: () => void) => listen('account-traces-changed', handle)
+
+export const accountSnapshot = (issuedAt: number, reuse: boolean) =>
+  invoke<import('./trading/live').LiveSnapshot>('account_snapshot', { issuedAt, reuse })
+export type Connection = {
+  registered: boolean | null
+  session: TokenSession | null
+  error: { reason: string; code?: string } | null
+}
+export const startConnection = () => invoke<void>('credential_startup')
+export const credentialSession = () => invoke<Connection>('credential_session')
 export const listenToCredentials = (handle: () => void) => listen('credential-changed', handle)
 export const connectReadOnly = (revision: number, allowIssue: boolean) =>
   invoke<CredentialStatus>('credential_connect', { revision, allowIssue })

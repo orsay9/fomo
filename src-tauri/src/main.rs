@@ -127,6 +127,19 @@ async fn workspace_save(window: WebviewWindow, tabs: Vec<Tab>) -> Result<()> {
     storage_task(window, move |mut storage| storage.save(&tabs)).await
 }
 
+#[tauri::command]
+async fn mock_traces(
+    window: WebviewWindow,
+    action: storage::mock_trace::Action,
+    samples: Vec<storage::mock_trace::Sample>,
+) -> Result<Vec<storage::mock_trace::Sample>> {
+    check_window(&window)?;
+    storage_task(window, move |mut storage| {
+        storage.mock_traces(action, samples)
+    })
+    .await
+}
+
 fn start_updates(app: AppHandle, stop: mpsc::Receiver<()>) {
     std::thread::spawn(move || {
         while let Err(mpsc::RecvTimeoutError::Timeout) =
@@ -270,7 +283,15 @@ fn main() {
             #[cfg(target_os = "macos")]
             credentials::credential_status,
             #[cfg(target_os = "macos")]
+            credentials::credential_startup,
+            #[cfg(target_os = "macos")]
             credentials::credential_session,
+            #[cfg(target_os = "macos")]
+            credentials::account_snapshot,
+            #[cfg(target_os = "macos")]
+            credentials::account_traces,
+            #[cfg(target_os = "macos")]
+            credentials::account_trace_response,
             #[cfg(target_os = "macos")]
             credentials::credential_connect,
             #[cfg(target_os = "macos")]
@@ -280,6 +301,7 @@ fn main() {
             workspace_snapshot,
             workspace_restore,
             workspace_save,
+            mock_traces,
             market_watch,
             market_unwatch,
             market_chart,

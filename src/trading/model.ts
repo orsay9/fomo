@@ -67,6 +67,12 @@ export function security(raw: Stock) {
 }
 export type Security = ReturnType<typeof security>
 export type Catalog = Record<string, Security>
+export function formatAccountNumber(value: string) {
+  const digits = value.replace(/[-\s]/g, '')
+  if (!/^\d{11}$/.test(digits)) return value
+  return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`
+}
+
 export const num = (n: bigint | number) => n.toLocaleString('ko-KR')
 export function money(n: bigint, s?: { us: boolean }, suffix = true) {
   const abs = n < 0n ? -n : n

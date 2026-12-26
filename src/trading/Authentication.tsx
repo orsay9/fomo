@@ -1,16 +1,27 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import {
+  startConnection,
   credentialStatus,
   credentialSession,
   connectReadOnly,
   deleteCredentials,
   listenToCredentials,
   setCredentials,
+  type Connection,
   type CredentialStatus,
   type TokenSession,
 } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
-import { koreaDateTime } from './clock'
+import { koreaDateTime, koreaTime } from './clock'
 
 function access(session: TokenSession | null) {
   const scopes = session?.scope.split(' ') ?? []
@@ -20,53 +31,127 @@ function access(session: TokenSession | null) {
 
 const accessNames = { none: '토큰 미발급', read: '조회 전용', trade: '거래 권한' }
 
-export function Authentication() {
-  const [open, setOpen] = useState(false)
-  const [session, setSession] = useState<TokenSession | null>(null)
+const warningTime = 10 * 60 * 1000
+const expired = { reason: 'EXPIRED_TOKEN' }
+const unavailable = { registered: null, session: null, error: { reason: 'KEYCHAIN' } }
+
+function useConnection() {
+  const [state, set] = useState<Connection>()
+  const [warning, warn] = useState(false)
+  const [open, show] = useState(false)
   const sequence = useRef(0)
   const sync = useCallback(async () => {
     const current = ++sequence.current
-    const next = await credentialSession().catch(() => null)
-    if (current === sequence.current) setSession(next && next.expiresAt > Date.now() ? next : null)
+    const next = await credentialSession().catch(() => unavailable)
+    if (current !== sequence.current) return
+    const left = next.session ? next.session.expiresAt - Date.now() : Infinity
+    warn(left > 0 && left <= warningTime)
+    set(left <= 0 ? { ...next, session: null, error: expired } : next)
   }, [])
+
   useEffect(() => {
     const stop = listenToCredentials(sync)
-    void stop.then(sync, sync)
-    window.addEventListener('focus', sync)
+    // 렌더링과 별개로 시작한다. 새 창과 WebView 재생성은 Rust에서 중복을 막는다.
+    void startConnection().then(sync, () => set(unavailable))
+    const resume = () => {
+      if (!document.hidden) void sync()
+    }
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', resume)
     return () => {
-      window.removeEventListener('focus', sync)
+      ++sequence.current
+      window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', resume)
       void stop.then(
         (unlisten) => unlisten(),
         () => {},
       )
     }
   }, [sync])
+
+  const session = state?.session ?? null
   useEffect(() => {
     if (!session) return
-    const timer = window.setTimeout(
-      () => {
-        if (session.expiresAt <= Date.now()) setSession(null)
+    let timer: number
+    function check(expiresAt: number) {
+      const left = expiresAt - Date.now()
+      if (left <= 0) {
+        // 계좌 요청이 진행 중이어도 만료 시점에 화면에서는 즉시 숨긴다.
+        set((prev) => (prev?.session === session ? { ...prev, session: null, error: expired } : prev))
         void sync()
-      },
-      Math.min(2147483647, session.expiresAt - Date.now()),
-    )
+        return
+      }
+      warn(left <= warningTime)
+      const delay = left > warningTime ? left - warningTime : left
+      timer = window.setTimeout(() => check(expiresAt), Math.min(2147483647, delay))
+    }
+    check(session.expiresAt)
     return () => clearTimeout(timer)
   }, [session, sync])
-  const level = access(session)
+
+  return { session, registered: state?.registered, problem: state?.error, warning, open, show, sync }
+}
+
+const AuthenticationContext = createContext<ReturnType<typeof useConnection> | null>(null)
+export function useAuthentication() {
+  const connection = useContext(AuthenticationContext)
+  if (!connection) throw new Error('TradingAuthentication')
+  return connection
+}
+
+export function TradingAuthentication({ children }: { children: ReactNode }) {
+  const auth = useConnection()
+  const { session, problem, warning, open, show, sync } = auth
+  const [dismissed, dismiss] = useState('')
+  const alert = problem ? connectionMessage(problem) : ''
+  const upcoming =
+    session && warning ? '조회 연결이 ' + koreaTime(session.expiresAt) + ' KST에 만료됩니다.' : ''
+  const message = alert || upcoming
+  const id = message + ':' + (session?.issuedAt ?? '')
+  useEffect(() => {
+    if (!message) dismiss('')
+  }, [message])
   return (
-    <>
-      <button
-        className="auth-button"
-        data-access={level}
-        aria-haspopup="dialog"
-        title={'인증 · ' + accessNames[level]}
-        onClick={() => setOpen(true)}
-      >
-        <Icon name="key" size={16} />
-        인증
-      </button>
-      {open && <KeyDialog close={() => setOpen(false)} session={session} sync={sync} />}
-    </>
+    <AuthenticationContext value={auth}>
+      {children}
+      {open ? (
+        <KeyDialog close={() => show(false)} session={session} sync={sync} alert={message} />
+      ) : (
+        message &&
+        dismissed !== id && (
+          <aside className="connection-notice" role={alert ? 'alert' : 'status'}>
+            <Icon name={alert ? 'key' : 'history'} size={18} />
+            <span>{message}</span>
+            <button className="connection-action" onClick={() => show(true)}>
+              {alert ? '인증 열기' : '상세 보기'}
+            </button>
+            <button className="icon" aria-label="연결 알림 닫기" onClick={() => dismiss(id)}>
+              <Icon name="close" size={15} />
+            </button>
+          </aside>
+        )
+      )}
+    </AuthenticationContext>
+  )
+}
+
+export function Authentication() {
+  const { session, registered, show } = useAuthentication()
+  const level = access(session)
+  const pending = registered === undefined
+  return (
+    <button
+      className="auth-button"
+      data-access={level}
+      disabled={pending}
+      aria-busy={pending}
+      aria-haspopup="dialog"
+      title={pending ? '조회 연결 확인 중' : '인증 · ' + accessNames[level]}
+      onClick={() => show(true)}
+    >
+      <Icon name="key" size={16} />
+      인증
+    </button>
   )
 }
 
@@ -100,9 +185,14 @@ function TokenDetails({ session }: { session: TokenSession }) {
   )
 }
 
-const connectionErrors: Record<string, string> = {
+export const connectionErrors: Record<string, string> = {
+  KEYCHAIN_CHANGED: '다른 창에서 키가 변경되었습니다. 등록 상태를 다시 확인해 주세요.',
+  INVALID_WINDOW: '이 화면에서는 인증 키를 관리할 수 없습니다. fomo 앱의 주식 거래에서 다시 열어 주세요.',
+  PASSWORD_REQUIRED: 'Mac 암호 확인을 완료하지 못했습니다. 조회 연결을 다시 시도해 주세요.',
+  KEYCHAIN_ACCESS: '키체인 접근이 거절되었습니다. 잠금과 접근 권한을 확인해 주세요.',
   INVALID_CLIENT: '증권사에서 키를 확인하지 못했습니다. 키의 발급 상태를 확인해 주세요.',
   KEY_FORMAT: '저장된 키 형식을 확인할 수 없습니다. 두 값을 다시 등록해 주세요.',
+  ACCOUNT_UNAVAILABLE: '계좌 상태가 변경되었습니다. 다시 조회해 주세요.',
   INVALID_SCOPE: '조회 전용 권한을 확인할 수 없습니다. 카카오페이 앱에서 권한을 확인해 주세요.',
   IP_NOT_ALLOWED: '허용되지 않은 IP입니다. 커넥트에서 현재 공인 IP 등록을 확인해 주세요.',
   REVOKED_TOKEN: '토큰이 무효화되었습니다. 다른 곳에서 재발급했거나 키 상태가 바뀌었는지 확인해 주세요.',
@@ -110,16 +200,40 @@ const connectionErrors: Record<string, string> = {
   INVALID_TOKEN: '증권사에서 토큰을 거부했습니다. 다시 연결해 주세요.',
   RATE_LIMITED: '호출 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.',
   TIMEOUT: '증권사 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.',
-  NETWORK: '증권사에 연결하지 못했습니다. 네트워크 연결을 확인해 주세요.',
+  CLIENT_SETUP_FAILED: '앱에서 통신을 준비하지 못했습니다.',
+  INVALID_REQUEST: '앱에서 조회 요청을 구성하지 못했습니다.',
+  DNS_FAILED: '증권사 서버 주소를 찾지 못했습니다.',
+  CONNECT_TIMEOUT: '증권사 서버에 연결하는 시간이 초과되었습니다.',
+  REQUEST_TIMEOUT: '증권사 응답 대기 시간이 초과되었습니다.',
+  RESPONSE_TIMEOUT: '응답을 읽는 시간이 초과되었습니다.',
+  CONNECTION_REFUSED: '서버 연결이 거부되었습니다.',
+  CONNECTION_RESET: '통신 중 연결이 끊어졌습니다.',
+  CONNECTION_CLOSED: '통신 중 연결이 종료되었습니다.',
+  INCOMPLETE_RESPONSE: '응답을 끝까지 받지 못했습니다.',
+  NETWORK_UNREACHABLE: '네트워크에 연결할 수 없습니다.',
+  TLS_FAILED: '서버와 보안 연결을 맺지 못했습니다.',
+  HTTP_PROTOCOL_ERROR: 'HTTP 응답을 해석할 수 없습니다.',
+  CONNECT_FAILED: '증권사 서버에 연결하지 못했습니다.',
+  SEND_FAILED: '조회 요청을 전송하지 못했습니다.',
+  RESPONSE_READ_FAILED: '서버 응답을 읽지 못했습니다.',
   INVALID_RESPONSE: '증권사 응답 형식을 확인할 수 없습니다.',
   DENIED: '증권사에서 조회를 거절했습니다. 조회 권한을 확인해 주세요.',
+}
+
+function connectionMessage(error: unknown) {
+  const { reason, code } = (error ?? {}) as { reason?: string; code?: string }
+  if (reason && Object.hasOwn(connectionErrors, reason)) return connectionErrors[reason]
+  if (code === 'BROKER') return '증권사 조회에 실패했습니다. 잠시 후 다시 확인해 주세요.'
+  return '키체인 요청을 완료하지 못했습니다. 다시 시도해 주세요.'
 }
 
 function KeyDialog({
   close,
   session,
   sync,
+  alert,
 }: {
+  alert: string
   close: () => void
   session: TokenSession | null
   sync: () => Promise<void>
@@ -141,27 +255,14 @@ function KeyDialog({
     setError('')
     setNotice('')
     try {
-      setStatus(await request)
+      const result = await request
+      setStatus(result)
+      if (result.traceCleanupFailed) setError('이 Mac에서 이전 실계좌 트레이스를 삭제하지 못했습니다.')
       setMode('overview')
       setNotice(success)
     } catch (e) {
-      const reason = (e as { reason?: string } | null)?.reason
-      if (reason && Object.hasOwn(connectionErrors, reason)) {
-        setError(connectionErrors[reason])
-      } else if ((e as { code?: string } | null)?.code === 'BROKER') {
-        setError('증권사 조회에 실패했습니다. 잠시 후 다시 확인해 주세요.')
-      } else if (reason === 'KEYCHAIN_CHANGED') {
-        setStatus(undefined)
-        setError('다른 창에서 키가 변경되었습니다. 등록 상태를 다시 확인해 주세요.')
-      } else if (reason === 'INVALID_WINDOW') {
-        setError('이 화면에서는 인증 키를 관리할 수 없습니다. fomo 앱의 주식 거래에서 다시 열어 주세요.')
-      } else if (reason === 'PASSWORD_REQUIRED') {
-        setError('Mac 암호 확인을 완료하지 못했습니다. 조회 연결을 다시 시도해 주세요.')
-      } else if (reason === 'KEYCHAIN_ACCESS') {
-        setError('키체인 접근이 거절되었습니다. 잠금과 접근 권한을 확인해 주세요.')
-      } else {
-        setError('키체인 요청을 완료하지 못했습니다. 다시 시도해 주세요.')
-      }
+      if ((e as { reason?: string } | null)?.reason === 'KEYCHAIN_CHANGED') setStatus(undefined)
+      setError(connectionMessage(e))
     } finally {
       await sync()
       setPending(false)
@@ -192,7 +293,7 @@ function KeyDialog({
         </div>
         <strong className={registered ? 'registered' : ''}>{state}</strong>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {(error || (mode === 'overview' && !pending && alert)) && <p role="alert">{error || alert}</p>}
       {notice && <p role="status">{notice}</p>}
       {!status ? (
         error && (
@@ -210,7 +311,10 @@ function KeyDialog({
       ) : mode === 'delete' ? (
         <>
           <h3>키체인에서 키를 삭제할까요?</h3>
-          <p>이 Mac의 키체인에서 두 값을 삭제합니다. 카카오페이증권에서 발급받은 키는 폐기되지 않습니다.</p>
+          <p>
+            이 Mac에서 인증 키와 실계좌 트레이스를 삭제합니다. 카카오페이증권에서 발급받은 키는 폐기되지
+            않습니다.
+          </p>
           <div className="actions">
             <button autoFocus className="keep-tab" disabled={pending} onClick={() => show('overview')}>
               취소
@@ -231,10 +335,7 @@ function KeyDialog({
           ) : (
             <div className="token-empty">
               <b>액세스 토큰 미발급</b>
-              <p>
-                조회 전용 토큰을 발급하고 계좌 목록을 확인합니다. 같은 키로 발급받은 기존 토큰은 즉시
-                만료됩니다.
-              </p>
+              <p>조회 전용 토큰을 발급하고 계좌 목록을 확인합니다.</p>
             </div>
           )}
           <button
@@ -258,7 +359,9 @@ function KeyDialog({
       )}
       <small className="auth-note">
         <Icon name="info" size={15} />
-        시세·잔고·주문 화면에는 모의 데이터가 표시됩니다.
+        {session
+          ? '내 계좌에서만 실계좌를 조회합니다. 시세와 주문은 모의 상태입니다.'
+          : '키를 저장하면 다음 실행부터 조회 전용으로 자동 연결합니다. 새 토큰을 발급하면 기존 토큰은 만료됩니다.'}
       </small>
     </Modal>
   )
@@ -300,7 +403,7 @@ function KeyForm({
 
   return (
     <form autoComplete="off" onSubmit={save} onInput={validate}>
-      {status.registered && <p>새 키를 저장하면 기존 두 값을 모두 교체합니다.</p>}
+      {status.registered && <p>새 키를 저장하면 기존 키를 교체하고 실계좌 트레이스를 삭제합니다.</p>}
       {['Client ID', 'Client Secret'].map((label, i) => {
         const action = label + (visible[label] ? ' 숨기기' : ' 보기')
         return (

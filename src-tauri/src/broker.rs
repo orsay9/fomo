@@ -1,4 +1,6 @@
-// 사용자가 인증 창에서 직접 요청하는 조회 전용 연결. 모의 계좌와 주문 경로는 사용하지 않는다.
+// 앱 시작과 인증 창에서 공유하는 조회 전용 연결. 모의 계좌와 주문 경로는 사용하지 않는다.
+pub mod accounts;
+mod transport;
 use crate::domain::{Failure, Result};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, RETRY_AFTER};
@@ -12,9 +14,9 @@ const ACCOUNTS_URL: &str = "https://openapi.kakaopaysec.com/api/v1/accounts";
 const SCOPE: &str = "openapi:read";
 const INVALID_RESPONSE: Failure = Failure::new("BROKER", "INVALID_RESPONSE");
 const TIMEOUT: Failure = Failure::new("BROKER", "TIMEOUT");
-const NETWORK: Failure = Failure::new("BROKER", "NETWORK");
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const LIMITED: Failure = Failure::new("BROKER", "RATE_LIMITED");
-const MAX_RESPONSE: u64 = 65536;
+const MAX_RESPONSE: u64 = 4 * 1024 * 1024;
 type RetryAfter = Option<(Instant, Duration)>;
 
 fn now_ms() -> u64 {
@@ -56,12 +58,25 @@ impl ConnectRequest {
 
 #[derive(Default)]
 pub struct Session {
+    pub failure: Option<Failure>,
+    client: Option<Client>,
     token: Option<Token>,
     retry_after: RetryAfter,
     last_check: Option<(Instant, Result<()>)>,
+    assets: accounts::Reader,
 }
 
 impl Session {
+    // 같은 세션의 조회에서 TLS 연결 풀을 공유한다.
+    fn client(&mut self) -> Result<Client> {
+        if let Some(client) = &self.client {
+            return Ok(client.clone());
+        }
+        let client = read_client()?;
+        self.client = Some(client.clone());
+        Ok(client)
+    }
+
     pub fn info(&mut self) -> Option<SessionInfo> {
         self.expire(now_ms());
         self.token.as_ref().map(|token| token.info)
@@ -73,9 +88,15 @@ impl Session {
             .as_ref()
             .is_some_and(|token| token.info.expires_at <= now)
         {
-            self.token = None;
-            self.last_check = None;
+            self.invalidate(Failure::new("BROKER", "EXPIRED_TOKEN"));
         }
+    }
+
+    fn invalidate(&mut self, reason: Failure) {
+        self.failure = Some(reason);
+        self.token = None;
+        self.last_check = None;
+        self.assets = accounts::Reader::default();
     }
 
     // 창 간 공통 잠금 안에서 실행한다. 동시에 들어온 요청은 직전 확인 결과를 공유한다.
@@ -84,14 +105,18 @@ impl Session {
         request: ConnectRequest,
         form: impl FnOnce() -> Result<String>,
     ) -> Result<()> {
-        self.connect_with(request, form, send)
+        self.connect_with(request, form, send_observed)
     }
 
     fn connect_with(
         &mut self,
         request: ConnectRequest,
         form: impl FnOnce() -> Result<String>,
-        send_request: impl FnMut(RequestBuilder, &mut RetryAfter) -> Result<Zeroizing<Vec<u8>>>,
+        send_request: impl FnMut(
+            RequestBuilder,
+            &mut RetryAfter,
+            Option<&mut accounts::trace::Receipt>,
+        ) -> Result<Zeroizing<Vec<u8>>>,
     ) -> Result<()> {
         self.expire(now_ms());
         if let Some((finished, result)) = self.last_check {
@@ -110,15 +135,7 @@ impl Session {
         {
             return Err(LIMITED);
         }
-        let client = Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(10))
-            .build()
-            .map_err(|_| NETWORK)?;
+        let client = self.client()?;
         let result = self.check(&client, form, send_request);
         self.last_check = Some((Instant::now(), result));
         result
@@ -128,7 +145,11 @@ impl Session {
         &mut self,
         client: &Client,
         form: impl FnOnce() -> Result<String>,
-        mut send_request: impl FnMut(RequestBuilder, &mut RetryAfter) -> Result<Zeroizing<Vec<u8>>>,
+        mut send_request: impl FnMut(
+            RequestBuilder,
+            &mut RetryAfter,
+            Option<&mut accounts::trace::Receipt>,
+        ) -> Result<Zeroizing<Vec<u8>>>,
     ) -> Result<()> {
         if self.token.is_none() {
             let request = client
@@ -136,7 +157,7 @@ impl Session {
                 .header(ACCEPT, "application/json")
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(form()?);
-            let response = send_request(request, &mut self.retry_after)?;
+            let response = send_request(request, &mut self.retry_after, None)?;
             self.token = Some(parse_token(&response, now_ms())?);
         }
         let token = self.token.as_mut().ok_or(INVALID_RESPONSE)?;
@@ -144,7 +165,9 @@ impl Session {
             .get(ACCOUNTS_URL)
             .header(ACCEPT, "application/json")
             .bearer_auth(token.bearer.as_str());
-        let result = send_request(request, &mut self.retry_after).and_then(|body| counts(&body));
+        let result = self
+            .assets
+            .auth_list(|receipt| send_request(request, &mut self.retry_after, Some(receipt)));
         match result {
             Ok((all, stocks)) => {
                 token.info.account_count = Some(all);
@@ -158,12 +181,29 @@ impl Session {
                     error.reason,
                     "REVOKED_TOKEN" | "EXPIRED_TOKEN" | "INVALID_TOKEN"
                 ) {
-                    self.token = None;
+                    self.invalidate(error);
                 }
                 Err(error)
             }
         }
     }
+}
+
+fn read_client() -> Result<Client> {
+    client_builder()
+        .https_only(true)
+        .build()
+        .map_err(|_| Failure::new("BROKER", "CLIENT_SETUP_FAILED"))
+}
+
+fn client_builder() -> reqwest::blocking::ClientBuilder {
+    Client::builder()
+        .pool_idle_timeout(IDLE_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
 }
 
 pub fn token_form(id: &str, secret: &str) -> String {
@@ -175,17 +215,27 @@ pub fn token_form(id: &str, secret: &str) -> String {
         .finish()
 }
 
-fn send(request: RequestBuilder, retry_after: &mut RetryAfter) -> Result<Zeroizing<Vec<u8>>> {
-    let response = request
-        .send()
-        .map_err(|err| if err.is_timeout() { TIMEOUT } else { NETWORK })?;
+fn send_observed(
+    request: RequestBuilder,
+    retry_after: &mut RetryAfter,
+    mut receipt: Option<&mut accounts::trace::Receipt>,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let response = request.send().map_err(transport::send_error)?;
     let status = response.status().as_u16();
+    if let Some(info) = &mut receipt {
+        info.head(status, response.headers());
+    }
     let retry = response
         .headers()
         .get(RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse::<u64>().ok());
     let body = read_body(response);
+    if status != 200 {
+        if let (Some(info), Ok(bytes)) = (receipt, &body) {
+            info.error(bytes);
+        }
+    }
     // 한도 응답 본문이 불완전해도 헤더 또는 기본 대기 시간을 적용한다.
     if status == 429 {
         return Err(response_error(
@@ -207,18 +257,7 @@ fn read_body(response: impl Read) -> Result<Zeroizing<Vec<u8>>> {
     response
         .take(MAX_RESPONSE + 1)
         .read_to_end(&mut body)
-        .map_err(|error| {
-            let timed_out = error.kind() == std::io::ErrorKind::TimedOut
-                || error
-                    .get_ref()
-                    .and_then(|e| e.downcast_ref::<reqwest::Error>())
-                    .is_some_and(reqwest::Error::is_timeout);
-            if timed_out {
-                TIMEOUT
-            } else {
-                NETWORK
-            }
-        })?;
+        .map_err(transport::read_error)?;
     if body.len() > MAX_RESPONSE as usize {
         return Err(INVALID_RESPONSE);
     }
@@ -243,15 +282,23 @@ fn response_error(
     broker_error(status, &error)
 }
 
-fn broker_error(status: u16, body: &serde_json::Value) -> Failure {
-    let code = body["error"]
+fn server_code(body: &serde_json::Value) -> Option<&str> {
+    body["error"]
         .as_str()
         .or_else(|| body["error"]["code"].as_str())
-        .or_else(|| body["error_code"].as_str());
-    let reason = match code {
+        .or_else(|| body["error_code"].as_str())
+}
+
+fn broker_error(status: u16, body: &serde_json::Value) -> Failure {
+    let reason = match server_code(body) {
         Some("unauthorized_client" | "IP_NOT_ALLOWED") => "IP_NOT_ALLOWED",
         Some("invalid_client") => "INVALID_CLIENT",
         Some("invalid_scope" | "NOT_ALLOWED_SCOPE") => "INVALID_SCOPE",
+        Some("INVALID_ACCOUNT_SEQ") if status == 400 => "ACCOUNT_UNAVAILABLE",
+        Some("ACCOUNT_NOT_ALLOWED") if status == 403 => "ACCOUNT_UNAVAILABLE",
+        Some("ACCOUNT_UNAVAILABLE" | "ACCOUNT_NOT_OPENAPI_ORDERABLE") if status == 422 => {
+            "ACCOUNT_UNAVAILABLE"
+        }
         Some("REVOKED_TOKEN") => "REVOKED_TOKEN",
         Some("EXPIRED_TOKEN") => "EXPIRED_TOKEN",
         Some("INVALID_TOKEN") => "INVALID_TOKEN",
@@ -300,35 +347,14 @@ fn parse_token(bytes: &[u8], issued_at: u64) -> Result<Token> {
     })
 }
 
-// 계좌번호와 계좌 순번은 역직렬화하지 않는다.
-fn counts(bytes: &[u8]) -> Result<(usize, usize)> {
-    #[derive(Deserialize)]
-    struct Response {
-        result: Accounts,
-    }
-    #[derive(Deserialize)]
-    struct Accounts {
-        accounts: Vec<Account>,
-    }
-    #[derive(Deserialize)]
-    struct Account {
-        account_type: String,
-    }
-    let response: Response = serde_json::from_slice(bytes).map_err(|_| INVALID_RESPONSE)?;
-    let rows = response.result.accounts;
-    Ok((
-        rows.len(),
-        rows.iter().filter(|a| a.account_type == "STOCK").count(),
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use uuid::Uuid;
+    const SEND_FAILED: Failure = Failure::new("TRANSPORT", "SEND_FAILED");
 
-    fn reply(scope: &str, expires_in: u64) -> Zeroizing<Vec<u8>> {
+    pub(super) fn reply(scope: &str, expires_in: u64) -> Zeroizing<Vec<u8>> {
         Zeroizing::new(
             serde_json::to_vec(&json!({
                 "access_token": Uuid::new_v4().to_string(),
@@ -342,7 +368,7 @@ mod tests {
     fn only_read_scope_and_encoded_form_on_fixed_endpoints() {
         let mut session = Session::default();
         let mut requests = 0;
-        session.connect_with(ConnectRequest::new(true), || Ok(token_form("a+b", "=&")), |builder, _| {
+        session.connect_with(ConnectRequest::new(true), || Ok(token_form("a+b", "=&")), |builder, _, _| {
             let request = builder.build().unwrap();
             assert_eq!(request.headers()[ACCEPT], "application/json");
             requests += 1;
@@ -360,7 +386,7 @@ mod tests {
             assert!(request.headers().contains_key("authorization"));
             assert!(!request.headers().contains_key("account-sequence"));
             assert!(request.body().is_none());
-            Ok(Zeroizing::new(br#"{"result":{"accounts":[{"account_type":"STOCK"},{"account_type":"MONEY_TWO"}]}}"#.to_vec()))
+            Ok(Zeroizing::new(br#"{"result":{"accounts":[{"account_type":"STOCK","account_sequence":2,"account_number":"00000000002","is_openapi_orderable":true},{"account_type":"MONEY_TWO","account_sequence":1,"account_number":"00000000001","is_openapi_orderable":false}]}}"#.to_vec()))
         }).unwrap();
         assert_eq!(requests, 2);
         let info = session.info().unwrap();
@@ -376,7 +402,7 @@ mod tests {
             .connect_with(
                 ConnectRequest::new(true),
                 || unreachable!(),
-                |_, _| unreachable!(),
+                |_, _, _| unreachable!(),
             )
             .unwrap();
         session.last_check = None;
@@ -384,7 +410,7 @@ mod tests {
             .connect_with(
                 ConnectRequest::new(false),
                 || unreachable!(),
-                |builder, _| {
+                |builder, _, _| {
                     assert_eq!(builder.build().unwrap().method(), "GET");
                     Ok(Zeroizing::new(br#"{"result":{"accounts":[]}}"#.to_vec()))
                 },
@@ -401,7 +427,7 @@ mod tests {
         let result = session.connect_with(
             ConnectRequest::new(true),
             || Err(cancelled),
-            |_, _| unreachable!(),
+            |_, _, _| unreachable!(),
         );
         assert_eq!(result, Err(cancelled));
         assert!(session.info().is_none());
@@ -426,7 +452,7 @@ mod tests {
                         let result = session.connect_with(
                             attempt,
                             || Ok(String::new()),
-                            |builder, _| {
+                            |builder, _, _| {
                                 requests.fetch_add(1, Ordering::Relaxed);
                                 if fail {
                                     return Err(TIMEOUT);
@@ -453,7 +479,7 @@ mod tests {
             session.connect_with(
                 ConnectRequest::new(true),
                 || Err(cancelled),
-                |_, _| unreachable!()
+                |_, _, _| unreachable!()
             ),
             Err(cancelled)
         );
@@ -461,7 +487,7 @@ mod tests {
         let result = session.connect_with(
             ConnectRequest::new(true),
             || Ok(String::new()),
-            |builder, _| {
+            |builder, _, _| {
                 requests += 1;
                 if builder.build().unwrap().method() == "POST" {
                     return Ok(reply(SCOPE, 3600));
@@ -475,14 +501,14 @@ mod tests {
                 read_body(SlowResponse)
             },
         );
-        assert_eq!(result, Err(TIMEOUT));
+        assert_eq!(result, Err(Failure::new("TRANSPORT", "RESPONSE_TIMEOUT")));
         assert_eq!(requests, 2);
         let issued_at = session.info().unwrap().issued_at;
         session
             .connect_with(
                 ConnectRequest::new(false),
                 || unreachable!(),
-                |builder, _| {
+                |builder, _, _| {
                     assert_eq!(builder.build().unwrap().method(), "GET");
                     Ok(Zeroizing::new(br#"{"result":{"accounts":[]}}"#.to_vec()))
                 },
@@ -508,7 +534,9 @@ mod tests {
             );
         }
         assert!(parse_token(b"{}", 0).is_err());
-        assert!(counts(b"{}").is_err());
+        assert!(accounts::Reader::default()
+            .install_list(Zeroizing::new(b"{}".to_vec()))
+            .is_err());
     }
 
     #[test]
@@ -522,15 +550,17 @@ mod tests {
             session.connect_with(
                 ConnectRequest::new(false),
                 || unreachable!(),
-                |_, _| Err(revoked)
+                |_, _, _| Err(revoked)
             ),
             Err(revoked)
         );
         assert!(session.info().is_none());
+        assert_eq!(session.failure, Some(revoked));
         session.token = Some(parse_token(&reply(SCOPE, 1), 500).unwrap());
         session.expire(1499);
         assert!(session.token.is_some());
         session.expire(1500);
+        assert_eq!(session.failure.unwrap().reason, "EXPIRED_TOKEN");
         assert!(session.token.is_none());
         assert_eq!(
             session
@@ -582,9 +612,9 @@ mod tests {
                 session.connect_with(
                     ConnectRequest::new(true),
                     || Ok(String::new()),
-                    |_, _| Err(NETWORK)
+                    |_, _, _| Err(SEND_FAILED)
                 ),
-                Err(NETWORK)
+                Err(SEND_FAILED)
             );
         }
     }
@@ -600,9 +630,9 @@ mod tests {
             session.connect_with(
                 ConnectRequest::new(false),
                 || unreachable!(),
-                |_, _| Err(NETWORK)
+                |_, _, _| Err(SEND_FAILED)
             ),
-            Err(NETWORK)
+            Err(SEND_FAILED)
         );
         let info = session.info().unwrap();
         assert!(info.account_count.is_none() && info.stock_count.is_none());

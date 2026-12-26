@@ -23,18 +23,21 @@ export function displayAmount(n: bigint, s: Security, applied: bigint, converted
   return s.us && converted ? format(won(n, applied)) : format(n, s)
 }
 
-function quote(account?: Account) {
+type RateAccount = Pick<Account, 'name' | 'isOpenapiOrderable' | 'buyRate' | 'sellRate'>
+
+function quote(account?: RateAccount) {
   if (!account?.isOpenapiOrderable || !account.buyRate || !account.sellRate) return null
   return [account.buyRate, account.sellRate].map((rate) => rateLabel(hundredths(rate)))
 }
 
 interface RateProps {
   base: bigint
-  account?: Account
-  accounts?: Account[]
+  account?: RateAccount
+  accounts?: RateAccount[]
+  receivedAt?: string
 }
 
-export function ExchangeRates({ base, account, accounts = [] }: RateProps) {
+export function ExchangeRates({ base, account, accounts = [], receivedAt }: RateProps) {
   const current = quote(account)
   const rows = accounts.map((a) => ({ account: a, rates: quote(a) }))
   const compare = rows.some(({ rates }) => rates?.[0] !== current?.[0] || rates?.[1] !== current?.[1])
@@ -45,6 +48,7 @@ export function ExchangeRates({ base, account, accounts = [] }: RateProps) {
           {terms.baseRate}
           <InfoTip label="환율 안내">
             <strong>{terms.baseRate}</strong>서울외국환중개 매매기준율입니다.
+            {receivedAt && <div>고시 수신 {receivedAt}</div>}
             <strong className="fx-help">
               {terms.appliedRate}
               {account && (
@@ -69,7 +73,7 @@ export function ExchangeRates({ base, account, accounts = [] }: RateProps) {
                   </thead>
                   <tbody>
                     {rows.map(({ account: a, rates }) => (
-                      <tr key={a.accountSequence}>
+                      <tr key={a.name}>
                         <th scope="row">{a.name}</th>
                         {rates ? (
                           <>

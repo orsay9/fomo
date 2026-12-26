@@ -13,7 +13,9 @@ import { unwatch, watch, type ViewLocation } from '../desktop'
 import { requestSnapshot, watchFailed } from './account'
 import { Icon, ManagerButton, TabManager, useManager, dot } from '../shell/Controls'
 import { Badge, Book, Search, Summary } from './Market'
-import { Authentication } from './Authentication'
+import { Authentication, useAuthentication } from './Authentication'
+import { LiveBalances, LoadingBalances, liveDefaults } from './LiveBalances'
+import { accountInterval, useLiveAccounts } from './useLiveAccounts'
 import { koreaTime } from './clock'
 import { ChartPanel, Credits, DailyChart, type ChartCache } from './DailyChart'
 import { Order } from './Order'
@@ -38,6 +40,46 @@ import {
   type Security,
   type Snapshot,
 } from './model'
+
+function RefreshCountdown({ nextAt }: { nextAt?: number }) {
+  const [now, tick] = useState(Date.now)
+  useLayoutEffect(() => {
+    if (!nextAt) return
+    let timer: number
+    const update = () => {
+      const time = Date.now()
+      tick(time)
+      const left = nextAt - time
+      if (left > 0) timer = window.setTimeout(update, left % 1000 || 1000)
+    }
+    update()
+    return () => clearTimeout(timer)
+  }, [nextAt])
+  const seconds = Math.max(0, Math.ceil(((nextAt ?? now) - now) / 1000))
+  return (
+    <span className="refresh-countdown" role="timer" title="다음 자동 갱신까지 남은 시간">
+      {seconds ? (
+        <>
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="6" opacity="0.18" />
+            <circle
+              cx="8"
+              cy="8"
+              r="6"
+              transform="rotate(-90 8 8)"
+              pathLength={accountInterval / 1000}
+              strokeDasharray={seconds + ' ' + accountInterval / 1000}
+              strokeLinecap="round"
+            />
+          </svg>
+          {seconds}s
+        </>
+      ) : (
+        '갱신 중'
+      )}
+    </span>
+  )
+}
 
 const basic = [
   ['home', '홈', 'home'],
@@ -169,6 +211,12 @@ export function Trading({
   const [{ tabs, page }, set] = useState(() => initial(initialView, first, catalog))
   const [filters, filter] = useState(watchDefaults)
   const [balances, balance] = useState(balanceDefaults)
+  const [liveState, changeLive] = useState(liveDefaults)
+  const auth = useAuthentication()
+  const realAccounts = page === 'accounts' && auth.registered !== false
+  const live = useLiveAccounts(active && page === 'accounts', auth.session, auth.sync)
+  const failed = realAccounts ? !!live.error : retry
+  const received = realAccounts ? live.receivedAt : account.receivedAt
   const [converted, toggle] = useState(false)
   const [chartLoading, setChartLoading] = useState(false)
   const [traces, showTraces] = useState(false)
@@ -178,6 +226,7 @@ export function Trading({
   const item = tab ? catalog[tab.id] : undefined
   const cancelRefresh = useRef<(() => void) | undefined>(undefined)
   const reload = () => {
+    if (realAccounts) return live.enabled ? live.refresh() : undefined
     cancelRefresh.current = requestSnapshot(workspaceId)
   }
   useLayoutEffect(
@@ -231,10 +280,15 @@ export function Trading({
   useLayoutEffect(() => {
     nav.current?.querySelector('.chosen')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [active, page])
-  const busy = loading || (!!item && chartLoading)
+  const busy = realAccounts
+    ? live.enabled
+      ? live.busy
+      : auth.registered === undefined
+    : loading || (!!item && chartLoading)
+  const locked = realAccounts && !live.enabled
   useImperativeHandle(menuRef, () => ({
     closeTab: tab ? () => manager.ask(tab.id) : undefined,
-    refresh: busy ? undefined : reload,
+    refresh: busy || locked ? undefined : reload,
   }))
   if (!active) return null
   function go(id: string, index?: number) {
@@ -269,9 +323,15 @@ export function Trading({
   }
   const update = (change: Partial<Tab>) =>
     set((prev) => ({ ...prev, tabs: prev.tabs.map((t) => (t.id === page ? { ...t, ...change } : t)) }))
+  const traceButton = (
+    <button className="log-toggle" data-action="traces" onClick={() => showTraces(true)}>
+      <Icon name="log" size={15} />
+      API 트레이스
+    </button>
+  )
   return (
     <>
-      {toolbar && createPortal(<Search items={items} go={go} />, toolbar)}
+      {toolbar && createPortal(<Search items={items} go={go} live={realAccounts} />, toolbar)}
       <nav ref={nav} aria-label="주식 거래 화면">
         {basic.map(([key, title, icon]) => (
           <button className="tab" key={key} data-id={key} aria-pressed={page === key} onClick={() => go(key)}>
@@ -303,20 +363,21 @@ export function Trading({
         </div>
         <ManagerButton name="종목 탭" limit={limit} count={tabs.length} open={() => manager.show('list')} />
         <Authentication />
-        <div className={'refresh' + (retry ? ' retry' : '')}>
+        <div className={'refresh' + (failed ? ' retry' : '')}>
           <small title="마지막 계좌 갱신 시각 · 한국 시간">
-            {busy ? '갱신 중' : koreaTime(account.receivedAt) + ' KST'}
+            {busy && !realAccounts ? '갱신 중' : received ? koreaTime(received) + ' KST' : '—'}
           </small>
+          {live.enabled && <RefreshCountdown nextAt={live.nextAt} />}
           <button
             data-action="refresh"
-            aria-label={retry ? '다시 시도' : '새로고침'}
+            aria-label={failed ? '다시 시도' : '새로고침'}
             title="현재 탭 새로고침 (⌘R)"
             aria-busy={busy}
-            disabled={busy}
+            disabled={busy || locked}
             onClick={reload}
           >
             <Icon name="refresh" />
-            {retry ? '다시 시도' : ''}
+            {failed ? '다시 시도' : ''}
           </button>
         </div>
       </nav>
@@ -350,7 +411,46 @@ export function Trading({
             change={filter}
           />
         )}
-        {page === 'accounts' && (
+        {realAccounts &&
+          (locked && !busy ? (
+            <div className="blank">
+              <Icon name="key" size={38} />
+              <h1>
+                {auth.problem?.reason === 'EXPIRED_TOKEN'
+                  ? '실계좌 조회가 종료되었습니다'
+                  : '실계좌 연결이 필요합니다'}
+              </h1>
+              <button className="return" onClick={() => auth.show(true)}>
+                인증 창 열기
+              </button>
+            </div>
+          ) : live.view ? (
+            <LiveBalances
+              view={live.view}
+              state={liveState}
+              change={changeLive}
+              converted={converted}
+              toggle={toggle}
+            />
+          ) : live.error ? (
+            <div className="blank">
+              <Icon name="wallet" size={38} />
+              <h1>실계좌 조회 실패</h1>
+              <button className="return" onClick={reload} disabled={busy}>
+                잔고 다시 조회
+              </button>
+            </div>
+          ) : (
+            <LoadingBalances
+              connecting={locked}
+              count={auth.session?.accountCount ?? null}
+              state={liveState}
+              change={changeLive}
+              converted={converted}
+              toggle={toggle}
+            />
+          ))}
+        {page === 'accounts' && !realAccounts && (
           <Balances {...{ catalog, fx, go, converted, toggle, accounts }} state={balances} change={balance} />
         )}
         {tab && item && (
@@ -362,24 +462,46 @@ export function Trading({
           />
         )}
       </main>
-      <footer>
-        <span>
-          <i />
-          모의 시세
-        </span>
-        <span>{account.dataAt.slice(0, 10).replaceAll('-', '.')} 기준</span>
-        {message ? (
-          <span role={retry ? 'alert' : 'status'}>{message}</span>
-        ) : (
-          <span className="notice">실제 주문은 전송되지 않습니다</span>
-        )}
-        <button className="log-toggle" data-action="traces" onClick={() => showTraces(true)}>
-          <Icon name="log" size={15} />
-          API 트레이스
-        </button>
-        <Credits />
-      </footer>
-      {traces && <Traces close={() => showTraces(false)} />}
+      {realAccounts ? (
+        <footer className="live-footer">
+          <span>
+            {live.enabled && <i />}
+            카카오페이증권 · {live.enabled ? '조회 전용' : busy ? '연결 확인 중' : '미연결'}
+          </span>
+          {live.error ? (
+            <span role="alert">
+              {live.error}
+              {live.view && ' 마지막 조회 결과를 표시합니다.'}
+            </span>
+          ) : (
+            <span className="notice">시세와 주문은 모의 화면에서만 제공됩니다</span>
+          )}
+          {traceButton}
+        </footer>
+      ) : (
+        <footer>
+          <span>
+            <i />
+            모의 시세
+          </span>
+          <span>{account.dataAt.slice(0, 10).replaceAll('-', '.')} 기준</span>
+          {message ? (
+            <span role={retry ? 'alert' : 'status'}>{message}</span>
+          ) : (
+            <span className="notice">실제 주문은 전송되지 않습니다</span>
+          )}
+          {traceButton}
+          <Credits />
+        </footer>
+      )}
+      {traces && (
+        <Traces
+          key={auth.session?.issuedAt}
+          issuedAt={auth.session?.issuedAt}
+          initialLive={realAccounts}
+          close={() => showTraces(false)}
+        />
+      )}
     </>
   )
 }

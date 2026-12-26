@@ -12,7 +12,7 @@ export function Badge({ s }: { s: Security }) {
   )
 }
 
-export function Search({ items, go }: { items: Security[]; go: (id: string) => void }) {
+export function Search({ items, go, live }: { live?: boolean; items: Security[]; go: (id: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [query, set] = useState('')
   const [open, show] = useState(false)
@@ -57,7 +57,7 @@ export function Search({ items, go }: { items: Security[]; go: (id: string) => v
   }, [cursor, open, query])
   return (
     <>
-      <span className="mock">모의투자</span>
+      <span className="mock">{live ? '실계좌 조회' : '모의투자'}</span>
       <div
         className="search"
         onBlur={(e) => {
@@ -70,7 +70,7 @@ export function Search({ items, go }: { items: Security[]; go: (id: string) => v
           type="search"
           role="combobox"
           aria-label="종목 검색"
-          placeholder="종목명, 종목코드, 티커 검색"
+          placeholder={live ? '모의 종목 검색' : '종목명, 종목코드, 티커 검색'}
           autoComplete="off"
           spellCheck={false}
           aria-controls="results"

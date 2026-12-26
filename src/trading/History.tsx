@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { accountTraces, accountTraceResponse, listenToAccountTraces, type TraceResponse } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
 import { Badge } from './Market'
-import { money, round, units, type Account, type Order, type Security } from './model'
+import { formatAccountNumber, money, round, units, type Account, type Order, type Security } from './model'
 import { terms } from './terms'
-import { entries, clear, type Trace } from './trace'
+import { statusGroup, statusLabel } from './httpStatus'
+import { entries, restoreTraces, clear, accountEntry, type DisplayTrace } from './trace'
 import { cancelable, confirmCancel } from './simulation'
 
 const actions: Record<string, string> = { NEW_ORDER: '신규', REPLACE: '정정', CANCEL: '취소' }
@@ -56,95 +58,321 @@ function Copy({ text, trace = false }: { text: string; trace?: boolean }) {
     </>
   )
 }
-function Payload({ entry: t }: { entry: Trace }) {
+const screens = { accounts: '내 계좌', auth: '인증', stock: '종목' }
+const sources = { SERVER: '서버', TRANSPORT: '통신', APP: '앱' }
+
+function Payload({ entry: t, issuedAt }: { entry: DisplayTrace; issuedAt?: number }) {
+  const [loaded, set] = useState<TraceResponse | null>()
+  const id = t.mock ? undefined : t.id
+  useEffect(() => {
+    if (id === undefined || issuedAt === undefined) return
+    let disposed = false
+    void accountTraceResponse(issuedAt, id).then(
+      (body) => {
+        if (!disposed) set(body)
+      },
+      () => {
+        if (!disposed) set(null)
+      },
+    )
+    return () => {
+      disposed = true
+    }
+  }, [id, issuedAt])
+  const response = t.mock ? t.response : loaded
+  const diagnostic = t.mock ? undefined : t.diagnostic
+  const group = statusGroup(t.status)
+  const clientError = diagnostic?.source === 'SERVER' && group === '4xx'
+  const legacy = !t.mock && !diagnostic && (t.status !== 200 || !!loaded?.body?.error)
+  const copyEntry = legacy ? { ...t, legacyClassification: true } : t
   return (
     <div className="trace-view">
       <div className="row">
         <code>
           {t.method} {t.path}
         </code>
-        <Copy trace text={JSON.stringify({ mock: true, ...t }, null, 2)} />
+        {response && <Copy trace text={JSON.stringify({ ...copyEntry, response }, null, 2)} />}
       </div>
+      {diagnostic && (
+        <div className={clientError ? 'trace-diagnostic client-error' : 'trace-diagnostic'}>
+          <strong>{clientError ? '서버 응답 · 요청 오류' : sources[diagnostic.source] + ' 오류'}</strong>
+          <span>
+            앱 진단 <b>{diagnostic.code}</b>
+          </span>
+          {loaded?.body?.error?.code && (
+            <span>
+              서버 코드 <b>{loaded.body.error.code}</b>
+            </span>
+          )}
+        </div>
+      )}
+      {legacy && <div className="trace-diagnostic">이전 기록 · 오류 코드는 앱에서 분류한 값입니다.</div>}
       <div className="payload">
         <div>
-          <b>요청</b>
+          <div className="payload-heading">요청</div>
           <pre>{JSON.stringify(t.request, null, 2)}</pre>
         </div>
         <div>
-          <b>응답</b>
-          <pre>{JSON.stringify(t.response, null, 2)}</pre>
+          <div className="payload-heading">
+            응답
+            <span className="response-status">
+              <strong data-http={group}>{statusLabel(t.status)}</strong>
+            </span>
+          </div>
+          <pre>
+            {response
+              ? JSON.stringify(response, null, 2)
+              : response === null
+                ? '응답을 읽을 수 없습니다.'
+                : '불러오는 중…'}
+          </pre>
         </div>
       </div>
     </div>
   )
 }
+function TraceTitle({ entry }: { entry: DisplayTrace }) {
+  const label = traceLabel(entry)
+  return (
+    <span>
+      {entry.title}
+      {label && <small>{label}</small>}
+    </span>
+  )
+}
+
+function traceLabel(entry: DisplayTrace) {
+  const sequence = entry.request.headers['account-sequence']
+  if (!entry.mock) {
+    if (entry.accountNumber) return formatAccountNumber(entry.accountNumber)
+    if (sequence) return '실계좌 · 순번 ' + sequence
+    return null
+  }
+  const detail =
+    entry.request.body?.symbol ??
+    entry.request.query?.symbol ??
+    entry.request.query?.currency ??
+    String(entry.response.body.result.original_order_id).slice(-10)
+  return '모의 ' + sequence + ' · ' + detail
+}
+
+function useAccountTraces(issuedAt: number | undefined) {
+  const [records, set] = useState<ReturnType<typeof accountEntry>[]>()
+  const [failed, fail] = useState(false)
+  const counter = useRef(0)
+  useEffect(() => {
+    if (issuedAt === undefined) return
+    let disposed = false
+    const load = async () => {
+      if (disposed) return
+      const request = ++counter.current
+      try {
+        const list = await accountTraces(issuedAt)
+        if (disposed || request !== counter.current) return
+        set(list.entries.map(accountEntry))
+        fail(list.failed)
+      } catch {
+        if (!disposed && request === counter.current) {
+          set([])
+          fail(true)
+        }
+      }
+    }
+    const stop = listenToAccountTraces(load)
+    void stop.then(load, load)
+    return () => {
+      disposed = true
+      void stop.then(
+        (off) => off(),
+        () => {},
+      )
+    }
+  }, [issuedAt])
+  async function empty() {
+    if (issuedAt === undefined) return
+    const request = ++counter.current
+    try {
+      await accountTraces(issuedAt, true)
+      if (request === counter.current) {
+        set([])
+        fail(false)
+      }
+    } catch {
+      if (request === counter.current) fail(true)
+    }
+  }
+  return { records, failed, empty }
+}
+
 export function Traces({
   close,
   id,
   back,
   sequence,
   orders,
+  initialLive = false,
+  issuedAt,
 }: {
   close: () => void
   id?: string
   back?: () => void
   sequence?: number
   orders?: Order[]
+  initialLive?: boolean
+  issuedAt?: number
 }) {
-  const [list, set] = useState(() => entries(id, sequence, orders))
-  const [selected, choose] = useState(0)
+  const [live, switchSource] = useState(initialLive)
+  const [mockList, setMock] = useState<ReturnType<typeof entries>>()
+  const [mockFailed, setMockFailed] = useState(false)
+  const mockRevision = useRef(0)
+  useEffect(() => {
+    if (live) return
+    const current = ++mockRevision.current
+    void restoreTraces().then(
+      () => {
+        if (current === mockRevision.current) setMock(entries(id, sequence, orders))
+      },
+      () => {
+        if (current !== mockRevision.current) return
+        setMockFailed(true)
+        setMock(entries(id, sequence, orders))
+      },
+    )
+    return () => {
+      ++mockRevision.current
+    }
+  }, [live, id, sequence, orders])
+  const { records, failed, empty } = useAccountTraces(live ? issuedAt : undefined)
+  const [screen, filter] = useState('all')
+  const all: DisplayTrace[] = (live ? records : mockList) ?? []
+  const list = screen === 'all' ? all : all.filter((entry) => entry.screen === screen)
+  const [selected, choose] = useState<string>()
+  const key = (t: DisplayTrace, i: number) => (t.mock ? 'mock-' + i : 'live-' + t.id)
+  const index = Math.max(
+    0,
+    list.findIndex((t, i) => key(t, i) === selected),
+  )
+  const active = list[index]
+  function emptyText() {
+    if (live && issuedAt === undefined) return '실계좌 연결 후 확인할 수 있습니다.'
+    if (live && failed) return '기록을 읽을 수 없습니다.'
+    if (!(live ? records : mockList)) return '기록을 불러오고 있습니다.'
+    if (screen !== 'all') return '선택한 화면의 기록이 없습니다.'
+    if (id) return '이 주문과 연결된 신규·취소 기록이 없습니다.'
+    return live
+      ? '기록이 없습니다. 내 계좌를 새로고침하면 조회 기록이 표시됩니다.'
+      : '기록이 없습니다. 종목이나 주문 계좌를 선택하면 주문 가능 금액·매도 가능 수량 조회가 표시됩니다.'
+  }
+  const clearRecords = () => {
+    if (live) void empty()
+    else {
+      ++mockRevision.current
+      clear()
+      void restoreTraces().then(
+        () => {
+          setMockFailed(false)
+          setMock([])
+        },
+        () => setMockFailed(true),
+      )
+    }
+    choose(undefined)
+  }
   return (
     <Modal title={id ? '주문 트레이스' : 'API 트레이스'} className="trace-drawer" close={close}>
       <div className="trace-tools">
-        <span>{id ?? '모의 API · KST · 최근 100건'}</span>
+        {!id && issuedAt !== undefined && (
+          <div className="switches trace-source" role="group" aria-label="트레이스 구분">
+            {['실계좌 조회', '모의투자'].map((name, i) => (
+              <button
+                key={name}
+                aria-pressed={live === (i === 0)}
+                onClick={() => {
+                  switchSource(i === 0)
+                  filter('all')
+                  choose(undefined)
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+        {live && issuedAt !== undefined && (
+          <label className="account-select trace-filter">
+            <select
+              aria-label="화면 필터"
+              value={screen}
+              onChange={(event) => {
+                filter(event.target.value)
+                choose(undefined)
+              }}
+            >
+              <option value="all">전체 화면</option>
+              <option value="accounts">{screens.accounts}</option>
+              <option value="auth">{screens.auth}</option>
+            </select>
+            <Icon name="down" size={14} />
+          </label>
+        )}
+        <span>
+          {id ??
+            (issuedAt !== undefined ? '' : live ? '실계좌 · ' : '모의 API · ') +
+              'KST · ' +
+              list.length.toLocaleString('ko-KR') +
+              (screen === 'all' ? ' / 1,000건' : ' / ' + all.length.toLocaleString('ko-KR') + '건')}
+        </span>
         {id ? (
           <button onClick={back}>주문 상세로</button>
         ) : (
           <button
             id="clear-traces"
-            disabled={!list.length}
-            onClick={() => {
-              clear()
-              set([])
-            }}
+            disabled={screen !== 'all' || (!list.length && !(live && failed))}
+            title={screen !== 'all' ? '전체 화면을 선택하면 기록을 비울 수 있습니다.' : undefined}
+            onClick={clearRecords}
           >
             비우기
           </button>
         )}
       </div>
-      {list.length ? (
+      {(live ? failed : mockFailed) && (
+        <p className="trace-error" role="alert">
+          일부 기록을 저장하거나 읽지 못했습니다.
+        </p>
+      )}
+      {active ? (
         <div className="trace-body">
           <div className="trace-index">
             {list.map((t, i) => (
-              <button key={i} data-entry={i} aria-pressed={i === selected} onClick={() => choose(i)}>
-                <time>{t.time}</time>
-                <b className={t.method}>{t.method}</b>
-                <span>
-                  {t.title}
-                  <small>
-                    모의 {t.request.headers['account-sequence']} ·{' '}
-                    {t.request.body?.symbol ??
-                      t.request.query?.symbol ??
-                      t.request.query?.currency ??
-                      String(t.response.body.result.original_order_id).slice(-10)}
-                  </small>
-                </span>
-                <strong>{t.status}</strong>
+              <button
+                key={key(t, i)}
+                data-entry={i}
+                aria-pressed={i === index}
+                onClick={() => choose(key(t, i))}
+              >
+                <span className={'trace-screen ' + t.screen}>{screens[t.screen]}</span>
+                <time>
+                  <span>{t.date}</span>
+                  {t.time}
+                </time>
+                <TraceTitle entry={t} />
+                <strong data-http={statusGroup(t.status)}>
+                  {t.status ?? '실패'}
+                  {!t.mock && t.diagnostic && <small>{sources[t.diagnostic.source]}</small>}
+                </strong>
                 <small>{t.ms} ms</small>
               </button>
             ))}
           </div>
-          <Payload entry={list[selected]} key={selected} />
+          <Payload entry={active} issuedAt={issuedAt} key={key(active, index)} />
         </div>
       ) : (
-        <p className="empty">
-          {id
-            ? '이 주문과 연결된 신규·취소 기록이 없습니다.'
-            : '기록이 없습니다. 종목이나 주문 계좌를 선택하면 주문 가능 금액·매도 가능 수량 조회가 표시됩니다.'}
-        </p>
+        <p className="empty">{emptyText()} </p>
       )}
       <small className="privacy">
-        인증 정보 제외　·　모의 계좌 순번, 주문번호, 멱등키와 금액이 포함됩니다.
+        {live
+          ? '이 Mac에 암호화해 저장　·　인증 정보 제외'
+          : '인증 정보 제외　·　모의 계좌 순번, 주문번호, 멱등키와 금액이 포함됩니다.'}
       </small>
     </Modal>
   )

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Icon } from '../shell/Controls'
 import { Badge } from './Market'
 import { SortHeader } from './Watch'
@@ -56,7 +57,7 @@ export function Position({ s, a, applied, ...unit }: Unit & { s: Security; a: Ac
     </section>
   )
 }
-const columns = [
+export const columns = [
   ['name', '보유 종목'],
   ['quantity', terms.holdings],
   ['average', terms.averagePrice],
@@ -87,15 +88,17 @@ function sorted(rows: Row[], sort: Sort, applied: bigint) {
   }
   return sort.key ? rows.sort((a, b) => compare(key(a), key(b), sort)) : rows
 }
-function Funds({
+export function Funds({
   krwCash,
   dollarValue,
   deposit,
+  depositTitle,
   converted,
 }: {
-  krwCash: bigint
-  dollarValue: bigint
-  deposit: bigint
+  krwCash: ReactNode
+  dollarValue: ReactNode
+  deposit: ReactNode
+  depositTitle?: string
   converted: boolean
 }) {
   return (
@@ -104,21 +107,21 @@ function Funds({
         <span>보유 현금</span>
         <div className="cash-unit">
           <span>원화</span>
-          <b>{money(krwCash)}</b>
+          <b>{krwCash}</b>
         </div>
         <div className="cash-unit dollars">
           <span>{converted ? '달러 환산' : '달러'}</span>
-          <b>{converted ? money(dollarValue) : dollarCash(dollarValue)}</b>
+          <b>{dollarValue}</b>
         </div>
       </div>
       <div className="deposit">
         <span>추정예수금</span>
-        <b>{money(deposit)}</b>
+        <b title={depositTitle}>{deposit}</b>
       </div>
     </div>
   )
 }
-const days = ['오늘', 'D+1', 'D+2']
+const regularDays = ['오늘', 'D+1', 'D+2']
 export const balanceDefaults = { day: 2, sorts: [] as Sort[] }
 interface Props extends Unit {
   accounts: Account[]
@@ -160,7 +163,12 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
             <Icon name="wallet" />
             {a.name}
           </h2>
-          <Funds krwCash={cash[0]} dollarValue={dollarValue} converted={unit.converted} deposit={deposit} />
+          <Funds
+            krwCash={money(cash[0])}
+            dollarValue={unit.converted ? money(dollarValue) : dollarCash(dollarValue)}
+            converted={unit.converted}
+            deposit={money(deposit)}
+          />
         </div>
         <div className="holding-row labels">
           <SortHeader
@@ -197,21 +205,62 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
       </section>
     )
   })
-  const totals = [
-    ['잔고 ' + terms.valuation, money(domestic + foreign)],
-    ['한국 주식', money(domestic)],
-    ['미국 주식', unit.converted ? money(foreign) : money(overseas, { us: true })],
-  ]
+  return (
+    <BalanceFrame
+      {...unit}
+      day={day}
+      selectDay={(day) => change({ ...state, day })}
+      rates={<ExchangeRates base={fx} account={referenceAccount(accounts)} accounts={accounts} />}
+      values={[
+        money(domestic + foreign),
+        money(domestic),
+        unit.converted ? money(foreign) : money(overseas, { us: true }),
+      ]}
+      funds={
+        <Funds
+          krwCash={money(cashKRW)}
+          dollarValue={unit.converted ? money(dollarTotal) : dollarCash(dollarTotal)}
+          converted={unit.converted}
+          deposit={money(total)}
+        />
+      }
+    >
+      {sheets}
+    </BalanceFrame>
+  )
+}
+
+interface FrameProps extends Unit {
+  rates: ReactNode
+  values: [ReactNode, ReactNode, ReactNode]
+  funds: ReactNode
+  day: number
+  selectDay: (day: number) => void
+  hasThirdDay?: boolean
+  children: ReactNode
+}
+
+export function BalanceFrame({
+  rates,
+  values,
+  funds,
+  day,
+  selectDay,
+  hasThirdDay,
+  children,
+  ...unit
+}: FrameProps) {
+  const days = hasThirdDay ? [...regularDays, '미국 D+3'] : regularDays
   return (
     <div className="page accounts-page">
       <div className="page-title">
         <h1>내 계좌</h1>
-        <ExchangeRates base={fx} account={referenceAccount(accounts)} accounts={accounts} />
+        {rates}
         <div className="row">
           <small>예수금 기준</small>
           <div className="switches" role="group" aria-label="예수금 기준">
             {days.map((d, i) => (
-              <button key={d} aria-pressed={i === day} onClick={() => change({ ...state, day: i })}>
+              <button key={d} aria-pressed={i === day} onClick={() => selectDay(i)}>
                 {d}
               </button>
             ))}
@@ -221,17 +270,17 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
       </div>
       <section className="sheet account-overview">
         <div className="totals">
-          {totals.map(([key, amount]) => (
+          {['잔고 ' + terms.valuation, '한국 주식', '미국 주식'].map((key, i) => (
             <div className="valuation" key={key}>
               <span>{key}</span>
-              <strong>{amount}</strong>
+              <strong>{values[i]}</strong>
             </div>
           ))}
-          <Funds krwCash={cashKRW} dollarValue={dollarTotal} converted={unit.converted} deposit={total} />
+          {funds}
         </div>
       </section>
       <h2 className="balances-heading">계좌별 잔고</h2>
-      {sheets}
+      {children}
     </div>
   )
 }

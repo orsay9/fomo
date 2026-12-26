@@ -49,11 +49,12 @@ flowchart TD
     T["명령 처리 · 창별 메뉴 이벤트"] --> D["독립 Rust 도메인"]
     D --> M["M1 조회 병합과 모의 어댑터"]
     M --> F["합성 데이터 · 가짜 인증 저장소"]
-    T --> DB[("SQLite · 조회 위치")]
+    T --> DB[("SQLite · 조회 위치와 모의 트레이스")]
     T --> K["M2 조회 전용 연결"]
     T --> KC["macOS 키체인 · 로컬 등록"]
     K --> KC
-    K --> API["증권사 HTTPS · 토큰과 계좌 목록"]
+    K --> TR[("SQLite · 암호화한 실계좌 트레이스")]
+    K --> API["증권사 HTTPS · 토큰, 계좌, 잔고와 환율"]
   end
   C -->|Commands| T
   T -->|Events| C
@@ -67,7 +68,7 @@ macOS 14 이상을 우선한다. 배포 앱은 Vite가 만든 정적 파일과 �
 | 내부 메뉴·종목·차트·초안 | 주식 거래 탭별 상태다. 계좌와 종목별 초안과 미리보기는 메모리에만 둔다. |
 | 화면 모드 | 창 간 공유하고 재실행 시 복원한다. 탭별 [조회 위치 복원 규칙](docs/engine.md#작업-공간-저장)은 별도로 적용한다. |
 | 계좌 및 시세 | 거래 모듈이 [창별 조회](docs/engine.md#모의-조회)를 관리한다. 셸은 계좌 응답을 기다리지 않는다. Core가 모든 창의 수요를 병합하고 갱신한다. |
-| 인증 및 주문 | 후속 단계에서 Rust만 토큰·미리보기의 유효성을 판정한다. 재시작 시 폐기하고 미확정 기록을 대조한다. |
+| 인증 및 주문 | Rust가 [시작 시 조회 연결](docs/order-domain.md#조회-전용-토큰)과 토큰 수명을 관리한다. 실주문 단계에서는 미리보기의 유효성도 판정한다. 재시작 시 폐기하고 미확정 기록을 대조한다. |
 
 ## 3. 저장소와 구현 순서
 
@@ -81,7 +82,11 @@ macOS 14 이상을 우선한다. 배포 앱은 Vite가 만든 정적 파일과 �
 | `src-tauri/src/domain/market.rs` | 공유 시세와 구독 수명, 합성 일봉·호가, 메모리 인증 저장소 |
 | `src-tauri/src/credentials.rs` | [키체인과 인증 명령](docs/engine.md#키체인과-인증-명령), 창 간 변경 순서 확인 |
 | `src-tauri/src/broker.rs` | [조회 전용 토큰](docs/order-domain.md#조회-전용-토큰)의 발급과 만료, 계좌 목록 확인 |
+| `src-tauri/src/broker/accounts.rs` | [실계좌 조회](docs/engine.md#실계좌-조회), 응답 검증과 조회용 계좌 참조 관리 |
+| `src-tauri/src/broker/transport.rs` | [통신 오류 분류](docs/engine.md#실계좌-트레이스) |
+| `src-tauri/src/broker/accounts/trace.rs` | [실계좌 트레이스](docs/engine.md#실계좌-트레이스) 필드 선별과 저장 |
 | `src-tauri/src/storage.rs` | 모의 SQLite 마이그레이션, 탭과 조회 위치 검증·복원 |
+| `src-tauri/src/storage/mock_trace.rs` | [모의 트레이스](docs/engine.md#모의-트레이스) 저장과 복원 |
 | `contracts`, `fixtures`, `tests`, `reference` | 단계별 계약 예시, 합성 데이터, 회귀 테스트, 화면 기준 |
 
 프런트엔드는 pnpm으로 관리하고 Rust 의존성은 Cargo로 고정한다. [개발 명령](docs/development.md)과 [단계별 인수 조건](TASKS.md)을 따른다.

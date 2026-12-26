@@ -1,0 +1,255 @@
+import type { LiveSnapshot } from '../src/trading/live'
+
+// 서로 다른 결제일, 소수 수량, 거래 불가 종목을 포함하는 합성 응답.
+export function liveFixture(): LiveSnapshot {
+  const krw = [0, 1, 2].map((bizDay) => ({
+    bizDay,
+    bizDate: '2026-12-' + (21 + bizDay),
+    deposit: '3000000',
+    krwDeposit: '3000000',
+  }))
+  const usd = [0, 1, 2, 3].map((bizDay) => ({
+    bizDay,
+    bizDate: '2026-12-' + (20 + bizDay),
+    deposit: ['24.1234', '0', '-1.2345', '50'][bizDay],
+    krwDeposit: ['33784.82', '0', '-1728.91725', '70025.00'][bizDay],
+  }))
+  return {
+    fetchedAt: Date.now(),
+    baseRate: '1400.501',
+    receivedAt: '2026-12-21T08:20:00+09:00',
+    accounts: [
+      {
+        accountRef: 'example-a',
+        name: '종합계좌',
+        accountNumber: '00000000001',
+        isOpenapiOrderable: false,
+        buyRate: null,
+        sellRate: null,
+        krw,
+        usd: usd.slice(0, 3).map((d) => ({ ...d, deposit: '0', krwDeposit: '0' })),
+        positions: [
+          {
+            symbol: '005930',
+            name: '삼성전자',
+            market: 'KOSPI',
+            currency: 'KRW',
+            quantity: '20',
+            averagePurchasePrice: '82500.125',
+            lastPrice: '90000',
+            marketValue: '1800000',
+            profitLoss: { amount: '149997.5', rate: '0.0909' },
+            tradeStatus: 'TRADABLE',
+          },
+        ],
+      },
+      {
+        accountRef: 'example-b',
+        name: '주식계좌',
+        accountNumber: '000-0000-0002',
+        isOpenapiOrderable: true,
+        buyRate: '1407.20',
+        sellRate: '1390.25',
+        krw,
+        usd,
+        positions: [
+          {
+            name: '인베스코 QQQ',
+            symbol: 'QQQ',
+            market: 'NASDAQ',
+            currency: 'USD',
+            quantity: '0.125',
+            averagePurchasePrice: '90.50',
+            lastPrice: '100.00',
+            marketValue: '12.50',
+            profitLoss: { amount: '1.1875', rate: '0.1050' },
+            tradeStatus: 'TRADABLE',
+          },
+          {
+            name: '시세 없는 종목',
+            symbol: 'DEMO',
+            market: 'AMEX',
+            currency: 'USD',
+            quantity: '0.00012345',
+            averagePurchasePrice: '0',
+            lastPrice: null,
+            marketValue: null,
+            profitLoss: { amount: null, rate: null },
+            tradeStatus: 'INVALID',
+          },
+          {
+            name: '버크셔 해서웨이 B',
+            symbol: 'BRK.B',
+            market: 'NYSE',
+            currency: 'USD',
+            quantity: '1',
+            averagePurchasePrice: '110',
+            lastPrice: '100',
+            marketValue: '100',
+            profitLoss: { amount: '-10', rate: '-0.0909' },
+            tradeStatus: 'INVALID',
+          },
+        ],
+      },
+    ],
+  }
+}
+
+import type { AccountTrace, TraceResponse } from '../src/desktop'
+
+// 실제 DB는 Rust에서 별도로 검증한다. 여기에는 화면 검수용 합성 자료만 남긴다.
+export function traceFixture() {
+  const records: { summary: AccountTrace; response: TraceResponse }[] = []
+  let next = 1
+  const accounts = liveFixture().accounts
+  function add(
+    path: AccountTrace['path'],
+    sequence: number | null,
+    delay: number,
+    result: unknown,
+    screen: AccountTrace['screen'] = 'accounts',
+    diagnostic?: AccountTrace['diagnostic'],
+    status: number | null = 200,
+  ) {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (sequence) headers['account-sequence'] = String(sequence)
+    records.unshift({
+      summary: {
+        id: next++,
+        screen,
+        accountNumber: sequence ? accounts[sequence - 1].accountNumber : undefined,
+        startedAt: Date.now() - delay,
+        ms: status === null ? 11 : 32 + (sequence ?? 0),
+        path,
+        status,
+        diagnostic,
+        request: { headers },
+      },
+      response: result
+        ? { headers: { 'Content-Type': 'application/json' }, body: { result } }
+        : { headers: {}, body: null },
+    })
+    if (records.length > 1000) records.pop()
+  }
+  return {
+    read: () => records.map((r) => r.summary),
+    response: (id: unknown) => records.find((r) => r.summary.id === id)?.response,
+    clear: () => {
+      records.length = 0
+    },
+    login: () =>
+      add(
+        '/api/v1/accounts',
+        null,
+        950,
+        {
+          accounts: accounts.map((a, i) => ({
+            account_sequence: i + 1,
+            account_number: a.accountNumber,
+            account_type: i ? 'STOCK' : 'MONEY_TWO',
+            is_openapi_orderable: a.isOpenapiOrderable,
+          })),
+        },
+        'auth',
+      ),
+    timeout: () =>
+      add(
+        '/api/v1/positions',
+        1,
+        12,
+        null,
+        'accounts',
+        { source: 'TRANSPORT', code: 'REQUEST_TIMEOUT' },
+        null,
+      ),
+    statuses: () => {
+      for (const [index, status] of [431, 599, 503, 500, 422, 404, 400].entries()) {
+        add(
+          '/api/v1/positions',
+          2,
+          70 - index * 10,
+          null,
+          'accounts',
+          { source: 'SERVER', code: status >= 500 ? 'BROKER_UNAVAILABLE' : 'REQUEST_REJECTED' },
+          status,
+        )
+      }
+    },
+    failures: () => {
+      add('/api/v1/positions', 1, 900, null, 'accounts', undefined, null)
+      delete records[0].summary.accountNumber
+      records[0].response.body = { error: { code: 'NETWORK' } }
+      add('/api/v1/cash-balance', 1, 695, null, 'accounts', { source: 'SERVER', code: 'RATE_LIMITED' }, 429)
+      records[0].response.body = { error: { code: 'TOO_MANY_REQUESTS' } }
+      add(
+        '/api/v1/positions',
+        2,
+        490,
+        null,
+        'accounts',
+        { source: 'TRANSPORT', code: 'INCOMPLETE_RESPONSE' },
+        200,
+      )
+      add('/api/v1/exchange-rate/base?base_currency=USD', null, 285, null, 'accounts', {
+        source: 'APP',
+        code: 'INVALID_RESPONSE',
+      })
+      add(
+        '/api/v1/positions',
+        1,
+        80,
+        null,
+        'accounts',
+        { source: 'TRANSPORT', code: 'CONNECTION_RESET' },
+        null,
+      )
+    },
+    record: (snapshot: LiveSnapshot) => {
+      add('/api/v1/exchange-rate/base?base_currency=USD', null, 700, {
+        base_currency: 'USD',
+        exchange_rate: snapshot.baseRate,
+        received_at: snapshot.receivedAt,
+      })
+      const stock = snapshot.accounts[1]
+      snapshot.accounts.forEach(({ positions, krw, usd }, i) => {
+        if (i && stock?.sellRate)
+          add('/api/v1/exchange-rate/applied?sell_currency=USD&buy_currency=KRW', 2, 290, {
+            sell_currency: 'USD',
+            buy_currency: 'KRW',
+            applied_rate: stock.sellRate,
+          })
+        add('/api/v1/positions', i + 1, i ? 285 : 695, {
+          items: positions.map((p) => ({
+            symbol: p.symbol,
+            name: p.name,
+            market: p.market,
+            currency: p.currency,
+            quantity: p.quantity,
+            average_purchase_price: p.averagePurchasePrice,
+            trade_status: p.tradeStatus,
+            last_price: p.lastPrice,
+            market_value: p.marketValue,
+            profit_loss: p.profitLoss,
+          })),
+        })
+        if (!i && stock?.buyRate)
+          add('/api/v1/exchange-rate/applied?sell_currency=KRW&buy_currency=USD', 2, 495, {
+            sell_currency: 'KRW',
+            buy_currency: 'USD',
+            applied_rate: '0.0007106308',
+          })
+        add('/api/v1/cash-balance', i + 1, i ? 80 : 490, {
+          balances: [krw, usd].map((rows, index) => ({
+            currency: index ? 'USD' : 'KRW',
+            deposits: rows.map((d) => ({
+              biz_day: d.bizDay,
+              biz_date: d.bizDate,
+              deposit: d.deposit,
+              krw_deposit: d.krwDeposit,
+            })),
+          })),
+        })
+      })
+    },
+  }
+}

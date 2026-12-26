@@ -1,3 +1,4 @@
+use crate::broker::accounts::{erase_traces, TraceKey};
 use crate::broker::{self, ConnectRequest, Session, SessionInfo};
 use crate::domain::{Failure, Result};
 use core_foundation::data::CFData;
@@ -95,6 +96,11 @@ impl Store for SecKeychain {
 
 #[derive(Serialize)]
 pub struct Status {
+    #[serde(
+        rename = "traceCleanupFailed",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    trace_cleanup_failed: bool,
     registered: bool,
     revision: u64,
 }
@@ -116,6 +122,7 @@ fn execute(store: &mut impl Store, current: &mut u64, request: Request) -> Resul
     let registered = match request {
         Request::Status => {
             return Ok(Status {
+                trace_cleanup_failed: false,
                 registered: store.registered()?,
                 revision: *current,
             })
@@ -150,6 +157,7 @@ fn execute(store: &mut impl Store, current: &mut u64, request: Request) -> Resul
     };
     *current += 1;
     Ok(Status {
+        trace_cleanup_failed: false,
         registered,
         revision: *current,
     })
@@ -202,7 +210,7 @@ fn authorize_issuance(
     read()
 }
 
-fn token_form(keychain: &SecKeychain) -> Result<String> {
+fn token_form(keychain: &SecKeychain, trace_key: &mut Option<TraceKey>) -> Result<String> {
     let mut items = query(keychain).load_data(true).search().map_err(failure)?;
     let Some(SearchResult::Data(data)) = items.pop() else {
         return Err(UNAVAILABLE);
@@ -210,6 +218,10 @@ fn token_form(keychain: &SecKeychain) -> Result<String> {
     let bytes = Zeroizing::new(data);
     let pair: StoredPair = serde_json::from_slice(&bytes)
         .map_err(|_| Failure::new("INVALID_ARGUMENT", "KEY_FORMAT"))?;
+    *trace_key = TraceKey::derive(
+        pair.fomo_kakaopaysec_client_id,
+        pair.fomo_kakaopaysec_client_secret,
+    );
     Ok(broker::token_form(
         pair.fomo_kakaopaysec_client_id,
         pair.fomo_kakaopaysec_client_secret,
@@ -219,7 +231,55 @@ fn token_form(keychain: &SecKeychain) -> Result<String> {
 #[derive(Default)]
 struct Auth {
     revision: u64,
+    started: bool,
+    registered: Option<bool>,
     session: Session,
+    directory: Option<std::path::PathBuf>,
+}
+
+#[derive(Serialize, PartialEq)]
+pub struct Connection {
+    registered: Option<bool>,
+    session: Option<SessionInfo>,
+    error: Option<Failure>,
+}
+
+impl Auth {
+    fn state(&mut self) -> Connection {
+        Connection {
+            registered: self.registered,
+            session: self.session.info(),
+            error: self.session.failure,
+        }
+    }
+
+    // 모든 창이 같은 잠금을 쓴다. 암호 취소나 키체인 실패도 시작 시도 한 번으로 센다.
+    fn startup(&mut self, main: bool, connect: impl FnOnce(&mut Self) -> Result<()>) {
+        if main && !self.started && self.revision == 0 {
+            self.started = true;
+            self.session.failure = connect(self).err();
+        }
+    }
+
+    fn connect(&mut self, request: ConnectRequest, automatic: bool) -> Result<()> {
+        let keychain = SecKeychain::default().map_err(failure)?;
+        let registered = keychain.registered()?;
+        self.registered = Some(registered);
+        if !registered {
+            self.session = Session::default();
+            return if automatic { Ok(()) } else { Err(CHANGED) };
+        }
+        let mut trace_key = None;
+        let result = self.session.connect(request, || {
+            authorize_issuance(valid_development_signature(), confirm_password, || {
+                token_form(&keychain, &mut trace_key)
+            })
+        });
+        if let (Some(directory), Some(key)) = (&self.directory, trace_key) {
+            self.session.attach_traces(directory, key);
+        }
+        result
+    }
 }
 
 async fn auth_task<T: Send + 'static>(
@@ -235,11 +295,17 @@ async fn auth_task<T: Send + 'static>(
     static AUTH: LazyLock<Mutex<Auth>> = LazyLock::new(Default::default);
     tauri::async_runtime::spawn_blocking(move || {
         let mut auth = AUTH.lock().map_err(|_| UNAVAILABLE)?;
+        auth.directory = window.path().app_data_dir().ok();
         let revision = auth.revision;
-        let previous = auth.session.info();
+        let previous = auth.state();
+        let trace_version = auth.session.trace_version();
         let result = task(&mut auth);
-        let changed = revision != auth.revision || previous != auth.session.info();
+        let changed = revision != auth.revision || previous != auth.state();
+        let traces_changed = trace_version != auth.session.trace_version();
         drop(auth);
+        if traces_changed {
+            let _ = window.emit("account-traces-changed", ());
+        }
         if changed {
             let _ = window.emit("credential-changed", ());
         }
@@ -253,7 +319,14 @@ async fn keychain_task(window: WebviewWindow, request: Request) -> Result<Status
     auth_task(window, move |auth| {
         let mut keychain = SecKeychain::default().map_err(failure)?;
         let previous = auth.revision;
-        let result = execute(&mut keychain, &mut auth.revision, request)?;
+        let mut result = execute(&mut keychain, &mut auth.revision, request)?;
+        auth.registered = Some(result.registered);
+        if previous != auth.revision {
+            result.trace_cleanup_failed = auth
+                .directory
+                .as_ref()
+                .is_none_or(|dir| erase_traces(dir).is_err());
+        }
         if previous != auth.revision || !result.registered {
             auth.session = Session::default();
         }
@@ -263,8 +336,56 @@ async fn keychain_task(window: WebviewWindow, request: Request) -> Result<Status
 }
 
 #[tauri::command]
-pub async fn credential_session(window: WebviewWindow) -> Result<Option<SessionInfo>> {
-    auth_task(window, |auth| Ok(auth.session.info())).await
+pub async fn credential_startup(window: WebviewWindow) -> Result<()> {
+    let main = window.label() == "main";
+    let request = ConnectRequest::new(true);
+    auth_task(window, move |auth| {
+        auth.startup(main, |auth| auth.connect(request, true));
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn credential_session(window: WebviewWindow) -> Result<Connection> {
+    auth_task(window, |auth| Ok(auth.state())).await
+}
+
+#[tauri::command]
+pub async fn account_traces(
+    window: WebviewWindow,
+    issued_at: u64,
+    clear: bool,
+) -> Result<broker::accounts::TraceIndex> {
+    auth_task(window, move |auth| {
+        auth.session.account_traces(issued_at, clear)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn account_trace_response(
+    window: WebviewWindow,
+    issued_at: u64,
+    id: i64,
+) -> Result<serde_json::Value> {
+    auth_task(window, move |auth| {
+        auth.session.account_trace_response(issued_at, id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn account_snapshot(
+    window: WebviewWindow,
+    issued_at: u64,
+    reuse: bool,
+) -> Result<broker::accounts::Snapshot> {
+    let requested = std::time::Instant::now();
+    auth_task(window, move |auth| {
+        auth.session.account_snapshot(issued_at, requested, reuse)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -278,17 +399,12 @@ pub async fn credential_connect(
         if revision != auth.revision {
             return Err(CHANGED);
         }
-        let keychain = SecKeychain::default().map_err(failure)?;
-        if !keychain.registered()? {
-            auth.session = Session::default();
-            return Err(CHANGED);
-        }
-        auth.session.connect(request, || {
-            authorize_issuance(valid_development_signature(), confirm_password, || {
-                token_form(&keychain)
-            })
-        })?;
+        auth.started = true;
+        let result = auth.connect(request, false);
+        auth.session.failure = result.err();
+        result?;
         Ok(Status {
+            trace_cleanup_failed: false,
             registered: true,
             revision,
         })
@@ -330,6 +446,40 @@ pub async fn credential_delete(window: WebviewWindow, revision: u64) -> Result<S
 mod tests {
     use super::*;
     use uuid::Uuid;
+
+    #[test]
+    fn startup_is_once_per_process_even_after_cancellation() {
+        let mut auth = Auth::default();
+        auth.startup(false, |_| unreachable!());
+        let cancelled = Failure::new("FORBIDDEN", "PASSWORD_REQUIRED");
+        auth.startup(true, |a| {
+            a.registered = Some(true);
+            Err(cancelled)
+        });
+        auth.startup(true, |_| unreachable!());
+        assert_eq!(auth.state().error, Some(cancelled));
+        assert_eq!(auth.state().registered, Some(true));
+        assert!(auth.state().session.is_none());
+    }
+
+    #[test]
+    fn startup_skips_changed_credentials_and_repeated_webviews() {
+        let mut changed = Auth {
+            revision: 1,
+            ..Auth::default()
+        };
+        changed.startup(true, |_| unreachable!());
+        let mut auth = Auth::default();
+        auth.startup(true, |a| {
+            a.registered = Some(false);
+            Ok(())
+        });
+        auth.startup(true, |_| unreachable!());
+        assert_eq!(
+            serde_json::to_value(auth.state()).unwrap(),
+            serde_json::json!({"registered":false,"session":null,"error":null})
+        );
+    }
 
     #[derive(Default)]
     struct Memory {
@@ -560,7 +710,9 @@ mod tests {
                     .search()
                     .unwrap();
                 assert_eq!(matches.len(), 1);
-                let form = Zeroizing::new(token_form(&keychain).unwrap());
+                let mut trace_key = None;
+                let form = Zeroizing::new(token_form(&keychain, &mut trace_key).unwrap());
+                assert!(trace_key.is_some());
                 // 실패 메시지에 값이 들어가지 않도록 일치 여부만 검사한다.
                 assert!(form_urlencoded::parse(form.as_bytes()).eq([
                     ("grant_type".into(), "client_credentials".into()),

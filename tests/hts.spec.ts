@@ -765,7 +765,10 @@ function scenarios(app: boolean) {
 
   test('HTS-08 전체 트레이스와 주문별 트레이스의 대상, 경로, 멱등키와 복사', async ({ page: p }) => {
     await stubClipboard(p)
-    if (app) await button(p, 'API 트레이스').click()
+    if (app) {
+      await button(p, 'API 트레이스').click()
+      await expect(p.locator('.trace-index button').first()).toBeVisible()
+    }
     const initial = app ? await p.locator('.trace-index button').count() : await p.evaluate('traces.length')
     if (app) await p.keyboard.press('Escape')
     await button(p, '매수 미리보기').click()
@@ -780,6 +783,11 @@ function scenarios(app: boolean) {
     )
     await expect(p.locator('.payload')).not.toContainText('Idempotency-Key')
     await expect(p.locator('.payload')).toContainText('KR-20261223-000-0000000060')
+    if (app) {
+      await expect(p.locator('.trace-index time').first()).toHaveText(/\d{2}:\d{2}:\d{2}\.000$/)
+      await expect(p.locator('.trace-index')).not.toContainText(/GET|POST/)
+      await expect(p.locator('.response-status strong')).toHaveText('200 OK')
+    }
     await capture(p, 'order-trace')
     await button(p, '주문 상세로').click()
     await p.keyboard.press('Escape')

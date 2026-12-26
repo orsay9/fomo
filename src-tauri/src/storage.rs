@@ -1,3 +1,4 @@
+pub mod mock_trace;
 use crate::domain::{Failure, Result};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};

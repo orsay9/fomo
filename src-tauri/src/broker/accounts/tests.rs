@@ -1,0 +1,551 @@
+use super::*;
+use crate::broker::{broker_error, parse_token, SCOPE};
+use serde_json::{json, Value};
+use std::sync::Mutex;
+
+fn body(result: Value) -> Body {
+    Zeroizing::new(serde_json::to_vec(&json!({"result":result})).unwrap())
+}
+
+fn example(q: Query) -> Result<Body> {
+    let deposits = |d: usize| {
+        (0..d)
+            .rev()
+            .map(|i| {
+                json!({
+                    "biz_day":i, "biz_date":format!("2026-12-{:02}",21+i),
+                    "deposit": if d == 4 { "-1.2345" } else { "30" },
+                    "krw_deposit": if d == 4 { "-1696.8513" } else { "30" }
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    Ok(body(match q {
+        Query::List => json!({"accounts":[
+            {"account_sequence":1,"account_type":"MONEY_TWO","account_number":"00000000001","is_openapi_orderable":false},
+            {"account_sequence":2,"account_type":"STOCK","account_number":"000-0000-0002","is_openapi_orderable":true}
+        ]}),
+        Query::Base => {
+            json!({"exchange_rate":"1400.50123","received_at":"2026-12-21T08:20:00+09:00","base_currency":"USD"})
+        }
+        Query::Cash(_) => {
+            json!({"balances":[{"currency":"USD","deposits":deposits(4)},{"currency":"KRW","deposits":deposits(3)}]})
+        }
+        Query::Buy(2) => {
+            json!({"sell_currency":"KRW","buy_currency":"USD","applied_rate":"0.0006821282"})
+        }
+        Query::Sell(2) => {
+            json!({"sell_currency":"USD","buy_currency":"KRW","applied_rate":"1398.23"})
+        }
+        Query::Positions(_) => json!({"items":[
+            {"name":"예시","symbol":"TEST","market":"NASDAQ","quantity":"0.00012345","currency":"USD",
+             "average_purchase_price":"123.456","last_price":null,"market_value":null,
+             "trade_status":"INVALID","profit_loss":{"amount":null,"rate":null}}
+        ]}),
+        _ => panic!("잘못된 계좌로 적용환율 요청"),
+    }))
+}
+
+fn sample(
+    get: &(impl Fn(Query) -> Result<Body> + Sync),
+    refs: &mut HashMap<u64, String>,
+) -> Result<Snapshot> {
+    let mut reader = Reader::default();
+    reader.install_list(get(Query::List)?)?;
+    let accounts = reader.listing.unwrap().1;
+    collect(
+        &accounts,
+        refs,
+        &trace::Batch::default(),
+        |q, _| get(q),
+        |q, _| get(q),
+    )
+}
+
+#[test]
+fn full_account_numbers_directional_rates_and_settlement_days() {
+    let mut refs = HashMap::new();
+    let first = sample(&example, &mut refs).unwrap();
+    let view = serde_json::to_value(&first).unwrap();
+    assert_eq!(view["accounts"][0]["accountNumber"], "00000000001");
+    assert_eq!(view["accounts"][1]["accountNumber"], "000-0000-0002");
+    assert_ne!(
+        view["accounts"][1]["accountRef"],
+        view["accounts"][1]["accountNumber"]
+    );
+    assert!(!view.to_string().to_lowercase().contains("sequence"));
+    assert_eq!(view["baseRate"], "1400.50123");
+    let rows = view["accounts"].as_array().unwrap();
+    assert!(rows[0]["sellRate"].is_null());
+    assert_eq!(rows[1]["buyRate"], "1466.00");
+    assert_eq!(rows[1]["sellRate"], "1398.23");
+    assert_eq!(rows[1]["positions"][0]["quantity"], "0.00012345");
+    assert!(rows[1]["positions"][0]["marketValue"].is_null());
+    assert_eq!(rows[1]["krw"][0]["bizDay"], 0);
+    assert_eq!(rows[1]["usd"][3]["krwDeposit"], "-1696.8513");
+    for direction in [Query::Buy(2), Query::Sell(2)] {
+        let failed = sample(
+            &|q| {
+                if q == direction {
+                    Err(TIMEOUT)
+                } else {
+                    example(q)
+                }
+            },
+            &mut refs,
+        )
+        .unwrap();
+        let stock = &failed.accounts[1];
+        assert!(stock.buy_rate.is_none() && stock.sell_rate.is_none());
+        assert_eq!(stock.account_ref, first.accounts[1].account_ref);
+    }
+    assert!(sample(&example, &mut refs).unwrap().accounts[1]
+        .buy_rate
+        .is_some());
+}
+
+#[test]
+fn rejects_missing_days_and_does_not_lookup_rates_without_stock_account() {
+    let mut refs = HashMap::new();
+    let view = sample(&|q| match q {
+        Query::List => Ok(body(json!({"accounts":[{"account_sequence":1,"account_type":"MONEY_TWO","account_number":"00000000001","is_openapi_orderable":true}]}))),
+        _ => example(q)
+    }, &mut refs).unwrap();
+    assert!(!view.accounts[0].is_openapi_orderable);
+    let mut cash: Cash = parse(example(Query::Cash(1)).unwrap()).unwrap();
+    cash.balances[0].deposits[0].biz_day = 2;
+    assert!(cash.by_currency().is_err());
+    assert_eq!(
+        serde_json::from_str::<Decimal>("123456789.123456789123")
+            .unwrap()
+            .0,
+        "123456789.123456789123"
+    );
+    assert!(serde_json::from_str::<Decimal>("1e6").is_err());
+}
+
+fn connected() -> (Session, u64) {
+    let now = now_ms();
+    let token = parse_token(&serde_json::to_vec(&json!({
+        "access_token":Uuid::new_v4().to_string(),"token_type":"Bearer","scope":SCOPE,"expires_in":3600
+    })).unwrap(),now).unwrap();
+    (
+        Session {
+            token: Some(token),
+            ..Session::default()
+        },
+        now,
+    )
+}
+
+fn query(builder: RequestBuilder) -> Query {
+    let r = builder.build().unwrap();
+    assert_eq!(r.method(), "GET");
+    assert!(r.headers().contains_key("authorization"));
+    assert!(r.body().is_none());
+    assert_eq!(
+        r.url().origin().ascii_serialization(),
+        "https://openapi.kakaopaysec.com"
+    );
+    let sequence = r
+        .headers()
+        .get("account-sequence")
+        .map(|h| h.to_str().unwrap().parse().unwrap());
+    match (r.url().path(), sequence, r.url().query()) {
+        ("/api/v1/accounts", None, None) => Query::List,
+        ("/api/v1/positions", Some(n), None) => Query::Positions(n),
+        ("/api/v1/cash-balance", Some(n), None) => Query::Cash(n),
+        ("/api/v1/exchange-rate/base", None, Some("base_currency=USD")) => Query::Base,
+        ("/api/v1/exchange-rate/applied", Some(n), Some("sell_currency=KRW&buy_currency=USD")) => {
+            Query::Buy(n)
+        }
+        ("/api/v1/exchange-rate/applied", Some(n), Some("sell_currency=USD&buy_currency=KRW")) => {
+            Query::Sell(n)
+        }
+        _ => panic!("예상하지 않은 조회 경로"),
+    }
+}
+
+#[test]
+fn unavailable_account_waits_for_the_next_refresh_and_coalesces_requests() {
+    let (mut session, now) = connected();
+    let start = Instant::now();
+    let requests = Mutex::new(Vec::new());
+    let fetch = |builder, _: &mut RetryAfter, _: Option<&mut trace::Receipt>| {
+        let q = query(builder);
+        let mut requests = requests.lock().unwrap();
+        let list_calls = requests.iter().filter(|item| **item == Query::List).count();
+        requests.push(q);
+        if list_calls == 1 && q == Query::Positions(1) {
+            return Err(broker_error(
+                422,
+                &json!({"error":{"code":"ACCOUNT_UNAVAILABLE"}}),
+            ));
+        }
+        example(q)
+    };
+    assert!(matches!(
+        session.snapshot_with(now, start, false, fetch),
+        Err(UNAVAILABLE)
+    ));
+    assert!(session.assets.listing.is_none());
+    assert!(matches!(
+        session.snapshot_with(now, start, false, |_, _, _| unreachable!()),
+        Err(UNAVAILABLE)
+    ));
+    {
+        let failed = requests.lock().unwrap();
+        for q in [Query::List, Query::Positions(1)] {
+            assert_eq!(failed.iter().filter(|item| **item == q).count(), 1);
+        }
+    }
+    let snapshot = session
+        .snapshot_with(now, Instant::now(), false, fetch)
+        .unwrap();
+    let requests = requests.into_inner().unwrap();
+    assert_eq!(requests.iter().filter(|q| **q == Query::List).count(), 2);
+    let restarted = requests.iter().rposition(|q| *q == Query::List).unwrap();
+    assert_eq!(requests[restarted..].len(), 8);
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|q| **q == Query::Positions(1))
+            .count(),
+        2
+    );
+    let shared = session
+        .snapshot_with(now, start, false, |_, _, _| unreachable!())
+        .unwrap();
+    assert_eq!(
+        snapshot.accounts[0].account_ref,
+        shared.accounts[0].account_ref
+    );
+    assert!(session
+        .snapshot_with(now + 1, start, false, |_, _, _| unreachable!())
+        .is_err());
+    session.assets.previous = None;
+    let revoked = Failure::new("BROKER", "REVOKED_TOKEN");
+    assert!(session
+        .snapshot_with(now, Instant::now(), false, |_, _, _| Err(revoked))
+        .is_err());
+    assert!(session.info().is_none() && session.assets.previous.is_none());
+    assert!(session
+        .snapshot_with(now, Instant::now(), false, |_, _, _| unreachable!())
+        .is_err());
+}
+
+#[test]
+fn regular_settlement_stops_at_day_two_and_keeps_broker_values() {
+    let mut cash: Cash = parse(example(Query::Cash(2)).unwrap()).unwrap();
+    let usd = &mut cash.balances[0].deposits;
+    usd.retain(|d| d.biz_day != 3);
+    let (krw, usd) = cash.by_currency().unwrap();
+    assert_eq!((krw.len(), usd.len()), (3, 3));
+    assert_eq!(usd[2].deposit.0, "-1.2345");
+    assert_eq!(usd[2].krw_deposit.0, "-1696.8513");
+    let result = body(json!({"items":[{
+        "name":"해외 예시","symbol":"TEST.B","market":"NYSE",
+        "quantity":"0.3","currency":"USD","average_purchase_price":"2.9876543",
+        "last_price":"3.1","market_value":"0.93","trade_status":"TRADABLE",
+        "profit_loss":{"amount":"0.03370371","rate":"0.0376"}
+    }]}));
+    let holdings: Positions = parse(result).unwrap();
+    holdings.validate().unwrap();
+    let row = serde_json::to_value(&holdings.items[0]).unwrap();
+    assert_eq!(row["marketValue"], "0.93");
+    assert_eq!(row["averagePurchasePrice"], "2.9876543");
+    assert_eq!(row["profitLoss"]["rate"], "0.0376");
+}
+
+#[test]
+fn no_substitution_on_missing_or_restricted_account_data() {
+    let mut refs = HashMap::new();
+    assert!(matches!(
+        sample(
+            &|q| match q {
+                Query::Cash(2) => Err(TIMEOUT),
+                _ => example(q),
+            },
+            &mut refs
+        ),
+        Err(TIMEOUT)
+    ));
+    assert!(matches!(
+        sample(
+            &|q| match q {
+                Query::Sell(2) => Err(EXPIRED),
+                _ => example(q),
+            },
+            &mut refs
+        ),
+        Err(EXPIRED)
+    ));
+    let (mut session, issued_at) = connected();
+    session.assets.exchange_retry = Some((Instant::now(), Duration::from_secs(30)));
+    let result = session.snapshot_with(issued_at, Instant::now(), false, |_, _, _| unreachable!());
+    assert!(matches!(result, Err(LIMITED)));
+    assert!(session.retry_after.is_none());
+    assert!(session.info().is_some());
+}
+
+#[test]
+fn login_list_is_shared_and_groups_overlap_without_bursting() {
+    use std::sync::Condvar;
+    let mut session = Session::default();
+    session
+        .connect_with(
+            super::super::ConnectRequest::new(true),
+            || Ok(String::new()),
+            |builder, _, receipt| {
+                let r = builder.build().unwrap();
+                if r.method() == "POST" {
+                    assert!(receipt.is_none());
+                    return Ok(super::super::tests::reply(SCOPE, 3600));
+                }
+                receipt.unwrap().head(200, &Default::default());
+                assert_eq!(r.url().path(), "/api/v1/accounts");
+                example(Query::List)
+            },
+        )
+        .unwrap();
+    let id = session.info().unwrap().issued_at;
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let secret = Uuid::new_v4().to_string();
+    let key = || TraceKey::derive("synthetic", &secret).unwrap();
+    session.attach_traces(&dir, key());
+    let requests = Mutex::new(Vec::new());
+    let both_started = Condvar::new();
+    let start = Instant::now();
+    let snapshot = session
+        .snapshot_with(id, start, true, |builder, _, receipt| {
+            receipt.unwrap().head(200, &Default::default());
+            let q = query(builder);
+            assert_ne!(q, Query::List);
+            let mut calls = requests.lock().unwrap();
+            calls.push((q, Instant::now()));
+            both_started.notify_all();
+            // 두 그룹이 동시에 요청을 시작해야 두 응답 모두 반환된다.
+            let (guard, wait) = both_started
+                .wait_timeout_while(calls, Duration::from_secs(3), |v| v.len() < 2)
+                .unwrap();
+            drop(guard);
+            assert!(!wait.timed_out());
+            example(q)
+        })
+        .unwrap();
+    let calls = requests.into_inner().unwrap();
+    assert_eq!(calls.len(), 7);
+    let index = session.account_traces(id, false).unwrap();
+    assert_eq!(index.entries.len(), 8);
+    let index = serde_json::to_value(index).unwrap();
+    let entries = index["entries"].as_array().unwrap();
+    assert!(entries
+        .windows(2)
+        .all(|e| e[0]["startedAt"].as_u64() >= e[1]["startedAt"].as_u64()));
+    for e in entries {
+        let path = e["path"].as_str().unwrap();
+        let response = session
+            .account_trace_response(id, e["id"].as_i64().unwrap())
+            .unwrap();
+        let result = &response["body"]["result"];
+        assert_eq!(e["status"], 200);
+        assert_eq!(
+            e["screen"],
+            if path == "/api/v1/accounts" {
+                "auth"
+            } else {
+                "accounts"
+            }
+        );
+        let sequence = &e["request"]["headers"]["account-sequence"];
+        if let Some(n) = sequence.as_str() {
+            assert_eq!(
+                e["accountNumber"],
+                if n == "1" {
+                    "00000000001"
+                } else {
+                    "000-0000-0002"
+                }
+            );
+        } else {
+            assert!(e.get("accountNumber").is_none());
+            assert!(path.contains("/accounts") || path.contains("/base?"));
+        }
+        match path {
+            "/api/v1/accounts" => {
+                assert_eq!(result["accounts"][0]["account_number"], "00000000001")
+            }
+            "/api/v1/exchange-rate/base?base_currency=USD" => {
+                assert_eq!(result["exchange_rate"], "1400.50123")
+            }
+            "/api/v1/exchange-rate/applied?sell_currency=KRW&buy_currency=USD" => {
+                assert_eq!(result["applied_rate"], "0.0006821282")
+            }
+            "/api/v1/exchange-rate/applied?sell_currency=USD&buy_currency=KRW" => {
+                assert_eq!(result["applied_rate"], "1398.23")
+            }
+            "/api/v1/positions" | "/api/v1/cash-balance" => assert!(sequence.is_string()),
+            _ => panic!("예상하지 않은 기록"),
+        }
+    }
+    let latest = entries
+        .iter()
+        .find(|e| e["path"] == "/api/v1/cash-balance")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let response = session.account_trace_response(id, latest).unwrap();
+    assert_eq!(
+        response["body"]["result"]["balances"][0]["deposits"][0]["deposit"],
+        "-1.2345"
+    );
+    assert!(session.account_traces(id + 1, true).is_err());
+    assert!(session.account_trace_response(id + 1, latest).is_err());
+    assert!(calls[..2].iter().any(|(q, _)| *q == Query::Base));
+    assert!(calls[..2].iter().any(|(q, _)| *q == Query::Positions(1)));
+    for exchange in [true, false] {
+        let times = calls
+            .iter()
+            .filter(|(q, _)| matches!(q, Query::Base | Query::Buy(_) | Query::Sell(_)) == exchange)
+            .map(|(_, at)| *at)
+            .collect::<Vec<_>>();
+        assert_eq!(times.len(), if exchange { 3 } else { 4 });
+        assert!(times
+            .windows(2)
+            .all(|pair| pair[1].duration_since(pair[0]) >= Duration::from_millis(200)));
+    }
+    let cached = session
+        .assets
+        .previous
+        .as_mut()
+        .unwrap()
+        .1
+        .as_mut()
+        .unwrap();
+    cached.fetched_at = snapshot.fetched_at - 15_000;
+    let revisit = session
+        .snapshot_with(id, Instant::now(), true, |_, _, _| unreachable!())
+        .unwrap();
+    assert_eq!(revisit.fetched_at, snapshot.fetched_at - 15_000);
+    assert_eq!(session.account_traces(id, false).unwrap().entries.len(), 8);
+    session
+        .snapshot_with(id, Instant::now(), false, |builder, _, _| {
+            let q = query(builder);
+            assert_ne!(q, Query::List);
+            example(q)
+        })
+        .unwrap();
+    session.assets.listing.as_mut().unwrap().0 = SystemTime::now() - LIST_TTL;
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let refreshed = session
+        .snapshot_with(id, Instant::now(), true, |builder, _, _| {
+            let q = query(builder);
+            if q == Query::List {
+                count.fetch_add(1, Ordering::Relaxed);
+                return Ok(body(json!({"accounts":[]})));
+            }
+            assert_eq!(q, Query::Base);
+            example(q)
+        })
+        .unwrap();
+    assert_eq!(count.load(Ordering::Relaxed), 1);
+    assert!(refreshed.accounts.is_empty());
+    assert!(session.assets.refs.is_empty());
+    let index = session.account_traces(id, false).unwrap();
+    assert_eq!(index.entries.len(), 17);
+    let latest_list = serde_json::to_value(&index.entries[1]).unwrap();
+    assert_eq!(latest_list["path"], "/api/v1/accounts");
+    assert_eq!(latest_list["screen"], "accounts");
+    session.invalidate(EXPIRED);
+    assert!(session.account_trace_response(id, latest).is_err());
+    assert!(session.account_traces(id, false).is_err());
+
+    let bytes = std::fs::read(dir.join("account-traces.sqlite3")).unwrap();
+    let stored = String::from_utf8_lossy(&bytes);
+    for marker in [
+        "00000000001",
+        "000-0000-0002",
+        "account_number",
+        "accountNumber",
+    ] {
+        assert!(!stored.contains(marker));
+    }
+    let (mut restored, issued) = connected();
+    restored.attach_traces(&dir, key());
+    let index = serde_json::to_value(restored.account_traces(issued, false).unwrap()).unwrap();
+    let auth = &index["entries"][16];
+    assert_eq!(auth["screen"], "auth");
+    let list = restored
+        .account_trace_response(issued, auth["id"].as_i64().unwrap())
+        .unwrap();
+    assert_eq!(
+        list["body"]["result"]["accounts"][0]["account_number"],
+        "00000000001"
+    );
+    assert!(index["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["accountNumber"] == "000-0000-0002"));
+    drop(restored);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn changed_sequences_drop_cached_accounts_without_retry() {
+    use std::sync::atomic::AtomicUsize;
+    let (mut session, id) = connected();
+    session
+        .assets
+        .install_list(example(Query::List).unwrap())
+        .unwrap();
+    let list_calls = AtomicUsize::new(0);
+    let invalid = broker_error(400, &json!({"error":{"code":"INVALID_ACCOUNT_SEQ"}}));
+    assert_eq!(invalid, UNAVAILABLE);
+    let result = session.snapshot_with(id, Instant::now(), true, |builder, _, _| {
+        let q = query(builder);
+        match q {
+            Query::List => {
+                list_calls.fetch_add(1, Ordering::Relaxed);
+                example(q)
+            }
+            Query::Positions(1) => Err(invalid),
+            _ => example(q),
+        }
+    });
+    assert!(matches!(result, Err(UNAVAILABLE)));
+    assert_eq!(list_calls.load(Ordering::Relaxed), 0);
+    assert!(session.assets.listing.is_none());
+}
+
+#[test]
+fn rate_limit_is_local_to_the_affected_group() {
+    let (mut session, id) = connected();
+    session
+        .assets
+        .install_list(example(Query::List).unwrap())
+        .unwrap();
+    let result = session
+        .snapshot_with(id, Instant::now(), true, |builder, retry, _| {
+            let q = query(builder);
+            if q == Query::Buy(2) {
+                *retry = Some((Instant::now(), Duration::from_secs(30)));
+                return Err(LIMITED);
+            }
+            example(q)
+        })
+        .unwrap();
+    assert!(result.accounts[1].buy_rate.is_none() && result.accounts[1].sell_rate.is_none());
+    assert!(session.assets.exchange_retry.is_some());
+    assert!(session.retry_after.is_none());
+    session
+        .connect_with(
+            crate::broker::ConnectRequest::new(false),
+            || unreachable!(),
+            |builder, _, _| {
+                assert_eq!(query(builder), Query::List);
+                example(Query::List)
+            },
+        )
+        .unwrap();
+}

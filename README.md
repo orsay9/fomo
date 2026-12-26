@@ -7,7 +7,7 @@
 
 ---
 
-fomo는 개인 Mac에서 국내·미국 주식을 함께 다루는 앱이다. 현재 모의 계좌 두 개와 14개 종목을 제공한다. 종목 탭에서 [TradingView Lightweight Charts™](https://tradingview.github.io/lightweight-charts/)의 일봉·거래량과 양방향 10호가를 보며 주문 조건을 편집하고, 당일 주문과 보유 잔고를 확인할 수 있다. 실제 조회는 계좌 목록까지 지원한다. 시세와 잔고는 모의 데이터이며 주문은 미리보기까지만 가능하다.
+fomo는 개인 Mac에서 국내·미국 주식을 함께 다루는 앱이다. 현재 모의 계좌 두 개와 14개 종목을 제공한다. 종목 탭에서 [TradingView Lightweight Charts™](https://tradingview.github.io/lightweight-charts/)의 일봉·거래량과 양방향 10호가를 보며 주문 조건을 편집하고, 당일 주문과 보유 잔고를 확인할 수 있다. 인증 후 내 계좌에서 실제 잔고를 조회할 수 있다. 종목 화면의 시세와 주문은 모의 상태다.
 
 ![🫧 fomo 삼성전자 종목 화면](reference/app/1320-light-stock.png)
 
@@ -29,15 +29,17 @@ macOS 14 이상에서 [처음 설치](docs/development.md#처음-설치)와 [개
 
 [개인용 연결 조건](docs/order-domain.md#m2-1-인증-결정)을 확인한 뒤 **주식 거래 → [인증](reference/app/auth.png)**에서 Client ID와 Client Secret을 [macOS 키체인](docs/engine.md#키체인과-인증-명령)에 저장한다. [등록한 키](reference/app/auth-registered.png)는 원문을 다시 볼 수 없으며 [재설정](reference/app/auth-reset-dark.png)하거나 삭제할 수 있다.
 
-**조회 연결**은 계좌 목록만 확인한다. 새 토큰을 발급하면 같은 키의 기존 토큰은 무효가 된다. [인증 창](reference/app/auth-read.png)에서 권한, 발급 시각, 남은 시간과 계좌 수를 확인한다.
+키를 처음 저장한 뒤에는 **조회 연결**을 누른다. 다음 실행부터 [조회 전용으로 자동 연결](docs/UI.md#조회-연결과-만료-안내)한다. 앱을 종료하면 토큰을 보관하지 않는다. **새 토큰이 발급되면 같은 키의 기존 토큰이 무효가 된다.** [인증 창](reference/app/auth-read.png)에서 권한과 남은 시간을 확인하고 만료되면 직접 다시 연결한다.
+
+[내 계좌](reference/app/live-accounts.png)에서 보유 종목·현금·결제일별 추정예수금과 환율을 확인한다. 새로고침 옆에는 [다음 조회까지 남은 시간](docs/UI.md#내-계좌-갱신과-api-트레이스)이 보인다. 하단 [API 트레이스](reference/app/account-trace.png)의 [실계좌 기록](docs/engine.md#실계좌-트레이스)은 이 Mac에 암호화해 저장한다. 호출한 화면별로 기록을 필터링할 수 있다.
 
 ## 앱 화면
 
-[앱 화면](reference/app)은 WebKit에서 앱의 React 모듈을 모의 응답으로 실행해 캡처했다. 시스템 창 버튼은 포함되지 않는다. [종목 화면](docs/UI.md#2-배치와-컴포넌트)은 차트 아래에 [당일 주문 내역](reference/app/history.png)을 표시한다. 가운데 호가를 눌러 오른쪽의 주문 조건을 편집하면서 미체결 잔량을 확인할 수 있다. 기본 창은 재실행 시 [저장한 조회 위치](docs/engine.md#작업-공간-저장)로 돌아간다. 같은 창에서 관심 그룹·모의 취소·진단 기록을 공유하고 창을 닫으면 초기화한다.
+[앱 화면](reference/app)은 WebKit에서 앱의 React 모듈을 모의 응답으로 실행해 캡처했다. 시스템 창 버튼은 포함되지 않는다. [종목 화면](docs/UI.md#2-배치와-컴포넌트)은 차트 아래에 [당일 주문 내역](reference/app/history.png)을 표시한다. 가운데 호가를 눌러 오른쪽의 주문 조건을 편집하면서 미체결 잔량을 확인할 수 있다. 기본 창은 재실행 시 [저장한 조회 위치](docs/engine.md#작업-공간-저장)로 돌아간다. 관심 그룹과 모의 주문 취소 결과는 같은 창에서 공유하고 창을 닫으면 초기화한다.
 
 [종목](reference/app/1180-light-qqq.png)과 [관심종목](reference/app/watch-krw.png) 상단에서 고시환율과 달러 매수·매도 적용환율을 확인한다. 고시환율 옆 [안내 아이콘](reference/app/rate-help.png)에 마우스를 올리면 출처와 기준 계좌가 보인다. [내 계좌](reference/app/accounts.png)에서는 대표 환율을 표시하고 계좌별 환율이 다르면 같은 안내창에서 [계좌별 매수·매도 환율](reference/app/account-rates.png)을 비교할 수 있다. [원화환산](reference/app/accounts-krw.png)을 선택하면 미국 주식과 달러 보유 현금이 함께 전환된다. 계산 기준은 [환율과 통화 표시](docs/UI.md#환율과-통화-표시)를 따른다.
 
-매수 화면에서 [주문 가능 금액 옆 안내 아이콘](reference/app/buying-power.png)에 마우스를 올리면 통합증거금 설명이 나온다. 주문 상세의 [주문 트레이스](reference/app/order-trace.png)와 하단의 [API 트레이스](reference/app/trace.png)에서 왼쪽 기록을 선택하면 오른쪽에 요청과 응답이 함께 보인다.
+매수 화면에서 [주문 가능 금액 옆 안내 아이콘](reference/app/buying-power.png)에 마우스를 올리면 통합증거금 설명이 나온다. 주문 상세의 [주문 트레이스](reference/app/order-trace.png)와 하단의 [API 트레이스](reference/app/trace.png)에서 왼쪽 기록을 선택하면 오른쪽에 요청과 응답이 함께 보인다. [모의 트레이스](docs/engine.md#모의-트레이스)는 앱을 다시 열어도 남는다.
 
 ### 오프라인 시안
 

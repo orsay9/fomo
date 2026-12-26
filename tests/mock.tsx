@@ -4,12 +4,14 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AppShell } from '../src/shell/AppShell'
 import { TradingWorkspace } from '../src/trading/TradingWorkspace'
+import { TradingAuthentication } from '../src/trading/Authentication'
 import { marketRules } from '../src/trading/ticket'
 import { reload } from '../src/trading/account'
 import daily from '../fixtures/daily.json'
 import examples from '../contracts/m1.jsonl?raw'
 import type { Snapshot } from '../src/trading/model'
 import type { TokenSession } from '../src/desktop'
+import { liveFixture, traceFixture } from './accounts'
 import '../src/style.css'
 
 const demo: Snapshot = JSON.parse(examples.split('\n')[0]).result
@@ -21,6 +23,37 @@ let keyStatus = {
   revision: 0,
 }
 let session: TokenSession | null = null
+let issue: unknown = null
+let attempts = 0
+let firstFetched: number | undefined
+const accountLog = traceFixture()
+function connect(allowIssue: unknown) {
+  const first = ++attempts === 1
+  issue = null
+  try {
+    if (allowIssue !== (!session || session.expiresAt <= Date.now())) throw { reason: 'INVALID_COMMAND' }
+    if (location.search === '?token-error' && first) throw { code: 'BROKER', reason: 'IP_NOT_ALLOWED' }
+    if (location.search === '?token-client') throw { code: 'BROKER', reason: 'INVALID_CLIENT' }
+    if (location.search === '?token-password' && first) throw { reason: 'PASSWORD_REQUIRED' }
+    if (location.search === '?token-revoked' && !first) {
+      session = null
+      throw { code: 'BROKER', reason: 'REVOKED_TOKEN' }
+    }
+    if (!session || session.expiresAt <= Date.now()) {
+      session = {
+        scope: location.search === '?token-trade' ? 'openapi:read openapi:trade' : 'openapi:read',
+        issuedAt: Date.now(),
+        expiresAt: Date.now() + (location.search === '?token-expiry' ? 5000 : 86400000),
+        accountCount: 2,
+        stockCount: 1,
+      }
+    }
+    accountLog.login()
+  } catch (error) {
+    issue = error
+    throw error
+  }
+}
 mockWindows('main')
 mockIPC(
   async (command, payload) => {
@@ -28,7 +61,28 @@ mockIPC(
     commands.push(command)
     // 인증 명령의 인자는 테스트 기록에도 보관하지 않는다.
     if (command.startsWith('credential_')) {
-      if (command === 'credential_session') return session
+      if (command === 'credential_startup') {
+        if (location.search === '?token-delay')
+          await new Promise<void>((resolve) =>
+            window.addEventListener('finish-startup', () => resolve(), { once: true }),
+          )
+        if (location.search === '?keychain-error') issue = { reason: 'KEYCHAIN_ACCESS' }
+        else if (keyStatus.registered && !attempts) {
+          try {
+            connect(true)
+          } catch {
+            // 시작 실패는 연결 상태에서 확인하고 자동으로 재시도하지 않는다.
+          }
+        }
+        return
+      }
+      if (command === 'credential_session') {
+        if (session && session.expiresAt <= Date.now()) {
+          session = null
+          issue = { reason: 'EXPIRED_TOKEN' }
+        }
+        return { registered: keyStatus.registered, session, error: issue }
+      }
       const first = commands.filter((name) => name === command).length === 1
       if (location.search === '?invalid-window' && first) throw { reason: 'INVALID_WINDOW' }
       if (location.search === '?keychain-error' && first) throw { reason: 'KEYCHAIN_ACCESS' }
@@ -36,24 +90,7 @@ mockIPC(
       if (args.revision !== keyStatus.revision || location.search === '?keychain-changed')
         throw { reason: 'KEYCHAIN_CHANGED' }
       if (command === 'credential_connect') {
-        if (args.allowIssue !== (!session || session.expiresAt <= Date.now()))
-          throw { reason: 'INVALID_COMMAND' }
-        if (location.search === '?token-error' && first) throw { code: 'BROKER', reason: 'IP_NOT_ALLOWED' }
-        if (location.search === '?token-client') throw { code: 'BROKER', reason: 'INVALID_CLIENT' }
-        if (location.search === '?token-password' && first) throw { reason: 'PASSWORD_REQUIRED' }
-        if (location.search === '?token-revoked' && !first) {
-          session = null
-          throw { code: 'BROKER', reason: 'REVOKED_TOKEN' }
-        }
-        if (!session || session.expiresAt <= Date.now()) {
-          session = {
-            scope: location.search === '?token-trade' ? 'openapi:read openapi:trade' : 'openapi:read',
-            issuedAt: Date.now(),
-            expiresAt: Date.now() + (location.search === '?token-expiry' ? 5000 : 86400000),
-            accountCount: 2,
-            stockCount: 1,
-          }
-        }
+        connect(args.allowIssue)
         return keyStatus
       }
       const save = command === 'credential_set'
@@ -63,9 +100,71 @@ mockIPC(
       } else if (command !== 'credential_delete' || !keyStatus.registered) {
         throw { reason: 'INVALID_COMMAND' }
       }
+      issue = null
+      accountLog.clear()
       keyStatus = { registered: save, revision: keyStatus.revision + 1 }
       session = null
+      if (location.search === '?token-cleanup') return { ...keyStatus, traceCleanupFailed: true }
       return keyStatus
+    }
+    if (command === 'mock_traces') {
+      const existing = sessionStorage.getItem('mock-traces')
+      const data = JSON.parse(existing ?? '[]')
+      if (args.action === 'read') return data
+      if (args.action === 'append' || (args.action === 'seed' && existing === null)) {
+        sessionStorage.setItem(
+          'mock-traces',
+          JSON.stringify([...(args.samples as unknown[])].reverse().concat(data).slice(0, 1000)),
+        )
+      }
+      if (args.action === 'clear') sessionStorage.setItem('mock-traces', '[]')
+      return []
+    }
+    if (command === 'account_traces' || command === 'account_trace_response') {
+      if (!session || args.issuedAt !== session.issuedAt || session.expiresAt <= Date.now())
+        throw { reason: 'EXPIRED_TOKEN' }
+      if (command === 'account_trace_response') return accountLog.response(args.id)
+      if (args.clear) {
+        accountLog.clear()
+        await emit('account-traces-changed')
+      }
+      return { entries: accountLog.read(), failed: location.search === '?token-storage' }
+    }
+    if (command === 'account_snapshot') {
+      if (!session || args.issuedAt !== session.issuedAt || session.expiresAt <= Date.now())
+        throw { reason: 'EXPIRED_TOKEN' }
+      const n = commands.filter((c) => c === command).length
+      if (location.search === '?token-retry' && n === 2) {
+        accountLog.timeout()
+        await emit('account-traces-changed')
+        throw { code: 'TRANSPORT', reason: 'REQUEST_TIMEOUT' }
+      }
+      if (typeof args.reuse !== 'boolean') throw { reason: 'INVALID_COMMAND' }
+      if (location.search === '?token-cache' && args.reuse && firstFetched !== undefined) {
+        return { ...liveFixture(), fetchedAt: firstFetched }
+      }
+      if ((location.search === '?token-late' && n === 1) || (location.search === '?token-cache' && n === 3))
+        await new Promise<void>((resolve) =>
+          window.addEventListener('finish-live', () => resolve(), { once: true }),
+        )
+      const result = liveFixture()
+      firstFetched ??= result.fetchedAt
+      if (location.search === '?token-missing') {
+        result.accounts = []
+      }
+      if (location.search === '?token-rate' && n === 1) {
+        result.accounts[1].buyRate = null
+        result.accounts[1].sellRate = null
+        result.accounts[1].usd.pop()
+      }
+      if (location.search === '?token-full' && n === 1) {
+        for (let i = 0; i < 250; i++) accountLog.record(result)
+      }
+      accountLog.record(result)
+      if (location.search === '?token-diagnostics') accountLog.failures()
+      if (location.search === '?token-status') accountLog.statuses()
+      await emit('account-traces-changed')
+      return result
     }
     calls.push({ command, args })
     if (command === 'workspace_restore') {
@@ -170,6 +269,7 @@ Object.assign(window, {
     reload()
   },
   commands,
+  connectionAttempts: () => attempts,
   calls,
   emit,
   setRevision: (n: number) => {
@@ -193,7 +293,10 @@ if (['?counter', '?recover', '?modules'].includes(location.search)) {
   const counter = { id: 'counter', title: '카운터', icon: '#', View: Counter }
   const trading = { id: 'trading', persistent: true, title: '주식 거래', icon: '$', View: TradingWorkspace }
   const modules = location.search === '?counter' ? [counter] : [trading, counter]
-  createRoot(document.getElementById('root')!).render(<AppShell modules={modules} />)
+  const shell = <AppShell modules={modules} />
+  createRoot(document.getElementById('root')!).render(
+    modules.includes(trading) ? <TradingAuthentication>{shell}</TradingAuthentication> : shell,
+  )
 } else {
   void import('../src/main')
 }

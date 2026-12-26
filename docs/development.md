@@ -46,6 +46,12 @@ xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Foundation \
 
 테스트 화면을 저장하려면 `FOMO_CAPTURE_DIR`(앱), `FOMO_APP_CAPTURE_DIR`(앱 HTS), `FOMO_HTS_CAPTURE_DIR`(오프라인 시안)에 경로를 지정한다.
 
+[유휴 연결과 재전송](engine.md#실계좌-조회)은 로컬 HTTP 서버에서 별도로 검증한다.
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml idle_connection_expires_and_disconnect_is_not_retried -- --ignored
+```
+
 ## 인증 테스트
 
 서명과 키체인 검사는 임시 키체인만 사용한다. 번들 검사는 개발 앱을 빌드한 뒤 실행한다.

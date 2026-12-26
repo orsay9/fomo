@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { AppShell } from './shell/AppShell'
 import { Icon } from './shell/Controls'
 import { TradingWorkspace } from './trading/TradingWorkspace'
+import { TradingAuthentication } from './trading/Authentication'
 import './style.css'
 
 const modules = [
@@ -14,4 +15,8 @@ const modules = [
   },
 ]
 
-createRoot(document.getElementById('root')!).render(<AppShell modules={modules} />)
+createRoot(document.getElementById('root')!).render(
+  <TradingAuthentication>
+    <AppShell modules={modules} />
+  </TradingAuthentication>,
+)

@@ -381,7 +381,10 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
       {sheet === 'settings' && (
         <Modal title="설정" close={() => setSheet(null)}>
           <h2>증권사 연결</h2>
-          <p>모의 계좌 · 주식 거래 상단의 인증에서 조회 연결을 확인할 수 있습니다.</p>
+          <p>
+            등록된 키로 앱 시작 시 자동 연결합니다. 만료되면 주식 거래 상단의 인증에서 조회 연결을 눌러
+            주세요.
+          </p>
         </Modal>
       )}
     </>

@@ -1,4 +1,4 @@
-mod exchange;
+pub mod exchange;
 pub mod market;
 
 use serde::{Deserialize, Serialize};
