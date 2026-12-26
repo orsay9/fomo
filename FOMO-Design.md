@@ -1,20 +1,15 @@
 # 🫧 fomo
 
-**Freedom of Missing Out.**
+> **Freedom of Missing Out.**<br>
+> A local-first, extensible personal finance platform for macOS.<br>
+> *You don’t have to catch every opportunity.*<br>
+> `Tauri` `React` `TypeScript` `Rust` `SQLite` `Keychain`
 
-A local-first, extensible personal finance platform for macOS.
-
-*You don’t have to catch every opportunity.*
-
-SwiftUI · Rust · SQLite · Keychain
-
----
-
-## 🫧 fomo 설계안 0.4 · 2026-12-25
+## 설계안 0.5
 
 개인 Mac에서 앱 하나를 열면 국내·미국 주식을 모두 조회하고 거래할 수 있게 한다. 외부 서버를 운영하지 않는다. 첫 증권사는 카카오페이증권이다. 최종 목표인 자산관리와 타 증권사 지원은 서로 독립적으로 추가할 수 있게 설계한다.
 
-[화면 명세](docs/UI.md)를 기준으로 구현한다. M1부터 SwiftUI 앱이 Mac에서 Rust 자식 프로세스를 실행하고 관리한다.
+[화면 명세](docs/UI.md)를 기준으로 구현한다. Tauri 2 앱이 로컬 WebView와 Rust Core를 연결한다.
 
 ## 1. 첫 화면의 약속
 
@@ -40,101 +35,72 @@ SwiftUI · Rust · SQLite · Keychain
 
 최상위 탭은 [모듈 등록 규칙](#6-확장-시점과-근거)을 따른다. 화면을 다시 설계할 때도 두 계층의 내비게이션, 독립된 작업 상태, 공유되는 계좌 정보는 유지한다. 상세 치수와 상호작용은 배포 묶음의 `docs/UI.md`와 `reference/`를 따른다.
 
-## 2. 앱 하나와 로컬 엔진 하나
+## 2. Tauri 데스크톱과 업무 경계
 
 ```mermaid
 flowchart TD
-  subgraph APP["FOMO.app · SwiftUI"]
-    H["AppShell · 창과 바깥 탭"]
-    H --> A["거래 탭 A · 주문"]
-    H --> B["거래 탭 B · 차트"]
-    H -.-> P["향후 자산관리"]
-    A --> S["TradingStore · 계좌별 읽기 모델"]
+  subgraph Web["창별 WebView · React + TypeScript"]
+    H["AppShell · 모듈 등록과 탭"] --> A["주식 거래 A · 주문 초안"]
+    H --> B["주식 거래 B · 차트"]
+    A --> S["창별 공유 스냅샷"]
     B --> S
-    P -.-> S
-    S --> C["EngineClient · 요청과 알림"]
+    S --> C["desktop · invoke / listen"]
+    H --> C
   end
-  subgraph ENG["fomo-engine · Rust 자식 프로세스"]
-    R["IPC 라우터"]
-    R --> M["시세·종목·잔고"]
-    R --> O["주문 검증·전송·복구"]
-    O --> DB[("SQLite")]
-    M --> K["카카오페이증권 어댑터"]
-    O --> K
-    K --> T["인증·호출 제한"]
-    T --> KC["Keychain"]
+  subgraph Core["Tauri 2 Core · Rust"]
+    T["명령 처리 · 창별 메뉴 이벤트"] --> D["독립 Rust 도메인"]
+    D --> F["M0 합성 데이터"]
+    D -.-> M["M1 조회 병합과 모의 어댑터"]
+    M -.-> DB[("SQLite")]
+    D -.-> K["M2 증권사 어댑터"]
+    K -.-> KC["macOS Keychain"]
+    K -.-> API["허용 시 증권사 HTTPS"]
   end
-  C <-->|"JSON-RPC 2.0 · stdio"| R
-  T -->|"실연동 시 HTTPS"| API["카카오페이증권 OpenAPI"]
+  C -->|Commands| T
+  T -->|Events| C
 ```
 
-**배포 모델.** macOS 14 이상을 초기 개발 기준으로 제안한다. 앱은 `FOMO.app`이며 로컬 엔진의 번들 경로는 `FOMO.app/Contents/MacOS/fomo-engine`이다. 앱이 시작할 때 서명된 번들 안의 도구를 Foundation Process로 한 번 실행한다. 사용자에게 별도 런타임, 포트, 데몬, 클라우드 계정이 필요하지 않다. 증권사 통신에는 인터넷 연결이 필요하다.
+macOS 14 이상을 우선한다. 배포 앱은 Vite가 만든 정적 파일과 모의 데이터를 내장한다. 별도 서비스나 포트 없이 실행한다. 개발 중에만 루프백 Vite 서버를 쓴다. 메뉴, 창, 운영체제별 설정은 데스크톱 경계에서 처리한다. 다른 OS 지원 시 제목 표시줄, 단축키와 자격 증명 저장 방식을 해당 환경에서 검증한다.
 
-**Swift 영역.** 앱 루트가 EngineSupervisor와 TradingStore를 한 번 생성한다. WindowGroup은 창, 각 창의 WorkspaceStore는 탭 목록을 관리한다. 각 TradingWorkspaceModel은 자기 workspaceId로 식별한다. 뷰는 이들 상태를 관찰하고 사용자 동작을 전달한다. 화면 모델은 `EngineClient`에만 의존하며 탭 전환과 초안 보존을 뷰 없이 테스트할 수 있다. 엔진은 앱의 UI 배치와 메뉴 이름을 모른다. AppKit은 창 툴바, 메뉴 명령 또는 표 성능처럼 SwiftUI만으로 해결하기 어려운 곳에 제한한다.
-
-**Rust 영역.** 단일 Cargo 패키지에서 시작한다. Tokio 기반의 입출력과 요청 스케줄러, serde 기반 DTO, 정확한 십진 연산, SQLite 전용 직렬 쓰기 경로를 제안한다. FFI나 로컬 웹 서버는 두지 않는다. 테스트 더블과 실증권사 어댑터를 같은 소규모 인터페이스로 연결한다. 전체 시스템을 이벤트 소싱 방식으로 구성하지 않는다.
-
-| 단위 | 소유 상태 | 저장과 복원 |
-|---|---|---|
-| 창·탭 | 탭 순서, 제목, 내부 메뉴, 선택 종목, 차트 범위 | Swift에서 허용 목록만 로컬 환경설정으로 복원. 종료 전 주문 화면은 재실행 시 안전한 조회 화면으로 연다. |
-| 주문 초안 | 작업 공간, 계좌, 종목, 방향, 유형, 가격, 수량 | 메모리에서만 유지. 계좌나 종목 변경으로 기존 초안의 주문 대상을 바꾸지 않는다. |
-| 공용 읽기 모델 | 연결·계좌별 잔고와 주문, 종목별 호가·현재가 | 엔진이 동기화한 스냅샷을 표시한다. 늦게 도착한 이전 요청은 새 상태에 덮어쓰지 않는다. |
-| 엔진 | 토큰, API 호출 예산, 구독 수요, 미리보기 | 프로세스 수명. 토큰·미리보기는 재시작 시 폐기한다. |
-| SQLite | 관심 목록, 종목 캐시, 전송 기록, 주문별 최신 상태 | 엔진만 접근한다. 모의 환경과 실환경의 파일을 분리한다. |
-| Keychain | 허용된 증권사 인증 정보 | 사용자별·증권사별로 격리하고 엔진만 읽는다. 실연동 조건은 5절을 따른다. |
+| 상태 | 소유자와 수명 |
+|---|---|
+| 창과 바깥 탭 | 창별 React 셸이 고유 ID로 모듈을 마운트한다. 전환 시 유지하고 닫을 때 해제한다. |
+| 내부 메뉴·종목·차트·초안 | 주식 거래 탭별 상태다. 계좌와 종목별 초안과 미리보기는 메모리에만 둔다. |
+| 화면 모드 | M0부터 창 간 공유하고 재실행 시 복원한다. M1부터 탭 순서·제목·종목·차트 범위·조회 메뉴만 추가 복원한다. 주문 화면은 조회 화면으로 연다. |
+| 계좌 및 시세 | M0은 창당 한 번 같은 합성 스냅샷을 받는다. M1부터 Core가 모든 창의 수요를 병합하고 갱신한다. |
+| 인증 및 주문 | 후속 단계에서 Rust만 토큰·미리보기의 유효성을 판정한다. 재시작 시 폐기하고 미확정 기록을 대조한다. |
 
 ## 3. 저장소와 구현 순서
 
-| 대상 | 이름 | 사용 시점 |
-|---|---|---|
-| 화면과 문서에 쓰는 이름 | 🫧 fomo | 창 상단, 앱 정보, README |
-| 저장소와 프로젝트 폴더 | `fomo` | 지금 |
-| macOS 앱과 Xcode 프로젝트 | `FOMO.app`, `FOMO.xcodeproj` | M0부터 |
-| 로컬 엔진 | `fomo-engine` | M1부터 |
-| 공통 기능과 주식 거래 | `FomoCore`, `FomoTrading` | 모듈 분리가 필요할 때 |
-| 자산관리와 플러그인 SDK | `FomoPortfolio`, `FomoKit` | 향후 확장 시 |
-
-새 디렉터리는 실제 구현 시점에 생성한다. 화면 모듈, 프로세스 통신, 증권사 연동의 책임을 구분하되 모든 영역을 패키지로 쪼개지 않는다.
-
-| 경로 | 역할 |
+| 경로 | 책임 |
 |---|---|
-| `apps/macos/App`, `apps/macos/AppShell` | 의존성 조립, 창·탭 추가/닫기/복원, 단축키 |
-| `apps/macos/Trading` | Dashboard, Chart, Order, Positions, OrderHistory. 거래 모듈이 내부 메뉴를 소유 |
-| `apps/macos/EngineClient` | 프로토콜, 모의 구현, Process·Pipe, 요청 매칭, 알림 전달 |
-| `apps/macos/SharedUI` | 금액 표시, 등락, 호가 행, 연결 배너 등 실제 중복된 뷰 |
-| `engine/src/ipc`, `engine/src/credentials` | IPC 프레이밍, 버전 협상, Keychain과 토큰 세션 |
-| `engine/src/market`, `engine/src/account`, `engine/src/orders` | 시세 병합, 잔고 조회, 주문 명령·복구 |
-| `engine/src/broker/kakaopaysec`, `engine/src/broker/fake` | 실제 API 필드와 오류 변환, 재현 가능한 모의 응답 |
-| `engine/src/store`, `engine/migrations` | SQLite 저장과 스키마 이전 |
-| `contracts`, `fixtures`, `reference` | IPC 예시, 두 시장의 합성 데이터, 디자인 검수 기준 |
+| `src/main.tsx`, `src/shell` | 등록 목록 조립, 창별 탭, 앱 정보·설정, 화면 모드 |
+| `src/trading` | 거래 메뉴 5개, 호가·차트 표현, 초안과 로컬 미리보기 |
+| `src/desktop.ts` | Tauri 호출과 리스너 수명, 화면에 전달할 계약 |
+| `src-tauri/src/main.rs` | 창·메뉴·명령 등록, 호출 범위와 오류 변환 |
+| `src-tauri/src/domain.rs` | Tauri를 가져오지 않는 Rust 코드. M0은 합성 데이터 검증과 평가액 계산 |
+| `src-tauri/src` 하위의 향후 모듈 | 필요할 때 조회 서비스, 저장소, 인증, 주문 복구와 증권사별 어댑터를 분리한다. |
+| `contracts`, `fixtures`, `tests`, `reference` | 단계별 계약 예시, 합성 데이터, 회귀 테스트, 화면 기준 |
 
-### 첫 빌드의 구성
-
-기존 앱 프로젝트가 있으면 그 구성을 유지한다. 새 프로젝트의 경로는 `apps/macos/FOMO.xcodeproj`이며 FOMO 앱 타깃과 테스트 타깃을 둔다. 빌드 산출물과 개인별 IDE 설정은 `.gitignore`로 관리한다. [개발 명령](README.md#개발-명령)의 진입점은 저장소 루트의 `scripts/dev.sh`다.
-
-### 진행 단계
+프런트엔드는 pnpm으로 관리하고 Rust 의존성은 Cargo로 고정한다. [개발 명령](README.md#개발-명령)과 [단계별 인수 조건](TASKS.md)을 따른다.
 
 | 단계 | 구현 범위 | 경계 |
 |---|---|---|
-| M0 · 모의 화면 | SwiftUI 앱, 독립 작업 공간, 거래 화면 5개, 모듈 선택기와 앱 정보, 모의 주문 미리보기 | `MockEngineClient`만 사용한다. 외부 통신, 주문 전송, Rust 실행, SQLite, 실제 Keychain 연결은 제외한다. |
-| M1 · 로컬 실행 | Rust 모의 엔진, IPC, SQLite, 가짜 인증 저장소 | 기존 뷰를 유지하며 클라이언트 구현을 교체한다. |
-| M2 · 실조회 | 허용된 인증 경로와 Keychain, 국내·미국 계좌·시세·일봉·잔고 | 조회 권한만 사용한다. 주문 내역 목록은 권한 제한을 표시한다. |
-| M3 · 모의 주문 | 독립된 모의 DB와 어댑터에서 검증·생성·취소·복구 | M2의 외부 정책 확인이 지연돼도 진행할 수 있다. |
-| M4 · 실거래 준비 | 거래 권한, 주문 조회, 검증, 사용자 확인 절차 | 별도 요청 시 구현하며 거래 기능의 기본값은 꺼짐이다. |
-
-단계별 인수 조건과 검증 결과는 `TASKS.md`에서 관리한다.
+| M0 · 모의 화면 | Tauri 앱, React 작업 공간, 정적 조회 명령, 메뉴 이벤트, 로컬 미리보기 | 외부 통신·저장 DB·인증·주문 명령 없음 |
+| M1 · 로컬 조회 | Core 공유 상태, 모의 어댑터, 조회 명령과 구독 이벤트, SQLite, 가짜 인증 저장소 | 같은 앱 안에서 동작. 실제 시세 및 주문 없음 |
+| M2 · 실조회 | 허용된 인증 경로와 Keychain, 국내·미국 계좌·시세·일봉·잔고 | 조회 권한만 사용한다. 주문 목록은 권한 제한을 표시한다. |
+| M3 · 모의 주문 | 독립된 모의 DB와 어댑터에서 검증·생성·취소·복구 | 외부 정책 확인이 지연돼도 진행할 수 있다. |
+| M4 · 실거래 준비 | 거래 권한, 주문 조회, 검증, 사용자 확인 | 별도 요청 시 구현하며 기본값은 꺼짐이다. |
 
 ## 4. 엔진 계약과 데이터
 
-Swift에서 `EngineClient`의 모의 구현과 프로세스 구현을 바꿔 끼운다. M0에서는 `fixtures/workspace.json`을 앱 번들 리소스로 포함한다. `MockEngineClient`가 번들에서 합성 데이터를 읽으므로 실행 디렉터리에 의존하지 않는다. 이후 UI가 런타임 타입 분기로 두 구현을 구별하지 않도록 한다.
+[명령·이벤트 계약](docs/engine.md)이 통신 규칙을 정의한다. 증권사별 요청 형식은 어댑터 내부에 둔다. 계좌 참조와 상장시장·종목코드를 구분한다. 금액과 수량은 십진 문자열로 교환한다. 차트 좌표에만 근삿값을 허용한다.
 
-- 앱 전용 파이프로 UTF-8 JSON-RPC 2.0 메시지를 한 줄씩 주고받는다. `stdout`은 프로토콜 전용, `stderr`는 민감 정보가 제거된 진단 전용이다. 요청 번호와 주문 명령 번호는 다르다.
-- 엔진 연결 직후 `engine.hello`로 프로토콜 버전, 세션 ID, 실행 모드, 기능을 확인한다. 예상과 다르면 연결을 막고 사용자에게 버전 또는 모드 불일치를 알린다. 읽기·쓰기 루프를 UI 스레드에서 실행하지 않는다.
-- 실제 외부 HTTP API 호출은 어댑터만 담당한다. 계좌는 `accountRef`로, 종목은 연결 안의 `market + symbol`로 전달한다. 국내 상장 시장과 실제 체결 거래소를 분리한다. 금액과 수량은 십진수로 계산하고 통화별로 구분한다. 가격·금액·수량의 IPC 값은 십진 문자열이며 통화 코드를 함께 둔다.
-- 관심종목 요청은 여러 창의 중복을 제거해 국내·미국 100종목 이내로 묶는다. 초기에는 보이는 현재가와 활성 주문 호가를 각 1초, 진행 주문 목록을 2초, 활성 잔고를 15초 간격으로 갱신하는 안을 측정한다. 제한 그룹별로 간격을 조절하고 비활성 탭은 갱신을 줄인다. 이 값들은 설계 기본값이다.
-- 공개 v1 기준 차트는 일봉을 사용한다. 당일 가격을 수집해 공식 분봉으로 표시하지 않는다. KRW와 USD 매수 가능 금액을 동시에 현금으로 합산하지 않는다. 미국 거래일은 KST 주문 시각에서 임의로 구하지 않는다.
+향후 시세 수요는 국내·미국 100종목 이내로 묶는다. 현재가와 활성 호가 1초, 진행 주문 2초, 활성 잔고 15초 간격을 출발점으로 호출 제한에 맞춰 측정한다. 일봉과 장중 수집값, 매수 가능 금액과 현금, 미국 거래일과 한국 주문 시각을 구분한다.
 
 ### 저장과 수명
+
+아래는 M1 이후 설계다. 주문 테이블은 M3에서 추가한다.
 
 SQLite는 앱 지원 디렉터리 아래 모드별 DB 파일 한 개를 둔다. 첫 실행에서 버전을 확인하고 마이그레이션한다. 유일성 제약, 외래키, 트랜잭션을 테스트한다. 네트워크를 기다리며 쓰기 트랜잭션을 유지하지 않는다. DB를 열지 못하거나 버전이 더 높으면 주문을 막고 복구 경로를 표시한다. 재설치·장애 처리 중 미확정 기록을 초기화하지 않는다.
 
@@ -145,15 +111,15 @@ SQLite는 앱 지원 디렉터리 아래 모드별 DB 파일 한 개를 둔다. 
 | `order_commands` | commandId PK, 종류, 계좌, 고정 조건, previewId UNIQUE, 외부 전송 키 UNIQUE, 상태, 원주문 ID, 접수 번호, 시각. 취소에 불필요한 값은 NULL |
 | `broker_orders` | accountRef + orderId 복합키, 거래일, action, 원주문, 상태, scope, 누적 체결과 잔량, 기준 시각. 다른 채널의 주문도 존재 가능 |
 
-기능 구현이나 테스트 요청은 실계좌의 주문·취소 실행 권한을 부여하지 않는다. 모의 환경은 실계좌와 분리하고 자동화 테스트에서 실주문을 보내지 않는다. 전송 전에 미리보기 소비와 시도 기록을 원자적으로 확정한다. 프로세스 종료 후 `ATTEMPTING`은 `UNKNOWN`으로 옮긴다. 신규 주문을 재전송하지 않는다. 접수 응답을 확인해도 실제 체결은 조회로 확인한다. 진행 목록에서 사라진 주문은 종료 내역, 원주문과 취소 주문의 상태, 잔량으로 판별한다. 계좌의 공식 수치는 증권사 기준으로 유지하고 로컬 DB는 전송 기록과 조회 결과를 보존한다.
+기능 구현이나 테스트 요청은 실계좌의 주문·취소 실행 권한을 부여하지 않는다. 모의 환경은 실계좌와 분리하고 자동화 테스트에서 실주문을 보내지 않는다. 전송 전에 미리보기 소비와 시도 기록을 원자적으로 확정한다. 앱 종료 후 `ATTEMPTING`은 `UNKNOWN`으로 옮긴다. 신규 주문을 재전송하지 않는다. 접수 응답을 확인해도 실제 체결은 조회로 확인한다. 진행 목록에서 사라진 주문은 종료 내역, 원주문과 취소 주문의 상태, 잔량으로 판별한다. 계좌의 공식 수치는 증권사 기준으로 유지하고 로컬 DB는 전송 기록과 조회 결과를 보존한다.
 
 ## 5. Keychain과 실연동의 경계
 
 **사용자 설정은 등록·연결 확인·교체·삭제만 제공한다.** 등록 후에는 마스킹된 ID와 연결 상태만 표시한다. 저장한 Secret을 다시 읽어 화면이나 제3자 모듈로 보내는 기능은 만들지 않는다. 초기 개발에서는 가짜 자격 증명만 사용한다.
 
-증권사 공식 문서와 FAQ는 Client Secret을 서버에만 보관하도록 안내한다. 이 구조의 개인용 로컬 엔진과 Keychain을 허용하는지는 명시되지 않았다. 로컬 프로세스를 서버로 간주해 임의로 진행하지 않는다. 실사용 전에 허용 경로를 확인하고, 원격 발급 등이 필요하다고 확인되면 인증 및 증권사 연결 경계를 재검토한다. 현재 설계에 외부 서버 운영을 포함하지 않는다.
+증권사 공식 문서와 FAQ는 Client Secret을 서버에만 보관하도록 안내한다. 이 구조의 개인용 로컬 엔진과 Keychain을 허용하는지는 명시되지 않았다. 로컬 실행만으로 이 조건이 충족된다고 가정하지 않는다. 실사용 전에 허용 경로를 확인하고, 원격 발급 등이 필요하다고 확인되면 인증 및 증권사 연결 경계를 재검토한다. 현재 설계에 외부 서버 운영을 포함하지 않는다.
 
-허용된 경우 Swift 설정 폼에서 최초 입력 또는 교체 시에만 엔진의 전용 요청으로 값을 전달한다. 엔진이 Keychain을 소유하며 일반 조회 응답, 오류, 로그, 환경변수, 명령행, DB와 스냅샷에는 값을 남기지 않는다. 잠금·접근 거절 상태에서 평문 저장으로 전환하지 않는다. 로컬 항목 삭제와 증권사 API 키 폐기는 별개다.
+허용된 경우 신뢰된 설정 화면에서 최초 입력 또는 교체 시에만 엔진의 전용 요청으로 값을 전달한다. 엔진이 Keychain을 소유하며 일반 조회 응답, 오류, 로그, 환경변수, 명령행, DB와 스냅샷에는 값을 남기지 않는다. 잠금·접근 거절 상태에서 평문 저장으로 전환하지 않는다. 로컬 항목 삭제와 증권사 API 키 폐기는 별개다.
 
 공인 송신 IPv4 허용 목록이 적용된다. 집·테더링 등 네트워크가 바뀌면 연결 불가 사유를 표시한다. 토큰은 한 키에 하나만 유효하므로 다른 프로그램에서 같은 키를 사용하면 한쪽 토큰이 무효화될 수 있다. 종료·절전 중에는 로컬 엔진이 거래를 계속 추적한다고 가정하지 않는다. 재개 시 계좌와 주문 상태를 대조하고, 확인 화면을 재사용하지 않는다.
 
@@ -161,11 +127,8 @@ SQLite는 앱 지원 디렉터리 아래 모드별 DB 파일 한 개를 둔다. 
 
 앱 조립 지점에서 모듈 ID, 이름, 아이콘, 작업 공간 생성 함수를 등록한다. AppShell은 등록 목록에서만 새 탭을 만들고, 각 탭의 고유 ID와 화면을 관리한다. 모듈은 탭별 모델을 생성하고 필요한 공유 데이터를 주입받는다. M0은 주식 거래 모듈만 등록한다. 미등록 기능의 탭, 메뉴, 예고 문구는 표시하지 않는다. 향후 자산관리는 보유 주식·결제일별 현금의 읽기 모델을 재사용한다. 거래 탭이 열려 있어야만 잔고를 읽을 수 있는 구조는 피한다. 시세·잔고·주문 조회·주문 실행 인터페이스는 실제 필요한 메서드만 정의한다. 두 번째 증권사는 어댑터, 계좌 연결, 기능 차이의 계약 테스트를 추가한다. 외부 모듈에 대한 권한과 격리 방식은 공개 확장을 결정할 때 설계한다.
 
-### 공개 문서
+외부 플러그인은 신뢰 경계와 권한 모델을 정한 뒤 추가한다. WidgetKit을 도입할 때는 네이티브 확장이 읽을 수 있는 최소한의 조회 결과만 별도로 전달하고 인증 정보와 주문 권한은 공유하지 않는다. M0에서는 두 확장 모두 구현하지 않는다.
 
-- [카카오페이증권 커넥트 OpenAPI](https://connect.kakaopaysec.com/docs) 및 [FAQ](https://connect.kakaopaysec.com/faq) — 인증, 시세, 주문 권한과 제한
-- [SwiftUI WindowGroup](https://developer.apple.com/documentation/swiftui/windowgroup), [모델 상태](https://developer.apple.com/documentation/swiftui/managing-model-data-in-your-app/), [Foundation Process](https://developer.apple.com/documentation/foundation/process)
-- [Apple TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) 및 [실행 환경 제약](https://developer.apple.com/documentation/security/applying-launch-environment-and-library-constraints)
-- [JSON-RPC 2.0](https://www.jsonrpc.org/specification), [SQLite 트랜잭션](https://www.sqlite.org/lang_transaction.html)
+### 참고 자료
 
-묶음 안에서 `docs/brand.md`는 이름과 소개 문구, `docs/UI.md`는 시각적 기준, `docs/engine.md`는 프로세스·보안·계약, `docs/order-domain.md`는 증권사 세부 정책과 장애 복구를 다룬다.
+[Tauri 명령](https://v2.tauri.app/develop/calling-rust/) · [이벤트](https://v2.tauri.app/develop/calling-frontend/) · [권한](https://v2.tauri.app/security/capabilities/) · [Keychain](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) · [SQLite](https://www.sqlite.org/lang_transaction.html) · [증권사 계약과 출처](docs/order-domain.md)

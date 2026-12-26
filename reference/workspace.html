@@ -30,10 +30,10 @@ button.wordmark{white-space:nowrap;flex-shrink:0;font-weight:730;font-size:19px;
 dialog{width:min(calc(100vw - 34px),495px);border:1px solid var(--edge);background:var(--panel);color:var(--ink);border-radius:20px;background:linear-gradient(140deg,var(--sky),var(--panel),var(--lilac));text-align:center;padding:34px 26px 23px;box-shadow:0 15px 64px #09173033}
 dialog::backdrop{background:#12233644;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 dialog h1{margin:0;font-size:32px;line-height:1.18;letter-spacing:.015em}
-dialog h2{margin:15px 0 8px;color:var(--a);font-size:21px;line-height:1.35;letter-spacing:-.033em}
-dialog p{margin:7px auto;line-height:1.5;text-wrap:balance;font-size:14.5px}
+dialog h2{margin:16px 0;color:var(--a);font-size:21px;line-height:1.35;letter-spacing:-.033em}
+dialog p{margin:16px auto;line-height:1.5;text-wrap:balance;font-size:14.5px}
 dialog .motto{color:var(--soft);font-style:italic}
-dialog .stack{font-size:13px;letter-spacing:.005em;font-weight:550;border-top:1px solid var(--edge);margin:22px 0 17px;padding-top:17px}
+dialog .stack{font-size:13px;letter-spacing:.005em;font-weight:550;margin-bottom:17px}
 dialog .cta{width:110px;min-height:33px}
 @container(max-width:770px){button.wordmark{font-size:13px;gap:3px}.wordmark span{font-size:17px}}
 </style></head>
@@ -44,7 +44,7 @@ dialog .cta{width:110px;min-height:33px}
  <h2>Freedom of Missing Out.</h2>
  <p>A local-first, extensible personal finance platform for macOS.</p>
  <p class="motto">You don’t have to catch every opportunity.</p>
- <p class="stack">SwiftUI · Rust · SQLite · Keychain</p>
+ <p class="stack"><code>Tauri</code> <code>React</code> <code>TypeScript</code> <code>Rust</code> <code>SQLite</code> <code>Keychain</code></p>
  <form method="dialog"><button class="cta" lang="ko" autofocus>닫기</button></form>
 </dialog>
 <script>

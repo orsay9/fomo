@@ -1,12 +1,9 @@
 # 🫧 fomo
 
-**Freedom of Missing Out.**
-
-A local-first, extensible personal finance platform for macOS.
-
-*You don’t have to catch every opportunity.*
-
-SwiftUI · Rust · SQLite · Keychain
+> **Freedom of Missing Out.**<br>
+> A local-first, extensible personal finance platform for macOS.<br>
+> *You don’t have to catch every opportunity.*<br>
+> `Tauri` `React` `TypeScript` `Rust` `SQLite` `Keychain`
 
 ---
 
@@ -14,7 +11,7 @@ fomo는 개인 Mac에서 국내·미국 주식을 함께 다루는 앱이다. M0
 
 ![🫧 fomo 주식 거래 대시보드](reference/m0/1200-light-dashboard.png)
 
-[다크 모드](reference/m0/1200-dark-dashboard.png), [주문 화면](reference/m0/1200-light-order.png)과 [두 번째 탭의 QQQ 차트](reference/m0/1200-dark-chart.png)는 SwiftUI 테스트 창의 콘텐츠를 캡처했다. 시스템 창 버튼은 포함되지 않는다.
+[다크 모드](reference/m0/1200-dark-dashboard.png), [주문 화면](reference/m0/1200-light-order.png)과 [두 번째 탭의 QQQ 차트](reference/m0/1200-dark-chart.png)는 모의 응답으로 실행한 WebKit 화면 테스트에서 캡처했다. 시스템 창 버튼은 포함되지 않는다.
 
 [오프라인 시안](reference/workspace.html)은 계좌 연결 없이 브라우저에서 열 수 있다.
 
@@ -26,30 +23,38 @@ fomo는 개인 Mac에서 국내·미국 주식을 함께 다루는 앱이다. M0
 | 제품 범위, 아키텍처, 구현 단계 | [설계 본문](FOMO-Design.md) |
 | 화면 동작과 검수 시나리오 | [화면 명세](docs/UI.md) · [대시보드 시안](reference/01-dashboard.png) |
 | 앱 이름, 소개 문구, 아이콘 | [브랜드 명세](docs/brand.md) |
-| 엔진 수명과 통신 규약 | [엔진 계약](docs/engine.md) · [메시지 예시](contracts/m1.jsonl) |
+| Tauri 명령과 이벤트, 상태 수명 | [엔진 계약](docs/engine.md) · [M1 예시](contracts/m1.jsonl) |
 | 인증, 시장별 주문, 장애 복구 | [증권사 연동 명세](docs/order-domain.md) |
 | 공통 작업 원칙 | [작업 규칙](AGENTS.md) |
 
-[화면과 설계 요약 PDF](FOMO-Guide.pdf)는 초기 구상을 담은 자료다. 현재 표기와 색상은 [브랜드 명세](docs/brand.md)를 따른다. 세부 조건은 위 명세에서 관리한다.
+[화면과 설계 요약 PDF](FOMO-Guide.pdf)는 앱 사용 흐름과 구현 단계를 소개한다. 현재 표기와 색상은 [브랜드 명세](docs/brand.md)를 따른다. 세부 조건은 위 명세에서 관리한다.
 
 ## 실행과 탭 추가
 
-프로젝트 루트에서 `./scripts/dev.sh run`을 실행한다. 창 오른쪽의 **+** 또는 **⌘T**로 새 작업 공간을 열고 **주식 거래**를 선택한다. **⌘W**로 현재 탭을 닫는다. 창 오른쪽 **+** 옆의 모니터·해·초승달 버튼으로 [화면 모드](docs/UI.md)를 바꿀 수 있다. 초안은 메모리에만 남고 미리보기에서 실제 주문을 보낼 수 없다.
+macOS 14 이상에서 Apple Command Line Tools, Rust stable과 Cargo, Node.js 22.12 이상, pnpm 10을 사용한다. 저장소 루트에서 다음 순서로 실행한다. pnpm이 없으면 개발 스크립트가 npx로 `package.json`의 고정 버전을 사용한다. 첫 설치와 빌드에는 패키지 다운로드가 필요하다.
 
-새 내장 모듈은 [WorkspaceModule](apps/macos/AppShell/WorkspaceStore.swift)에 탭별 모델과 화면 생성 함수를 제공하고 [FomoApp.modules](apps/macos/App/FomoApp.swift)의 목록에 추가한다. [테스트 모듈 예시](apps/macos/Tests/WorkspaceTests.swift)는 동일한 모듈을 두 번 열어 독립성을 확인한다.
+```sh
+./scripts/dev.sh doctor
+./scripts/dev.sh install
+./scripts/dev.sh run
+```
+
+**+** 또는 **⌘T**로 작업 공간을 열고 **주식 거래**를 선택한다. **⌘W**로 현재 탭을 닫고 **⌘N**으로 새 창을 연다. **⌘,**로 설정을 연다. + 왼쪽 버튼은 [화면 모드](docs/UI.md)를 바꾼다. M0은 모의 조회와 미리보기만 제공한다. SQLite와 Keychain은 각각 M1, M2의 설계에 포함된다.
+
+새 내장 모듈은 [셸](src/shell/AppShell.tsx)의 모듈 형식에 맞춰 [앱 진입점](src/main.tsx)에 등록한다. 같은 모듈도 각 탭에서 따로 마운트한다.
 
 ## 개발 명령
 
-macOS 14 이상에서 Swift 6과 macOS SDK가 포함된 Xcode 또는 Command Line Tools를 설치하고 프로젝트 루트에서 실행한다. 명령줄에서는 Swift Package Manager로 빌드해 `.build/FOMO.app`에 모의 데이터를 함께 넣는다. Xcode 16 이상에서는 `apps/macos/FOMO.xcodeproj`의 FOMO 스킴을 사용할 수 있다.
+`./scripts/dev.sh` 뒤에 아래 명령을 붙인다.
 
-| 명령 | 기대 동작 |
+| 명령 | 동작 |
 |---|---|
-| `./scripts/dev.sh doctor` | Swift, Xcode와 빌드 도구의 사용 가능 여부를 확인하고 누락된 도구를 알린다. |
-| `./scripts/dev.sh build` | 개발용 앱을 빌드한다. |
-| `./scripts/dev.sh run` | 필요한 경우 빌드한 뒤 앱을 실행한다. |
-| `./scripts/dev.sh test` | 외부 계좌 연결 없이 테스트를 실행한다. 실패 시 0이 아닌 종료 코드를 반환한다. |
-| `./scripts/dev.sh clean` | 이 프로젝트에서 생성한 빌드 산출물만 삭제한다. 사용자 설정과 데이터는 유지한다. |
+| `doctor` | 도구와 SDK 버전 확인 |
+| `install` | 잠금 파일에 맞춰 pnpm·Cargo 의존성과 테스트용 WebKit 준비 |
+| `dev` | 로컬 Vite와 Tauri 개발 창 실행 |
+| `build` | 타입 검사, Vite 빌드 후 개발용 `src-tauri/target/debug/bundle/macos/fomo.app` 생성 |
+| `run` | 앱을 빌드해 실행 |
+| `test` | 타입 검사, Rust 단위 테스트, Playwright 화면·동작 검사 |
+| `clean` | 저장소의 빌드·테스트 산출물만 정리 |
 
-Swift 6.4.4가 포함된 Command Line Tools 환경의 SwiftPM 기본 빌드 엔진에서 초기화 오류가 발생해 명령줄 도구만 설치된 환경에서는 `--build-system native` 옵션과 Swift Testing 프레임워크 경로를 지정한다. 이 옵션은 폐기 예정이므로 도구를 갱신할 때 기본 엔진을 재검증한다.
-
-M0은 Rust 설치 없이 동작한다. M1부터 도구 확인에 Rust를 추가하고 앱 빌드에 모의 엔진 컴파일과 번들 조립을 포함한다.
+직접 실행할 때는 `pnpm tauri dev`, `pnpm tauri build --bundles app`을 사용한다. 배포 서명과 공증은 별도다. `FOMO_CAPTURE_DIR`을 지정해 `./scripts/dev.sh test`를 실행하면 해당 경로에 1200 × 760 화면 네 장을 저장한다. WebKit 테스트는 합성 응답으로 WebView 경계를 대체한다. 실제 명령 연결과 macOS 메뉴·창·접근성은 번들에서 별도 검수한다.

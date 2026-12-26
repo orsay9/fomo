@@ -1,49 +1,46 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root="$PWD"
-app="$root/.build/FOMO.app"
-package=(--package-path "$root/apps/macos" --scratch-path "$root/.build/swift")
-frameworks="$(xcode-select -p 2>/dev/null || true)/Library/Developer/Frameworks"
-if [[ -d "$frameworks/Testing.framework" ]]; then
-    # Command Line Tools 환경에서는 테스트 프레임워크를 직접 연결한다.
-    package+=(--build-system native -Xswiftc "-F$frameworks" -Xlinker -rpath -Xlinker "$frameworks")
+
+manifest=src-tauri/Cargo.toml
+app=src-tauri/target/debug/bundle/macos/fomo.app
+if [[ "${1:-}" == clean ]]; then
+    for path in src-tauri/target src-tauri/gen dist test-results playwright-report; do
+        [[ ! -L src-tauri && ! -L "$path" ]] || { echo "심볼릭 링크는 정리하지 않습니다."; exit 1; }
+        rm -rf -- "$path"
+    done
+    exit 0
 fi
 
-doctor() {
-    local tool
-    for tool in swift codesign open; do
-        command -v "$tool" >/dev/null || { echo "$tool 도구가 필요합니다." >&2; return 1; }
-    done
-    if ! xcode-select -p >/dev/null 2>&1; then
-        echo "Xcode 또는 Command Line Tools를 설치하세요." >&2
-        return 1
-    fi
-    swift --version
-    swift package --version
-    xcrun --sdk macosx --show-sdk-version
-    xcodebuild -version 2>/dev/null || echo "전체 Xcode 사용 불가. 명령줄 빌드는 Command Line Tools를 사용합니다."
-}
-
-build() {
-    [[ ! -L .build && ! -L "$app" ]] || { echo "빌드 경로가 심볼릭 링크입니다." >&2; exit 1; }
-    swift build "${package[@]}"
-    local bin
-    bin="$(swift build "${package[@]}" --show-bin-path)"
-    mkdir -p "$app/Contents/"{MacOS,Resources}
-    install -m 755 "$bin/FOMO" "$app/Contents/MacOS/FOMO"
-    cp apps/macos/Info.plist "$app/Contents/"
-    cp fixtures/workspace.json "$app/Contents/Resources/"
-    codesign --force --sign - "$app"
-}
+for tool in node cargo rustc xcrun; do
+    command -v "$tool" >/dev/null || { echo "$tool 도구가 필요합니다." >&2; exit 1; }
+done
+if ! command -v pnpm >/dev/null; then
+    package=$(node -p "require('./package.json').packageManager")
+    path_to_pnpm=$(npx --yes --package="$package" -c 'command -v pnpm')
+    export PATH="${path_to_pnpm%/*}:$PATH"
+fi
 
 case "${1:-}" in
-    doctor) doctor ;;
-    build) build ;;
-    run) build; open "$app" ;;
-    test) build; swift test "${package[@]}" --disable-xctest --enable-swift-testing ;;
-    clean)
-        [[ ! -L .build ]] || { echo "빌드 디렉터리가 심볼릭 링크입니다." >&2; exit 1; }
-        rm -rf -- "$app" "$root/.build/swift" ;;
-    *) echo "사용법: $0 {doctor|build|run|test|clean}" >&2; exit 2 ;;
+    doctor)
+        node --version
+        pnpm --version
+        rustc --version
+        cargo --version
+        xcrun --sdk macosx --show-sdk-version ;;
+    install)
+        pnpm install --frozen-lockfile
+        cargo fetch --locked --manifest-path "$manifest" --target "$(rustc -vV | awk '/^host:/ {print $2}')"
+        pnpm exec playwright install webkit ;;
+    dev) pnpm tauri dev ;;
+    build|run)
+        pnpm tauri build --debug --bundles app -- --locked
+        # 개발 번들의 리소스까지 로컬 임시 서명에 포함한다.
+        codesign --force --sign - "$app"
+        codesign --verify --strict "$app"
+        if [[ "$1" == run ]]; then open "$app"; fi ;;
+    test)
+        cargo test --locked --manifest-path "$manifest"
+        pnpm test ;;
+    *) echo "사용법: $0 {doctor|install|dev|build|run|test|clean}" >&2; exit 2 ;;
 esac
