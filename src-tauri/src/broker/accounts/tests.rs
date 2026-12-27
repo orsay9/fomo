@@ -1,3 +1,4 @@
+use super::AccountScreen::{Accounts, Home};
 use super::*;
 use crate::broker::{broker_error, parse_token, SCOPE};
 use serde_json::{json, Value};
@@ -185,12 +186,12 @@ fn unavailable_account_waits_for_the_next_refresh_and_coalesces_requests() {
         example(q)
     };
     assert!(matches!(
-        session.snapshot_with(now, start, false, fetch),
+        session.snapshot_with(now, start, false, Accounts, fetch),
         Err(UNAVAILABLE)
     ));
     assert!(session.assets.listing.is_none());
     assert!(matches!(
-        session.snapshot_with(now, start, false, |_, _, _| unreachable!()),
+        session.snapshot_with(now, start, false, Accounts, |_, _, _| unreachable!()),
         Err(UNAVAILABLE)
     ));
     {
@@ -200,7 +201,7 @@ fn unavailable_account_waits_for_the_next_refresh_and_coalesces_requests() {
         }
     }
     let snapshot = session
-        .snapshot_with(now, Instant::now(), false, fetch)
+        .snapshot_with(now, Instant::now(), false, Accounts, fetch)
         .unwrap();
     let requests = requests.into_inner().unwrap();
     assert_eq!(requests.iter().filter(|q| **q == Query::List).count(), 2);
@@ -214,23 +215,29 @@ fn unavailable_account_waits_for_the_next_refresh_and_coalesces_requests() {
         2
     );
     let shared = session
-        .snapshot_with(now, start, false, |_, _, _| unreachable!())
+        .snapshot_with(now, start, false, Accounts, |_, _, _| unreachable!())
         .unwrap();
     assert_eq!(
         snapshot.accounts[0].account_ref,
         shared.accounts[0].account_ref
     );
     assert!(session
-        .snapshot_with(now + 1, start, false, |_, _, _| unreachable!())
+        .snapshot_with(now + 1, start, false, Accounts, |_, _, _| unreachable!())
         .is_err());
     session.assets.previous = None;
     let revoked = Failure::new("BROKER", "REVOKED_TOKEN");
     assert!(session
-        .snapshot_with(now, Instant::now(), false, |_, _, _| Err(revoked))
+        .snapshot_with(now, Instant::now(), false, Accounts, |_, _, _| Err(revoked))
         .is_err());
     assert!(session.info().is_none() && session.assets.previous.is_none());
     assert!(session
-        .snapshot_with(now, Instant::now(), false, |_, _, _| unreachable!())
+        .snapshot_with(
+            now,
+            Instant::now(),
+            false,
+            Accounts,
+            |_, _, _| unreachable!()
+        )
         .is_err());
 }
 
@@ -282,7 +289,13 @@ fn no_substitution_on_missing_or_restricted_account_data() {
     ));
     let (mut session, issued_at) = connected();
     session.assets.exchange_retry = Some((Instant::now(), Duration::from_secs(30)));
-    let result = session.snapshot_with(issued_at, Instant::now(), false, |_, _, _| unreachable!());
+    let result = session.snapshot_with(
+        issued_at,
+        Instant::now(),
+        false,
+        Accounts,
+        |_, _, _| unreachable!(),
+    );
     assert!(matches!(result, Err(LIMITED)));
     assert!(session.retry_after.is_none());
     assert!(session.info().is_some());
@@ -317,7 +330,7 @@ fn login_list_is_shared_and_groups_overlap_without_bursting() {
     let both_started = Condvar::new();
     let start = Instant::now();
     let snapshot = session
-        .snapshot_with(id, start, true, |builder, _, receipt| {
+        .snapshot_with(id, start, true, Home, |builder, _, receipt| {
             receipt.unwrap().head(200, &Default::default());
             let q = query(builder);
             assert_ne!(q, Query::List);
@@ -354,7 +367,7 @@ fn login_list_is_shared_and_groups_overlap_without_bursting() {
             if path == "/api/v1/accounts" {
                 "auth"
             } else {
-                "accounts"
+                "home"
             }
         );
         let sequence = &e["request"]["headers"]["account-sequence"];
@@ -424,12 +437,12 @@ fn login_list_is_shared_and_groups_overlap_without_bursting() {
         .unwrap();
     cached.fetched_at = snapshot.fetched_at - 15_000;
     let revisit = session
-        .snapshot_with(id, Instant::now(), true, |_, _, _| unreachable!())
+        .snapshot_with(id, Instant::now(), true, Accounts, |_, _, _| unreachable!())
         .unwrap();
     assert_eq!(revisit.fetched_at, snapshot.fetched_at - 15_000);
     assert_eq!(session.account_traces(id, false).unwrap().entries.len(), 8);
     session
-        .snapshot_with(id, Instant::now(), false, |builder, _, _| {
+        .snapshot_with(id, Instant::now(), false, Accounts, |builder, _, _| {
             let q = query(builder);
             assert_ne!(q, Query::List);
             example(q)
@@ -438,7 +451,7 @@ fn login_list_is_shared_and_groups_overlap_without_bursting() {
     session.assets.listing.as_mut().unwrap().0 = SystemTime::now() - LIST_TTL;
     let count = std::sync::atomic::AtomicUsize::new(0);
     let refreshed = session
-        .snapshot_with(id, Instant::now(), true, |builder, _, _| {
+        .snapshot_with(id, Instant::now(), true, Accounts, |builder, _, _| {
             let q = query(builder);
             if q == Query::List {
                 count.fetch_add(1, Ordering::Relaxed);
@@ -502,7 +515,7 @@ fn changed_sequences_drop_cached_accounts_without_retry() {
     let list_calls = AtomicUsize::new(0);
     let invalid = broker_error(400, &json!({"error":{"code":"INVALID_ACCOUNT_SEQ"}}));
     assert_eq!(invalid, UNAVAILABLE);
-    let result = session.snapshot_with(id, Instant::now(), true, |builder, _, _| {
+    let result = session.snapshot_with(id, Instant::now(), true, Accounts, |builder, _, _| {
         let q = query(builder);
         match q {
             Query::List => {
@@ -526,7 +539,7 @@ fn rate_limit_is_local_to_the_affected_group() {
         .install_list(example(Query::List).unwrap())
         .unwrap();
     let result = session
-        .snapshot_with(id, Instant::now(), true, |builder, retry, _| {
+        .snapshot_with(id, Instant::now(), true, Accounts, |builder, retry, _| {
             let q = query(builder);
             if q == Query::Buy(2) {
                 *retry = Some((Instant::now(), Duration::from_secs(30)));

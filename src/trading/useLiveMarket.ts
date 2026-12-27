@@ -1,7 +1,16 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { marketRead, marketRates } from '../desktop'
 import { type Directory, type NamedStock } from './model'
-import { pairOf, prices, quoteInterval, type Depth, type Quote, type Stats, type MarketRates } from './quotes'
+import {
+  pairOf,
+  prices,
+  stockInterval,
+  watchInterval,
+  type Depth,
+  type Quote,
+  type Stats,
+  type MarketRates,
+} from './quotes'
 import { usePolling } from './usePolling'
 import type { StockTab } from './useTradingTabs'
 import { useWatch } from './Watch'
@@ -42,7 +51,8 @@ export function useLiveMarket(
     active && issuedAt !== undefined && names.length
       ? JSON.stringify([issuedAt, page, ...names.map((n) => n.key).sort()])
       : undefined
-  const timer = usePolling(key, quoteInterval, async (stopped) => {
+  const interval = page === 'watch' ? watchInterval : stockInterval
+  const timer = usePolling(key, interval, async (stopped) => {
     if (issuedAt === undefined) return
     const previous = cache.get(page)
     const id = item && pairOf(item.info)

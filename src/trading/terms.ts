@@ -12,6 +12,7 @@ export const terms = Object.freeze({
   stockTab: '종목 탭',
   holdings: '보유 수량',
   averagePrice: '평균 단가',
+  investment: '투자 금액',
   valuation: '평가 금액',
   unrealized: '평가손익',
   returnRate: '수익률',

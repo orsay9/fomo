@@ -1,0 +1,156 @@
+import { money, num, rate, round, stockMoney, type InstrumentInfo } from './model'
+
+export const countries = ['kr', 'us'] as const
+export type Region = (typeof countries)[number]
+export type Scope = 'all' | Region
+export const regions = { kr: '한국', us: '미국' } as const
+
+export interface Holding {
+  info: InstrumentInfo
+  region: Region
+  quantity: bigint
+  price: bigint | null
+  investment: bigint
+  value: bigint | null
+  gain: bigint | null
+  change: bigint | null
+  fx: bigint
+  status?: string
+}
+
+type Format = (amount: bigint, places?: number) => string
+// 도넛 안에서만 큰 금액의 단위를 줄인다.
+function compact(n: bigint, scale: bigint, dollars: boolean, exact: string, format: Format) {
+  if (n < (dollars ? 1_000_000n : 100_000_000n) * scale) return exact
+  const large = n >= (dollars ? 100_000_000n : 1_000_000_000_000n) * scale
+  const unit = (large ? 100_000_000n : 10_000n) * (dollars ? 1n : 10_000n)
+  const suffix = dollars ? (large ? '억 달러' : '만 달러') : large ? '조 원' : '억 원'
+  const step = (unit * scale) / 100n
+  return (n % step ? '약 ' : '') + format((n / step) * (scale / 100n)) + suffix
+}
+
+export function portfolioMetrics(scale: bigint, format: Format, converted: boolean) {
+  const square = scale * scale
+  // 표시 금액은 보유 자산 표와 같이 계좌·종목별로 환산한다.
+  // 손익률은 표시 통화나 원 단위 반올림에 영향받지 않게 별도로 누적한다.
+  function performance<S extends Scope>(rows: Holding[], scope: S) {
+    const dollars = scope === 'us' && !converted
+    let cost = 0n,
+      market = 0n,
+      won = 0n,
+      gain = 0n
+    let pricedCost = 0n,
+      pricedGain = 0n,
+      priced = 0
+    let missing = false
+    for (const r of rows) {
+      const foreign = r.region === 'us'
+      const toWon = (n: bigint) => (foreign ? round(n * r.fx, square) * scale : n)
+      const display = (n: bigint) => (dollars ? n : toWon(n))
+      cost += display(r.investment)
+      if (r.value === null) continue
+      priced++
+      won += toWon(r.value)
+      market += display(r.value)
+      if (r.gain === null) missing = true
+      else {
+        gain += display(r.gain)
+        pricedGain += r.gain * r.fx
+        pricedCost += r.investment * r.fx
+      }
+    }
+    const available = !missing && priced > 0
+    const valuation = !priced && rows.length ? '—' : stockMoney(market, scale, dollars, 'amount')
+    return {
+      scope,
+      won,
+      valuation,
+      count: rows.length,
+      priced,
+      compact: compact(market, scale, dollars, valuation, format),
+      investment: stockMoney(cost, scale, dollars, 'investment'),
+      gain: available ? stockMoney(gain, scale, dollars, 'change') : '—',
+      direction: available ? pricedGain : 0n,
+      change: available && pricedCost > 0n ? round(pricedGain * scale, pricedCost) : null,
+      percent: available ? rate(pricedGain, pricedCost) : '—',
+    }
+  }
+
+  function breakdown(rows: Holding[]) {
+    return {
+      all: performance(rows, 'all'),
+      kr: performance(
+        rows.filter((r) => r.region === 'kr'),
+        'kr',
+      ),
+      us: performance(
+        rows.filter((r) => r.region === 'us'),
+        'us',
+      ),
+    }
+  }
+
+  function combine(rows: Holding[]) {
+    const groups = new Map<string, Holding[]>()
+    for (const r of rows) {
+      const group = groups.get(r.info.key)
+      if (group) group.push(r)
+      else groups.set(r.info.key, [r])
+    }
+    return Array.from(groups.values(), (group) => {
+      const { info, region } = group[0]
+      const result = performance(group, region)
+      let quantity = 0n,
+        pricedQuantity = 0n,
+        priceSum = 0n
+      let last: bigint | null = null
+      for (const r of group) {
+        quantity += r.quantity
+        if (r.price !== null) {
+          last = r.price
+          priceSum += r.price * r.fx * r.quantity
+          pricedQuantity += r.quantity
+        }
+      }
+      const priceKey = pricedQuantity ? round(priceSum, pricedQuantity) : null
+      const price =
+        last === null || priceKey === null
+          ? '—'
+          : region === 'us' && converted
+            ? money(round(priceKey, square))
+            : stockMoney(last, scale, region === 'us', 'price')
+      const change = group.length === 1 ? group[0].change : result.change
+      const percent =
+        group.length === 1
+          ? change === null
+            ? '—'
+            : (change > 0n ? '+' : '') + format(change * 100n, 2) + '%'
+          : result.percent
+      const value = result.priced ? result.won : null
+      const keys = { name: info.name, weight: value, quantity, price: priceKey, value, change }
+      return {
+        ...result,
+        info,
+        region,
+        keys,
+        price,
+        change,
+        percent,
+        quantity: format(quantity) + '주',
+        status:
+          result.priced < group.length
+            ? result.priced
+              ? '일부 평가 불가'
+              : '평가 불가'
+            : group.find((r) => r.status)?.status,
+      }
+    })
+  }
+  return { breakdown, combine }
+}
+
+export function portion(value: bigint, total: bigint) {
+  if (!total) return '—'
+  const p = round(value * 10000n, total)
+  return num(p / 100n) + '.' + String(p % 100n).padStart(2, '0') + '%'
+}

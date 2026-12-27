@@ -13,7 +13,7 @@ use security_framework::{
 use security_framework_sys::base::{errSecAuthFailed, errSecDuplicateItem, errSecItemNotFound};
 use serde::Serialize;
 use std::sync::{LazyLock, Mutex};
-use tauri::{Emitter, Manager, Url, WebviewWindow};
+use tauri::{Emitter, Manager, WebviewWindow};
 use zeroize::Zeroizing;
 
 const SERVICE: &str = "local.fomo.macos.kakaopaysec.openapi";
@@ -163,19 +163,6 @@ fn execute(store: &mut impl Store, current: &mut u64, request: Request) -> Resul
     })
 }
 
-fn trusted_page(url: &Url, dev_url: Option<&Url>) -> bool {
-    if !matches!(url.path(), "/" | "/index.html") {
-        return false;
-    }
-    // 번들에도 devUrl 설정이 남는다. 화면을 실제로 제공하는 Tauri의 판정을 따른다.
-    if tauri::is_dev() {
-        url.host_str() == Some("127.0.0.1")
-            && dev_url.is_some_and(|dev| url.origin() == dev.origin())
-    } else {
-        url.scheme() == "tauri" && url.host_str() == Some("localhost") && url.port().is_none()
-    }
-}
-
 // 로컬 개발 스크립트에서만 추가 암호 확인을 생략한다. 배포 프로필은 항상 인증한다.
 const LOCAL_DEVELOPMENT: bool = cfg!(all(
     fomo_debug_profile,
@@ -297,11 +284,7 @@ async fn auth_task<T: Send + 'static>(
     window: WebviewWindow,
     task: impl FnOnce(&mut Auth) -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    crate::check_window(&window)?;
-    let dev_url = window.config().build.dev_url.as_ref();
-    if !window.url().is_ok_and(|url| trusted_page(&url, dev_url)) {
-        return Err(Failure::new("FORBIDDEN", "INVALID_WINDOW"));
-    }
+    crate::check_app_page(&window)?;
     // 키 교체와 발급·조회는 모든 창에서 한 번에 한 작업만 수행한다.
     static AUTH: LazyLock<Mutex<Auth>> = LazyLock::new(Default::default);
     tauri::async_runtime::spawn_blocking(move || {
@@ -460,10 +443,12 @@ pub async fn account_snapshot(
     window: WebviewWindow,
     issued_at: u64,
     reuse: bool,
+    screen: broker::accounts::AccountScreen,
 ) -> Result<broker::accounts::Snapshot> {
     let requested = std::time::Instant::now();
     auth_task(window, move |auth| {
-        auth.session.account_snapshot(issued_at, requested, reuse)
+        auth.session
+            .account_snapshot(issued_at, requested, reuse, screen)
     })
     .await
 }
@@ -525,6 +510,8 @@ pub async fn credential_delete(window: WebviewWindow, revision: u64) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::trusted_page;
+    use tauri::Url;
     use uuid::Uuid;
 
     #[test]

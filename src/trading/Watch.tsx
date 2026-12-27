@@ -383,12 +383,11 @@ export function Watchlist({
         </>
       )
     const us = entry.info.region === 'US'
-    const label = (n: bigint, signed = false) => quoteText(n, us, signed)
     const diff = fixed(quote.change)
     return (
       <>
-        <b>{label(fixed(quote.price))}</b>
-        <span className={tint(diff)}>{label(diff, true)}</span>
+        <b>{quoteText(fixed(quote.price), us)}</b>
+        <span className={tint(diff)}>{quoteText(diff, us, 'change')}</span>
         <b className={tint(diff)}>{percent(quote.rate)}</b>
       </>
     )

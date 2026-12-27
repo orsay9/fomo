@@ -63,8 +63,9 @@ export const columns = [
   ['quantity', terms.holdings],
   ['average', terms.averagePrice],
   ['price', '현재가'],
+  ['investment', terms.investment],
   ['value', terms.valuation],
-  ['pnl', terms.unrealized],
+  ['gain', terms.unrealized],
   ['change', terms.returnRate],
 ]
 type Row = ReturnType<typeof holding>
@@ -80,8 +81,10 @@ function sorted(rows: Row[], sort: Sort, applied: bigint) {
       case 'price':
         return krw(r.s.price, r.s, applied)
       case 'average':
+      case 'investment':
+      case 'gain':
+        return krw(r.pnl, r.s, applied)
       case 'value':
-      case 'pnl':
         return krw(r[sort.key], r.s, applied)
       default:
         return 0n
@@ -127,11 +130,12 @@ interface AccountPanelProps {
   live?: boolean
   name?: string
   accountNumber?: string
+  details?: ReactNode
   funds: ReactNode
   children: ReactNode
 }
 
-export function AccountPanel({ live, name, accountNumber, funds, children }: AccountPanelProps) {
+export function AccountPanel({ live, name, accountNumber, funds, details, children }: AccountPanelProps) {
   return (
     <section
       className={'sheet positions' + (live ? ' live-positions' : '')}
@@ -146,7 +150,8 @@ export function AccountPanel({ live, name, accountNumber, funds, children }: Acc
         </h2>
         {funds}
       </div>
-      <div className="account-body">{children}</div>
+      {details}
+      {children && <div className="account-body">{children}</div>}
     </section>
   )
 }
@@ -210,7 +215,7 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
             }}
           />
         </div>
-        {sorted(rows, sort, applied).map(({ s, quantity, average, value: v, pnl }) => (
+        {sorted(rows, sort, applied).map(({ s, quantity, average, investment, value: v, pnl }) => (
           <button
             className="holding-row"
             data-action="holding"
@@ -223,6 +228,7 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
             <span>{num(quantity)}주</span>
             <span>{displayAmount(average, s, applied, unit.converted)}</span>
             <span>{displayAmount(s.price, s, applied, unit.converted)}</span>
+            <span>{displayAmount(investment, s, applied, unit.converted)}</span>
             <b>{displayAmount(v, s, applied, unit.converted)}</b>
             <span className={tint(pnl)}>{displayAmount(pnl, s, applied, unit.converted, true)}</span>
             <b className={tint(pnl)}>{rate(s.price - average, average)}</b>

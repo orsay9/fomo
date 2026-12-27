@@ -1,5 +1,5 @@
 import { useState, useLayoutEffect } from 'react'
-import { accountSnapshot, type TokenSession } from '../desktop'
+import { accountSnapshot, type AccountScreen, type TokenSession } from '../desktop'
 import type { LiveSnapshot } from './live'
 import { connectionErrors } from './Authentication'
 import { accountInterval } from './quotes'
@@ -11,19 +11,23 @@ interface State {
   error?: string
 }
 
-export function useLiveAccounts(active: boolean, session: TokenSession | null, sync: () => Promise<void>) {
+export function useLiveAccounts(
+  screen: AccountScreen | undefined,
+  session: TokenSession | null,
+  sync: () => Promise<void>,
+) {
   const issuedAt = session?.scope === 'openapi:read' ? session.issuedAt : undefined
   const [state, set] = useState<State>()
   useLayoutEffect(() => {
     set(undefined)
   }, [issuedAt])
   const timer = usePolling(
-    active && issuedAt !== undefined ? String(issuedAt) : undefined,
+    screen && issuedAt !== undefined ? `${screen}:${issuedAt}` : undefined,
     accountInterval,
     async (stopped) => {
-      if (issuedAt === undefined) return
+      if (!screen || issuedAt === undefined) return
       try {
-        const view = await accountSnapshot(issuedAt, false)
+        const view = await accountSnapshot(issuedAt, false, screen)
         if (!stopped()) set({ issuedAt, view })
       } catch (e) {
         if (stopped()) return

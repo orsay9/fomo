@@ -11,7 +11,9 @@ fomo는 개인 Mac에서 국내·미국 주식을 함께 다루는 앱이다. �
 
 ![🫧 fomo 삼성전자 조회 화면 예시](reference/app/live-stock.png)
 
-[종목 데이터](reference/app/instrument-data.png) · [자동완성](reference/app/live-search.png) · [미국 주식의 빈 호가](reference/app/live-no-book.png) · [관심 종목](reference/app/live-watch.png) · [보유 자산](reference/app/account-layout.png) · [갱신 주기](reference/app/poll-help.png)
+[홈](reference/app/home.png) · [보유 자산](reference/app/portfolio.png) · [종목 데이터](reference/app/instrument-data.png) · [자동완성](reference/app/live-search.png) · [미국 주식의 빈 호가](reference/app/live-no-book.png) · [관심 종목](reference/app/live-watch.png) · [갱신 주기](reference/app/poll-help.png)
+
+상단 **fomo → 오픈소스 라이선스**에서 [원문](reference/app/licenses.png)을 읽을 수 있다. 종목 화면 아래의 [차트 출처](reference/app/chart-credit.png)에서 TradingView 공식 사이트를 기본 브라우저로 연다.
 
 **회귀 테스트용 모의투자 화면**
 
@@ -37,6 +39,8 @@ macOS 14 이상에서 [처음 설치](docs/development.md#처음-설치)와 [개
 
 **종목**을 누르면 거래소별 목록 기준일과 갱신 시각을 보고 한국·미국 목록을 직접 갱신할 수 있다. [저장된 종목](docs/UI.md#종목-데이터와-시세)을 이름이나 코드로 찾아 탭을 연다. 새로고침 옆 카운트다운을 누르면 기능별 갱신 주기가 보인다.
 
+홈에서 도넛의 국가를 선택하면 [종목별 비중](reference/app/home-us.png)이 표시된다. 가운데를 누르면 전체로 돌아간다. [보유 자산](reference/app/portfolio-detail.png)에서는 계좌별로 한국과 미국의 투자 금액·평가 금액·평가손익·수익률을 비교한다.
+
 [관심 종목](reference/app/live-watch.png)은 [행 왼쪽 손잡이](reference/app/watch-drag.png)를 끌거나 열 제목을 눌러 정렬한다. 그룹과 정렬은 다음 실행에도 유지된다. [보유 자산](reference/app/live-accounts.png)에서 종목명을 누르면 시세 탭이 열린다. [추정예수금](reference/app/live-us-day3.png)의 정보 버튼으로 일자별 금액을 확인한다.
 
 하단 [API 트레이스](reference/app/account-trace.png)의 [실계좌 기록](docs/engine.md#실계좌-트레이스)은 이 Mac에 암호화해 저장한다. 호출한 화면별로 필터링하고 [호가와 일봉](reference/app/market-trace.png) 요청까지 확인할 수 있다.
@@ -47,7 +51,7 @@ macOS 14 이상에서 [처음 설치](docs/development.md#처음-설치)와 [개
 
 [앱 화면](reference/app)은 WebKit에서 앱의 React 모듈을 합성 응답으로 실행해 캡처했다. 시스템 창 버튼은 포함되지 않는다. 기본 창은 재실행 시 [저장한 조회 위치](docs/engine.md#작업-공간-저장)로 돌아간다.
 
-[미국 종목](reference/app/live-no-book.png)과 [보유 자산](reference/app/live-accounts.png) 상단에서 고시환율과 달러 매수·매도 적용환율을 확인한다. 원화환산을 선택하면 미국 주식과 달러 보유 현금이 함께 전환된다. 계산 기준은 [환율과 통화 표시](docs/UI.md#환율과-통화-표시)를 따른다.
+[미국 종목](reference/app/live-no-book.png)과 [보유 자산](reference/app/live-accounts.png) 상단에서 고시환율과 달러 매수·매도 적용환율을 확인한다. 홈과 보유 자산의 `$ → ₩` 버튼으로 미국 주식과 달러 보유 현금의 표시 통화를 함께 바꾼다. 계산 기준은 [환율과 통화 표시](docs/UI.md#환율과-통화-표시)를 따른다.
 
 ### 모의 주문 회귀 테스트
 
@@ -56,6 +60,8 @@ macOS 14 이상에서 [처음 설치](docs/development.md#처음-설치)와 [개
 매수 화면에서 [주문 가능 금액 옆 안내 아이콘](reference/app/buying-power.png)에 마우스를 올리면 통합증거금 설명이 나온다. 주문 상세의 [주문 트레이스](reference/app/order-trace.png)와 하단의 [API 트레이스](reference/app/trace.png)에서 왼쪽 기록을 선택하면 오른쪽에 요청과 응답이 함께 보인다. [모의 트레이스](docs/engine.md#모의-트레이스)는 앱을 다시 열어도 남는다.
 
 ### 오프라인 시안
+
+[홈 대시보드 시안](reference/home/index.html) 하단에서 예시 잔고 규모를 바꿔 볼 수 있다. [기본](reference/home/screens/all.png) · [1,000억대](reference/home/screens/large.png) · [미국](reference/home/screens/us.png) · [한국 다크 모드](reference/home/screens/kr-dark.png) · [최소 창 원화 환산](reference/home/screens/compact.png)
 
 [확정한 HTS 시안](reference/hts/index.html)은 폴더 안의 `index.html`을 브라우저로 열어 확인한다. [검수 기준](docs/UI.md#종목-탭-시안)에 따라 아래 시안과 앱의 화면을 비교할 수 있다.
 

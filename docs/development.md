@@ -70,6 +70,16 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom
 cargo test --locked --release --manifest-path src-tauri/Cargo.toml --features local-development,tauri/custom-protocol credentials::tests
 ```
 
+## 배포 후보
+
+[배포판 암호 확인](#인증-테스트)과 [버전 교체](#버전-교체와-복구)를 먼저 검증한다. 현재 Mac의 아키텍처로 개발 서명 예외 없이 빌드한다.
+
+```sh
+pnpm tauri build --bundles app -- --locked
+```
+
+`src-tauri/target/release/bundle/macos/fomo.app`의 버전과 식별자를 확인한다. `Contents/Resources/licenses`에는 [차트 출처](UI.md#차트-출처와-외부-링크)와 [Apache 2.0 원문](https://www.apache.org/licenses/LICENSE-2.0#redistribution), fancy-canvas 라이선스를 동봉한다. 로컬 임시 서명 후 ZIP을 만들고 다시 풀어 서명·리소스와 SHA-256을 검증한다. 임시 서명은 Apple Developer ID 서명·공증과 구분하며, 공개 전 다운로드한 앱의 실행과 암호 확인을 검수한다.
+
 ## 버전 교체와 복구
 
 앱을 완전히 종료하고 기존 앱만 교체한다. 설치 경로 밖의 [설정과 백업](engine.md#작업-공간-저장)은 유지한다. 기존 개발 서버에서만 관심 종목을 사용했다면 새 코드로 같은 개발 주소에서 한 번 실행해 설정을 먼저 이전한다. 이전이 끝나면 개발 앱과 배포 앱 모두 같은 사용자 DB를 쓴다.

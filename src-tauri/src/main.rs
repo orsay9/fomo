@@ -3,6 +3,8 @@ mod broker;
 #[cfg(target_os = "macos")]
 mod credentials;
 mod domain;
+#[cfg(target_os = "macos")]
+mod links;
 mod storage;
 
 use domain::market::{Chart, InstrumentId, Market, Subscription, Workspace};
@@ -28,6 +30,30 @@ fn check_window(window: &WebviewWindow) -> Result<()> {
     } else {
         Err(Failure::new("FORBIDDEN", "INVALID_WINDOW"))
     }
+}
+
+#[cfg(target_os = "macos")]
+fn trusted_page(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool {
+    if !matches!(url.path(), "/" | "/index.html") {
+        return false;
+    }
+    // 번들에도 devUrl 설정이 남는다. 화면을 실제로 제공하는 Tauri의 판정을 따른다.
+    if tauri::is_dev() {
+        url.host_str() == Some("127.0.0.1")
+            && dev_url.is_some_and(|dev| url.origin() == dev.origin())
+    } else {
+        url.scheme() == "tauri" && url.host_str() == Some("localhost") && url.port().is_none()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn check_app_page(window: &WebviewWindow) -> Result<()> {
+    check_window(window)?;
+    let dev_url = window.config().build.dev_url.as_ref();
+    if !window.url().is_ok_and(|url| trusted_page(&url, dev_url)) {
+        return Err(Failure::new("FORBIDDEN", "INVALID_WINDOW"));
+    }
+    Ok(())
 }
 
 struct Core(Mutex<Result<Market>>);
@@ -314,6 +340,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            links::open_external_link,
             #[cfg(target_os = "macos")]
             credentials::credential_status,
             #[cfg(target_os = "macos")]

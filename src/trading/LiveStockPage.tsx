@@ -31,7 +31,8 @@ export function LiveStockPage({
   const depth = data?.depth
   const book = depth?.levels.map((l) => ({ ...l, price: fixed(l.price), size: fixed(l.quantity) }))
   const stats = data?.stats
-  const money = (v?: string | null) => (v ? quoteText(fixed(v), us) : '—')
+  const money = (v?: string | null, field: 'price' | 'amount' = 'price') =>
+    v ? quoteText(fixed(v), us, field) : '—'
   const metrics = [
     ['시가', money(stats?.open), ''],
     ['고가', money(stats?.high), 'up'],
@@ -45,7 +46,7 @@ export function LiveStockPage({
     ['시장', info.market],
     ['종목 유형', security === 'STOCK' ? '주식' : (security ?? '—')],
     ...(leveraged ? [[multiplier < 0n ? '인버스' : '레버리지', amount(multiplier) + '배']] : []),
-    ['거래대금', money(stats?.value)],
+    ['거래대금', money(stats?.value, 'amount')],
   ]
   return (
     <>
@@ -62,7 +63,7 @@ export function LiveStockPage({
             <strong>{money(q?.price)}</strong>
             <span className={tint(change ?? 0n)}>
               {q
-                ? '전일 대비　' + quoteText(change!, us, true) + ' (' + percent(q.rate) + ')'
+                ? '전일 대비　' + quoteText(change!, us, 'change') + ' (' + percent(q.rate) + ')'
                 : q === null
                   ? '시세 없음'
                   : data?.error

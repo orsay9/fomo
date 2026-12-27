@@ -1791,13 +1791,13 @@ test('UI-13 호가 잔량은 매도·매수 막대와 같은 색 계열이고 �
   }
 })
 
-async function openAuthentication(p: Page, query = '') {
+async function openAuthentication(p: Page, query = '', visitHome = true) {
   await p.goto('/tests/' + query)
   if (['?token-error', '?token-client', '?token-password'].includes(query))
     return p.getByRole('dialog', { name: '카카오페이증권 인증' })
   await expect(p.locator('.stock-tab.chosen')).toBeVisible()
   await expect(button(p, '인증')).toBeVisible()
-  await button(p, '홈').click()
+  if (visitHome) await button(p, '홈').click()
   await button(p, '인증').click()
   return p.getByRole('dialog', { name: '카카오페이증권 인증' })
 }
@@ -2150,7 +2150,7 @@ const liveCount = (p: Page) =>
   p.evaluate(() => Reflect.get(window, 'commands').filter((s: string) => s === 'account_snapshot').length)
 
 async function openLive(p: Page, query = '?token-read') {
-  const dialog = await openAuthentication(p, query)
+  const dialog = await openAuthentication(p, query, false)
   await expect(dialog.locator('.token-details')).toContainText('조회 전용')
   await p.keyboard.press('Escape')
   expect(await liveCount(p)).toBe(0)
@@ -2200,7 +2200,10 @@ test('UI-38 빈 계좌와 잔고가 있는 계좌는 창 높이에 관계없이 
   page: p,
 }) => {
   await openLive(p, '?token-layout')
-  await expect(p.locator('.positions').first().locator('.empty')).toHaveText('보유 종목이 없습니다')
+  const empty = p.locator('.positions').first()
+  await expect(empty.locator('.panel-head')).toBeVisible()
+  await expect(empty.locator('.empty, .account-body, .countries')).toHaveCount(0)
+  await expect(empty).not.toContainText('보유 종목이 없습니다')
   await expect(p.locator('.positions').last().locator('.instrument-label')).toHaveCount(2)
   for (const [width, height] of [
     [1180, 740],
@@ -2209,15 +2212,11 @@ test('UI-38 빈 계좌와 잔고가 있는 계좌는 창 높이에 관계없이 
   ]) {
     await p.setViewportSize({ width, height })
     await checkBalanceLayout(p)
-    const first = p.locator('.positions').first()
-    const header = first.locator('.panel-head')
-    const expanded = await header.boundingBox()
-    const body = first.locator('.account-body')
-    await body.evaluate((el) => el.setAttribute('hidden', ''))
+    const header = empty.locator('.panel-head')
+    expect((await empty.boundingBox())!.height).toBeLessThanOrEqual((await header.boundingBox())!.height + 2)
     await expect(header.locator('.account-number')).toBeVisible()
-    await expect(header.locator('.funds')).toBeVisible()
-    expect(await header.boundingBox()).toEqual(expanded)
-    await body.evaluate((el) => el.removeAttribute('hidden'))
+    await expect(header.locator('.asset-summary')).toBeVisible()
+    await expect(header.locator('.figure')).toHaveText(['0원', '3,000,000원'])
     if (width === 1320 && process.env.FOMO_CAPTURE_DIR)
       await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/account-layout.png' })
   }
@@ -2236,12 +2235,10 @@ test('UI-39 공통 도구는 구분선 양옆 간격이 같고 갱신 시각에 
     let right
     for (const tab of ['보유 자산', '관심 종목', '홈', '삼성전자']) {
       await button(p, tab).click()
-      if (tab === '홈') await expect(p.getByRole('timer')).toHaveText('—')
-      else
-        await expect(p.locator('.refresh-countdown circle').last()).toHaveAttribute(
-          'pathLength',
-          tab === '보유 자산' ? '60' : '10',
-        )
+      await expect(p.locator('.refresh-countdown circle').last()).toHaveAttribute(
+        'pathLength',
+        tab === '삼성전자' ? '10' : '60',
+      )
       const { gaps, lines, blank, inside, edge } = await p.locator('nav').evaluate((nav) => {
         const boxes = (selector: string) =>
           [...nav.querySelectorAll(selector)].map((el) => el.getBoundingClientRect())
@@ -2317,7 +2314,7 @@ test('UI-47 보유 자산은 전체와 계좌별 최저 추정예수금과 평�
   await expect(top.locator('.estimate > strong')).toHaveText('5,998,271원')
   await expect(top.locator('.dollars b')).toHaveText('$24.1234')
   await expect(top.locator('.valuation strong')).toHaveText('1,956,403원')
-  await expect(top.locator('.countries b')).toHaveText(['1,800,000원', '$112.50'])
+  await expect(top.locator('.countries tbody td:nth-child(3)')).toHaveText(['1,800,000원', '$112.50'])
   await expect(p.locator('.positions .valuation strong')).toHaveText(['1,800,000원', '156,403원'])
   await expect(p.locator('.positions .estimate > strong')).toHaveText(['3,000,000원', '2,998,271원'])
   const numbers = p.locator('.live-positions h2 .account-number')
@@ -2329,11 +2326,18 @@ test('UI-47 보유 자산은 전체와 계좌별 최저 추정예수금과 평�
         (el) =>
           el.scrollWidth <= el.clientWidth &&
           el.getBoundingClientRect().right <
-            el.closest('.panel-head')!.querySelector('.funds')!.getBoundingClientRect().left,
+            el.closest('.panel-head')!.querySelector('.asset-summary')!.getBoundingClientRect().left,
       ),
     ),
   ).toBe(true)
   await expect(rows.first()).toContainText('0.125주')
+  await expect(stock.locator('.holding-row.labels button')).toHaveText([
+    '보유 종목', '보유 수량', '평균 단가', '현재가', '투자 금액', '평가 금액', '평가손익', '수익률',
+  ])
+  const investment = '.holding-row:not(.labels) > :nth-child(5)'
+  await expect(p.locator('.live-positions').first().locator(investment)).toHaveText('1,650,002원')
+  await expect(rows.first().locator(':scope > :nth-child(5)')).toHaveText('$11.31')
+  await expect(rows.first().locator(':scope > :nth-child(6)')).toHaveText('$12.50')
   const workspace = JSON.stringify(await calls(p, 'workspace_save'))
   const tabs = await p.evaluate(() => sessionStorage.getItem('tabs') ?? '')
   for (const number of ['00000000001', '000-0000-0002', '000-00-000001', '000-00-000002']) {
@@ -2350,13 +2354,16 @@ test('UI-47 보유 자산은 전체와 계좌별 최저 추정예수금과 평�
   await expect(p.locator('.live-positions button[data-action=holding]')).toHaveCount(4)
   await expect(p.locator('.log-toggle')).toBeVisible()
   await captureLiveBalances(p, 'live-accounts')
+  await stock.getByRole('button', { name: '투자 금액 정렬' }).click()
+  await expect(stock.locator(investment)).toHaveText(['$110.00', '$11.31', '$0.00'])
   await stock.getByRole('button', { name: '평가 금액 정렬' }).click()
   await expect(rows.first()).toContainText('BRK.B')
   await expect(rows.last()).toContainText('평가 불가')
   await button(p, '원화환산').click()
   await expect(top.locator('.dollars b')).toHaveText('33,538원')
-  await expect(top.locator('.countries b').last()).toHaveText('156,403원')
-  await expect(p.locator('.accounts-page')).not.toContainText('$')
+  await expect(top.locator('.countries tbody td:nth-child(3)').last()).toHaveText('156,403원')
+  await expect(rows.filter({ hasText: 'QQQ' }).locator(':scope > :nth-child(5)')).toHaveText('15,727원')
+  await expect(p.locator('.accounts-page .sheet').filter({ hasText: '$' })).toHaveCount(0)
   await top.getByRole('button', { name: '일자별 추정예수금' }).hover()
   await expect(top.locator('.daily-deposit b')).toHaveText([
     '6,033,785원',
@@ -2396,11 +2403,11 @@ test('UI-29 환율과 D+3 누락 후 자동 복구, 다른 탭에서는 갱신 �
   await p.clock.fastForward(17000)
   await captureLiveBalances(p, 'live-regular-dark')
   await button(p, '원화환산').click()
-  await expect(p.locator('.account-overview .countries b').last()).toHaveText('157,556원')
+  await expect(p.locator('.account-overview .countries tbody td:nth-child(3)').last()).toHaveText('157,556원')
   await p.clock.fastForward(43500)
   await expect(p.locator('.exchange-rates')).toContainText('1,390.25원')
   await expect(days).toHaveCount(4)
-  await button(p, '홈').click()
+  await button(p, '관심 종목').click()
   await expect(p.locator('.refresh-countdown')).toBeVisible()
   await expect(p.locator('.refresh-countdown')).not.toHaveText('60s')
   await p.clock.fastForward(61000)
@@ -2448,7 +2455,7 @@ test('UI-29 재진입 시 마지막 자료를 유지하고 즉시 조회한 뒤 
   await expect(p.locator('.account-number')).toHaveCount(2)
   await expect(button(p, '새로고침')).toBeEnabled()
   const original = await p.locator('.refresh small').innerText()
-  await button(p, '홈').click()
+  await button(p, '관심 종목').click()
   await p.clock.fastForward(15000)
   await button(p, '보유 자산').click()
   await expect.poll(() => liveCount(p)).toBe(2)
@@ -2775,6 +2782,7 @@ test('UI-32 화면 태그와 필터, 계좌 목록 원문 복사와 양방향 �
   await expect(filter.locator('option')).toHaveText([
     '전체 화면',
     '인증',
+    '홈',
     '보유 자산',
     '관심 종목',
     '종목 정보',
@@ -2873,6 +2881,48 @@ test('UI-33 응답 제목에 HTTP 코드와 표준 명칭을 표시하고 양쪽
     }
     expect(new Set(colors.values()).size).toBe(3)
   }
+})
+
+test('UI-47 긴 금액은 행마다 같은 열에 한 줄로 표시하고 해당 계좌의 표만 스크롤한다', async ({ page: p }) => {
+  await p.setViewportSize({ width: 1180, height: 740 })
+  await openLive(p)
+  const body = p.locator('.live-positions .account-body').last()
+  await expect(body.locator('.holding-row')).toHaveCount(4)
+  const layout = await body.evaluate((el) => {
+    const [header, row, next] = el.querySelectorAll('.holding-row')
+    for (const cell of row.querySelectorAll(':scope > :not(:first-child)'))
+      cell.textContent = '$123,456,789,012,345.123456789'
+    const main = document.querySelector('main')!
+    const column = (element: Element) => element.children[4].getBoundingClientRect()
+    const cell = column(row)
+    return {
+      local: el.scrollWidth > el.clientWidth,
+      global: main.scrollWidth > main.clientWidth,
+      height: cell.height,
+      aligned: [header, next].every((other) => Math.abs(column(other).right - cell.right) < 1),
+      space: row.children[5].getBoundingClientRect().left - cell.right,
+    }
+  })
+  expect(layout.local).toBe(true)
+  expect(layout.global).toBe(false)
+  expect(layout.height).toBeLessThan(27)
+  expect(layout.aligned).toBe(true)
+  expect(layout.space).toBeGreaterThan(0)
+})
+
+test('UI-47 소수 수량과 평균 단가의 곱은 중간에 절사하지 않고 시세가 없어도 계산한다', async () => {
+  const { evaluate } = await import('../src/trading/live')
+  const { liveFixture } = await import('./accounts')
+  const data = liveFixture()
+  const unpriced = data.accounts[1].positions[1]
+  unpriced.quantity = '0.12345678'
+  unpriced.averagePurchasePrice = '98.765432'
+  const sort = { key: '', dir: 1 }
+  const original = evaluate(data, false).accounts[1].sorted(sort)[1]
+  expect(original.average).toBe('$98.76')
+  expect(original.investment).toBe('$12.19')
+  expect(original.value).toBe('—')
+  expect(evaluate(data, true).accounts[1].sorted(sort)[1].investment).toBe('16,952원')
 })
 
 test('UI-47 일자별 계좌 합계에서 최솟값을 구하고 결제 완료 잔액은 D+3까지 유지한다', async () => {

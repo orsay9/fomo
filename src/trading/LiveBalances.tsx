@@ -9,21 +9,30 @@ import { SortHeader } from './Watch'
 import { koreaDateTime } from './clock'
 import { evaluate, type LiveSnapshot } from './live'
 import { tint, unsorted, type Sort, type InstrumentInfo } from './model'
-
 import { fixedPages, terms } from './terms'
-import { InfoTip } from './InfoTip'
+import { PortfolioSummary, CountryDetails, type Summary } from './PortfolioSummary'
+import { Home, type HomeControls } from './Home'
+
 export const liveDefaults = { sorts: {} as Record<string, Sort> }
 interface Props extends Unit {
   openStock: (info: InstrumentInfo) => void
   view: LiveSnapshot
+  summary: ReturnType<typeof evaluate>
   state: typeof liveDefaults
   change: (next: typeof liveDefaults) => void
 }
 
-type LivePageProps = Omit<Props, 'view'> & { live: ReturnType<typeof useLiveAccounts> }
+type LivePageProps = Omit<Props, 'view' | 'summary'> & {
+  live: ReturnType<typeof useLiveAccounts>
+  home?: HomeControls
+}
 
-export function LiveBalancePage({ live, ...props }: LivePageProps) {
+export function LiveBalancePage({ live, home, ...props }: LivePageProps) {
   const auth = useAuthentication()
+  const summary = useMemo(
+    () => live.view && evaluate(live.view, props.converted),
+    [live.view, props.converted],
+  )
   if (!live.enabled && auth.registered !== undefined)
     return (
       <div className="blank">
@@ -38,8 +47,7 @@ export function LiveBalancePage({ live, ...props }: LivePageProps) {
         </button>
       </div>
     )
-  if (live.view) return <LiveBalances view={live.view} {...props} />
-  if (live.error)
+  if (!summary && live.error)
     return (
       <div className="blank">
         <Icon name="wallet" size={38} />
@@ -49,74 +57,18 @@ export function LiveBalancePage({ live, ...props }: LivePageProps) {
         </button>
       </div>
     )
+  if (live.view && !live.view.accounts.length)
+    return (
+      <div className="blank">
+        <Icon name="wallet" size={38} />
+        <h1>조회 가능한 계좌가 없습니다</h1>
+      </div>
+    )
+  if (home) return <Home {...home} summary={summary} converted={props.converted} toggle={props.toggle} />
+  if (live.view && summary) return <LiveBalances view={live.view} summary={summary} {...props} />
   return <LoadingBalances connecting={!live.enabled} count={auth.session?.accountCount ?? null} {...props} />
 }
 
-type Summary = ReturnType<typeof evaluate>['funds']
-function AssetSummary({ data, converted }: { data?: Summary; converted: boolean }) {
-  const placeholder = <span className="balance-placeholder" aria-hidden="true" />
-  return (
-    <div className="asset-summary">
-      <div className="valuation">
-        <span>잔고 {terms.valuation}</span>
-        <strong>{data?.valuation ?? placeholder}</strong>
-      </div>
-      <div className="estimate">
-        <div>
-          추정예수금
-          {data && (
-            <InfoTip label="일자별 추정예수금" autoFlip>
-              <strong>일자별 추정예수금</strong>
-              <div className="deposit-head">
-                <span>기준</span>
-                <span>한국</span>
-                <span>미국</span>
-                <span>추정예수금</span>
-              </div>
-              {data.daily.map((day, i) => (
-                <div key={i} className={'daily-deposit' + (day.lowest ? ' minimum' : '')}>
-                  <span>D+{i}</span>
-                  <small>{day.korea}</small>
-                  <small>{day.usa}</small>
-                  <b>{day.amount}</b>
-                </div>
-              ))}
-              <p>
-                결제일까지의 최솟값입니다. 먼저 결제가 끝난 통화는 마지막 잔액을 반영해요. 실제 출금 가능
-                금액과 다를 수 있어요.
-              </p>
-            </InfoTip>
-          )}
-        </div>
-        <strong>{data?.deposit ?? placeholder}</strong>
-      </div>
-      <div className="funds breakdown">
-        <div className="cash">
-          <span>보유 현금</span>
-          <div className="cash-unit">
-            <span>원화</span>
-            <b>{data?.krwCash ?? placeholder}</b>
-          </div>
-          <div className="cash-unit dollars">
-            <span>{converted ? '달러 환산' : '달러'}</span>
-            <b>{data?.dollarValue ?? placeholder}</b>
-          </div>
-        </div>
-        <div className="countries">
-          <span>잔고 평가</span>
-          <div>
-            <span>한국</span>
-            <b>{data?.domestic ?? placeholder}</b>
-          </div>
-          <div>
-            <span>미국</span>
-            <b>{data?.overseas ?? placeholder}</b>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 function AssetFrame({
   rates,
   data,
@@ -133,7 +85,8 @@ function AssetFrame({
         </div>
       </div>
       <section className="sheet account-overview">
-        <AssetSummary data={data} converted={unit.converted} />
+        <PortfolioSummary detailed data={data} converted={unit.converted} />
+        {data && <CountryDetails data={data} />}
       </section>
       <h2 className="balances-heading">{terms.byAccount}</h2>
       {children}
@@ -145,7 +98,7 @@ function LoadingBalances({
   connecting,
   converted,
   toggle,
-}: Omit<Props, 'view'> & { count: number | null; connecting: boolean }) {
+}: Omit<Props, 'view' | 'summary'> & { count: number | null; connecting: boolean }) {
   return (
     <AssetFrame
       converted={converted}
@@ -157,7 +110,7 @@ function LoadingBalances({
       }
     >
       {Array.from({ length: count ?? 1 }, (_, i) => (
-        <AccountPanel key={i} live funds={<AssetSummary converted={converted} />}>
+        <AccountPanel key={i} live funds={<PortfolioSummary detailed converted={converted} />}>
           <div className="holding-row labels">
             {columns.map(([key, label]) => (
               <span key={key}>{label}</span>
@@ -178,15 +131,7 @@ function LoadingBalances({
   )
 }
 
-function LiveBalances({ view, state, change, openStock, ...unit }: Props) {
-  const summary = useMemo(() => evaluate(view, unit.converted), [view, unit.converted])
-  if (!view.accounts.length)
-    return (
-      <div className="blank">
-        <Icon name="wallet" size={38} />
-        <h1>조회 가능한 계좌가 없습니다</h1>
-      </div>
-    )
+function LiveBalances({ view, summary, state, change, openStock, ...unit }: Props) {
   const reference = view.accounts.find((a) => a.isOpenapiOrderable)
   return (
     <AssetFrame
@@ -203,7 +148,7 @@ function LiveBalances({ view, state, change, openStock, ...unit }: Props) {
     >
       {summary.unpriced > 0 && (
         <p className="unpriced">
-          평가 금액이 없는 {summary.unpriced}개 종목은 잔고 평가 금액에서 제외했어요.
+          시세가 없는 잔고 {summary.unpriced}건은 투자 금액에만 포함하고 평가 금액과 손익 계산에서 제외했어요.
         </p>
       )}
       {summary.accounts.map(({ account, funds, sorted }) => {
@@ -215,11 +160,10 @@ function LiveBalances({ view, state, change, openStock, ...unit }: Props) {
             live
             name={account.name}
             accountNumber={account.accountNumber}
-            funds={<AssetSummary data={funds} converted={unit.converted} />}
+            details={<CountryDetails data={funds} />}
+            funds={<PortfolioSummary detailed data={funds} converted={unit.converted} />}
           >
-            {account.positions.length === 0 ? (
-              <p className="empty">보유 종목이 없습니다</p>
-            ) : (
+            {account.positions.length > 0 && (
               <>
                 <div className="holding-row labels">
                   <SortHeader
@@ -236,8 +180,9 @@ function LiveBalances({ view, state, change, openStock, ...unit }: Props) {
                     <span>{r.quantity}</span>
                     <span>{r.average}</span>
                     <span>{r.price}</span>
+                    <span>{r.investment}</span>
                     <b>{r.value}</b>
-                    <span className={tint(r.profit)}>{r.pnl}</span>
+                    <span className={tint(r.gain ?? 0n)}>{r.profit}</span>
                     <b className={tint(r.change ?? 0n)}>{r.percent}</b>
                   </div>
                 ))}

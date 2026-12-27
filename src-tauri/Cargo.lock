@@ -788,6 +788,7 @@ dependencies = [
  "form_urlencoded",
  "hyper",
  "native-tls",
+ "objc2-app-kit",
  "objc2-foundation",
  "reqwest",
  "ring",

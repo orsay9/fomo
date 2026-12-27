@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CandlestickSeries, createChart, HistogramSeries } from 'lightweight-charts'
 import { amount, fixed, quoteText } from './quotes'
 import { chart } from '../desktop'
-import { Modal, Icon } from '../shell/Controls'
+import { ExternalLink, Modal, Icon } from '../shell/Controls'
 import { rate, tint, rangeCodes, units, type Security, type Range, type Candle } from './model'
 import notice from '../../reference/hts/vendor/NOTICE?raw'
-import license from '../../reference/hts/vendor/LICENSE?raw'
-import canvasLicense from '../../reference/hts/vendor/fancy-canvas.LICENSE?raw'
+
+// NOTICE 앞 두 줄은 공식 출처 표기이며 뒤의 배포 정보는 번들에 함께 보관한다.
+const [chartName, attribution] = notice.split(/\r?\n/)
+const [copyright, website] = attribution.split(/ (?=https:\/\/)/)
 
 export type ChartCache = Map<string, { refresh: number; candles: Candle[] }>
 interface DailyChartProps {
@@ -120,7 +122,7 @@ function mountPlot(
       dateFormat: 'yyyy.MM.dd',
       priceFormatter: (n: number) =>
         onEdge
-          ? quoteText(BigInt(Math.round(n * 10000)), usd, false, false)
+          ? quoteText(BigInt(Math.round(n * 10000)), usd, 'price', false)
           : usd
             ? '$' + n.toFixed(2)
             : Math.round(n).toLocaleString('ko-KR'),
@@ -353,7 +355,7 @@ export function DailyPlot({
   }, [currentPrice, currency, tick, onEdge])
   const current =
     hover !== undefined && candles[hover] && hover !== candles.length - 1 ? candles[hover] : latest
-  const format = (price: string) => quoteText(fixed(price), item.us, false, false)
+  const format = (price: string) => quoteText(fixed(price), item.us, 'price', false)
   const description = `${candles[0].date} ~ ${last.date} · ${candles.length}개 일봉`
   return (
     <>
@@ -438,15 +440,11 @@ export function Credits() {
   const [open, show] = useState(false)
   return (
     <>
-      <button onClick={() => show(true)}>TradingView Lightweight Charts™</button>
+      <button onClick={() => show(true)}>{chartName}</button>
       {open && (
-        <Modal title="차트 라이선스" close={() => show(false)}>
-          <h2>
-            <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
-              TradingView Lightweight Charts™
-            </a>
-          </h2>
-          <pre className="license">{[notice, license, canvasLicense].join('\n')}</pre>
+        <Modal title={chartName} className="chart-credit" close={() => show(false)}>
+          <p>{copyright}</p>
+          <ExternalLink href={website} />
         </Modal>
       )}
     </>

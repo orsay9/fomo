@@ -1,9 +1,10 @@
-import { num, round, type Candle, type InstrumentInfo } from './model'
+import { num, round, stockMoney, type Candle, type InstrumentInfo } from './model'
 import { marketRead } from '../desktop'
 
 export const markets = { 한국: ['KOSPI', 'KOSDAQ'], 미국: ['NYSE', 'NASDAQ', 'AMEX'] } as const
 export const listingInterval = 86_400_000
-export const quoteInterval = 10_000
+export const stockInterval = 10_000
+export const watchInterval = 60_000
 export const accountInterval = 60_000
 
 export type Listing = {
@@ -60,9 +61,13 @@ export function amount(n: bigint, places = 0, sign = false) {
     .padEnd(places, '0')
   return (n < 0n ? '−' : sign && n > 0n ? '+' : '') + num(abs / 10000n) + (frac ? '.' + frac : '')
 }
-export function quoteText(n: bigint, us: boolean, sign = false, suffix = true) {
-  const prefix = n < 0n ? '−' : sign && n > 0n ? '+' : ''
-  return prefix + (us ? '$' : '') + amount(n < 0n ? -n : n, us ? 2 : 0) + (!us && suffix ? '원' : '')
+export function quoteText(
+  n: bigint,
+  us: boolean,
+  field: 'price' | 'change' | 'amount' = 'price',
+  suffix = true,
+) {
+  return stockMoney(n, 10000n, us, field, suffix)
 }
 export const percent = (rate: string) => amount(fixed(rate) * 100n, 2, true) + '%'
 

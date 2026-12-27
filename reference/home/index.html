@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' file:; style-src 'self' file: 'unsafe-inline'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <title>🫧 fomo · 홈 대시보드 시안</title>
+    <link rel="stylesheet" href="frame.css" />
+    <link rel="stylesheet" href="home.css" />
+    <script defer src="home.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <header class="mast">
+        <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="brand">
+          <span class="wordmark"><span aria-hidden="true">🫧</span> fomo</span>
+        </div>
+        <div id="spaces" inert>
+          <div class="space current">
+            <button><i data-icon="chart"></i>주식 거래</button
+            ><button class="icon"><i data-icon="close"></i></button>
+          </div>
+        </div>
+        <div class="tools" inert>
+          <button class="icon"><i data-icon="plus"></i></button>
+          <button class="manager">1/8<i data-icon="down"></i></button>
+        </div>
+        <div class="search" inert>
+          <label><i data-icon="search"></i><input placeholder="종목명, 종목코드 검색" /><kbd>⌘ K</kbd></label>
+        </div>
+        <button id="theme" class="icon mode" aria-label="다크 모드" aria-pressed="false" title="다크 모드로 보기">
+          <i data-icon="sun"></i>
+        </button>
+      </header>
+      <div class="workspace">
+        <nav aria-label="주식 거래 화면 예시" inert>
+          <div class="fixed-tabs">
+            <button class="tab" aria-pressed="true"><i data-icon="home"></i>홈</button>
+            <button class="tab"><i data-icon="wallet"></i>보유 자산</button>
+            <button class="tab"><i data-icon="star"></i>관심 종목</button>
+          </div>
+          <div class="open-tabs">
+            <div class="stock-tab">
+              <button>삼성전자</button><button class="icon"><i data-icon="close"></i></button>
+            </div>
+            <div class="stock-tab">
+              <button>QQQ</button><button class="icon"><i data-icon="close"></i></button>
+            </div>
+          </div>
+          <div class="trading-tools">
+            <button class="manager">2/12<i data-icon="down"></i></button>
+            <span class="tool-divider"></span>
+            <button class="instruments-button"><i data-icon="database"></i>종목</button>
+            <button class="auth-button" data-access="read"><i data-icon="key"></i>인증</button>
+            <span class="tool-divider"></span>
+            <div class="refresh">
+              <small>15:30:00 KST</small>
+              <span class="refresh-countdown"
+                ><span role="timer">
+                  <svg width="14" height="14" viewBox="0 0 16 16">
+                    <circle cx="8" cy="8" r="6" opacity=".18" />
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="6"
+                      transform="rotate(-90 8 8)"
+                      stroke-dasharray="27 38"
+                      stroke-linecap="round"
+                    /></svg
+                  >43s
+                </span></span
+              >
+              <button data-action="refresh"><i data-icon="refresh"></i></button>
+            </div>
+          </div>
+        </nav>
+        <main>
+          <div class="page home-page">
+            <div class="page-title">
+              <h1>홈</h1>
+              <div id="home-actions"></div>
+              <button id="currency" aria-label="원화 환산" aria-pressed="false" title="원화로 환산해 보기">
+                <span>$</span><i data-icon="arrow"></i><span>₩</span>
+              </button>
+            </div>
+            <div class="home-grid">
+              <section class="summary-card card" data-widget="summary" aria-label="전체 투자 현황">
+                <div>
+                  <h3><i data-icon="trend"></i>잔고 평가 금액</h3>
+                  <div class="figure" id="total"></div>
+                  <span class="detail-label">평가손익</span>
+                  <strong id="profit"></strong>
+                </div>
+                <div class="cash-block">
+                  <h3>
+                    <i data-icon="wallet"></i>추정예수금
+                    <button
+                      id="cash-info"
+                      aria-label="일자별 추정예수금"
+                      aria-expanded="false"
+                      aria-controls="daily"
+                    >
+                      <i data-icon="info"></i>
+                    </button>
+                  </h3>
+                  <div class="figure" id="deposit"></div>
+                  <span class="detail-label">보유 현금</span>
+                  <div class="cash-values" id="cash"></div>
+                  <aside id="daily" hidden>
+                    <h3>일자별 추정예수금</h3>
+                    <dl></dl>
+                    <p>결제일까지 일자별 합계 중 가장 적은 금액을 표시해요. 실제 출금 가능 금액과 다를 수 있어요.</p>
+                  </aside>
+                </div>
+              </section>
+              <div class="scope-line">
+                <h2>보유 자산 <span id="count"></span></h2>
+                <div class="switches" role="group" aria-label="국가 선택">
+                  <button data-scope="all" aria-pressed="true">전체</button>
+                  <button data-scope="kr" aria-pressed="false">한국</button>
+                  <button data-scope="us" aria-pressed="false">미국</button>
+                </div>
+              </div>
+              <section class="mix card" data-widget="allocation" aria-labelledby="mix-title">
+                <div class="row">
+                  <h3 id="mix-title"></h3>
+                  <button id="reset" hidden><i data-icon="back"></i>전체 보기</button>
+                </div>
+                <div class="ring-box">
+                  <svg id="donut" viewBox="-128 -128 256 256" role="group" aria-label="보유 자산 비중"></svg>
+                  <button id="center" tabindex="0" aria-label="전체 보기"></button>
+                </div>
+                <div id="legend"></div>
+              </section>
+              <section class="positions card" data-widget="positions" aria-label="보유 종목">
+                <table>
+                  <thead>
+                    <tr></tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer>
+          <span><i></i>홈 대시보드 시안 · 예시 데이터</span>
+          <div class="samples" role="group" aria-label="예시 잔고 규모">
+            <button data-scale="1" aria-pressed="true">기본</button>
+            <button data-scale="115" aria-pressed="false">100억대</button>
+            <button data-scale="1150" aria-pressed="false">1,000억대</button>
+          </div>
+          <button class="log-toggle" inert><i data-icon="log"></i>API 트레이스</button>
+        </footer>
+      </div>
+    </div>
+  </body>
+</html>

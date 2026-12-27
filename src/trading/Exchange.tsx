@@ -1,3 +1,4 @@
+import { Icon } from '../shell/Controls'
 import { exchange, type MarketRates } from './quotes'
 import { koreaDateTime } from './clock'
 import { InfoTip } from './InfoTip'
@@ -10,13 +11,15 @@ export interface Unit {
 }
 export function CurrencySwitch({ converted, toggle }: Unit) {
   return (
-    <div className="switches unit-switch" role="group" aria-label="표시 통화">
-      {['기본', '원화환산'].map((t, i) => (
-        <button key={t} aria-pressed={converted === !!i} onClick={() => toggle(!!i)}>
-          {t}
-        </button>
-      ))}
-    </div>
+    <button
+      className="unit-switch"
+      aria-label="원화환산"
+      aria-pressed={converted}
+      title={converted ? '종목 통화로 보기' : '원화로 환산하기'}
+      onClick={() => toggle(!converted)}
+    >
+      $ <Icon name="arrow" size={16} /> ₩
+    </button>
   )
 }
 

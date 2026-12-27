@@ -15,6 +15,6 @@ M2-6까지 구현과 분리 환경 검증을 마쳤다. [종목·시세 실응�
 | M2-6 | [다중 창과 조회 병합](docs/tasks/m2-polling.md) | 완료 |
 | M2 후속 | [조회 화면과 인증](docs/tasks/m2-review.md) | 분리 환경 검증 완료 |
 | 0.1.0 준비 | [사용자 설정과 버전 교체](docs/tasks/storage.md) | 분리 환경 검증 완료 |
-| 0.1.0 | 홈 구성 논의 후 대시보드 구현 및 첫 배포 | 구성 논의 예정 |
+| 0.1.0 | [홈 대시보드](docs/UI.md#홈-대시보드-시안)와 [보유 자산](docs/UI.md#보유-자산-배치) | [합성 데이터 검증](tests/dashboard.spec.ts)·[갱신 주기와 라이선스 확인](tests/market.spec.ts) 완료, [배포 후보](docs/development.md#배포-후보) 실기기 검수와 첫 배포 남음 |
 | M3 | [모의 주문과 복구](docs/tasks/m3.md) | 0.1.0 배포 후 |
 | M4 | [실거래 준비](docs/tasks/m4.md) | 별도 요청 시 검토 |

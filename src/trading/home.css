@@ -1,0 +1,401 @@
+.home-page {
+  --controls-height: 76px;
+  --widget-height: clamp(
+    391px,
+    100vh - var(--head) - var(--nav) - var(--status) - 98px - var(--summary-height) - var(--controls-height),
+    526px
+  );
+  --label-height: 45px;
+  --rows: 6;
+}
+[data-theme='dark'] :is(.home-page, .accounts-page) {
+  --kr: #6392ff;
+  --us: #aa8afc;
+}
+.home-page .page-title {
+  justify-content: flex-start;
+  gap: 19px;
+}
+.home-actions {
+  display: flex;
+  gap: 8px;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(302px, 29fr) minmax(0, 71fr);
+  grid-template-areas: 'summary summary' 'filter filter' 'chart list';
+  column-gap: 16px;
+  align-items: stretch;
+}
+.home-page .card {
+  border-radius: 15px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 4px #23365c03;
+}
+.scope-line {
+  grid-area: filter;
+  height: var(--controls-height);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 2px 0;
+}
+.scope-line h2 {
+  font-size: 19px;
+  gap: 7px;
+}
+.home-count {
+  color: var(--brand);
+  font-size: 16px;
+  font-weight: 650;
+}
+.scope-line .switches button {
+  min-width: 58px;
+}
+.mix {
+  grid-area: chart;
+  padding: 21px 17px 16px;
+  display: grid;
+  height: var(--widget-height);
+  grid-template-rows: 24px minmax(0, 1fr) auto;
+}
+.mix h3 {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 650;
+}
+.mix-reset {
+  font-size: 12px;
+  color: var(--brand);
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+}
+.ring-box {
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: min(100%, calc(var(--widget-height) - 178px), 294px);
+  aspect-ratio: 1;
+  position: relative;
+  container-type: inline-size;
+}
+.donut {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.donut path {
+  cursor: pointer;
+  pointer-events: visibleFill;
+  stroke-width: 0;
+  transition:
+    stroke-width 0.14s,
+    opacity 0.14s;
+}
+.donut path:focus-visible {
+  outline: none;
+  stroke: var(--ink);
+  stroke-width: 2px;
+}
+.donut path.lit {
+  stroke-width: 2.5px;
+}
+.donut path.dim {
+  opacity: 0.4;
+}
+.mix-center {
+  position: absolute;
+  width: 65%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink);
+  transition: opacity 0.15s;
+}
+.mix-center[aria-disabled='true'] {
+  background: transparent;
+  cursor: default;
+}
+.mix-center[aria-disabled='false']:hover {
+  background: var(--sub);
+}
+.mix-center[data-exact]:is(:hover, :focus)::after {
+  content: attr(data-exact);
+  position: absolute;
+  bottom: calc(100% - 10px);
+  background: var(--ink);
+  color: var(--panel);
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 620;
+  padding: 8px 12px;
+  border-radius: 9px;
+  box-shadow: 0 4px 18px #1b35522b;
+  pointer-events: none;
+}
+.mix-center small {
+  font-size: 13px;
+  font-weight: 550;
+}
+.mix-center strong {
+  font-size: min(7.65cqi, 20px);
+  white-space: nowrap;
+  letter-spacing: -0.045em;
+  font-weight: 700;
+}
+.mix-center[data-exact] strong:not(.share) {
+  font-size: min(6.6cqi, 19px);
+}
+.mix-center .share {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+.mix-center .extra {
+  font-size: 12px;
+  color: var(--muted);
+}
+.mix-center .name {
+  max-width: 94%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mix-legend {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.mix-legend button {
+  width: 100%;
+  height: 41px;
+  display: grid;
+  grid-template-columns: 9px auto 1fr auto 12px;
+  gap: 7px;
+  text-align: right;
+  padding: 0 2px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.mix-legend button:is(:hover, .marked) {
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+}
+.scope-metric {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 41px;
+  padding: 0 4px;
+}
+.scope-metric > span {
+  font-weight: 540;
+  font-size: 13px;
+  color: var(--muted);
+}
+.scope-metric strong span {
+  font-size: 13px;
+  margin-left: 5px;
+}
+.mix-legend strong {
+  font-weight: 650;
+}
+.mix-legend b {
+  font-size: 14px;
+}
+.mix-legend svg {
+  color: var(--muted);
+}
+.mix-legend .portion {
+  color: var(--muted);
+  font-weight: 580;
+}
+.home-page .marker {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tone);
+  flex: none;
+}
+
+.home-holdings {
+  grid-area: list;
+  height: var(--widget-height);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scroll-padding-top: var(--label-height);
+  overscroll-behavior-y: contain;
+}
+.home-holdings table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 14px;
+  font-weight: 600;
+  border-spacing: 0;
+}
+.home-holdings th {
+  height: var(--label-height);
+  background: var(--sub);
+  box-shadow: inset 0 -1px 0 var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.home-holdings :is(th, td) {
+  padding: 0 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+.home-holdings :is(th, td):first-child {
+  padding-left: 22px;
+  text-align: left;
+}
+.home-holdings :is(th, td):last-child {
+  padding-right: 22px;
+}
+.home-holdings th button {
+  width: 100%;
+  height: 30px;
+  justify-content: flex-end;
+  font-weight: 550;
+  color: var(--muted);
+  font-size: 12.5px;
+  gap: 4px;
+}
+.home-holdings th:first-child button {
+  justify-content: flex-start;
+}
+.home-holdings th button svg {
+  opacity: 0.69;
+}
+.home-holdings th[aria-sort] button {
+  color: var(--brand);
+  font-weight: 650;
+}
+.home-holdings th[aria-sort] svg {
+  opacity: 1;
+}
+.home-holdings tbody tr {
+  height: calc((var(--widget-height) - var(--label-height) - 2px) / var(--rows));
+  font-weight: 520;
+  outline-offset: -3px;
+  cursor: pointer;
+  background-color: var(--panel);
+  transition: background-color 90ms ease-out;
+}
+.home-holdings td {
+  border-bottom: 1px solid var(--line);
+}
+.home-holdings tr:last-child td {
+  border-color: transparent;
+}
+.home-holdings tr.marked {
+  background-color: color-mix(in srgb, var(--tone) 8%, var(--panel));
+}
+.home-holdings tr.pinned td:first-child {
+  box-shadow: inset 3px 0 var(--tone);
+}
+.home-holdings .entry {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+}
+.home-holdings .entry .instrument-label > span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.home-holdings .entry small {
+  display: block;
+  font-weight: 480;
+  margin-top: 2px;
+}
+.home-holdings td:nth-last-child(2),
+.home-holdings td:last-child {
+  font-weight: 650;
+}
+@media (min-height: 931px) {
+  .home-page {
+    --rows: 7;
+  }
+}
+@media (max-height: 805px) {
+  .home-page {
+    --controls-height: 68px;
+  }
+}
+@media (max-height: 766px) {
+  .home-page {
+    --rows: 5;
+    --widget-height: 374px;
+    --controls-height: 63px;
+  }
+  .mix {
+    padding-block: 15px 10px;
+  }
+  .mix-legend button,
+  .scope-metric {
+    height: 37px;
+  }
+  .ring-box {
+    width: 212px;
+  }
+}
+@media (max-width: 1240px) {
+  .home-holdings :is(th, td) {
+    padding: 0 5px;
+  }
+  .home-holdings :is(th, td):first-child {
+    padding-left: 14px;
+  }
+  .home-holdings :is(th, td):last-child {
+    padding-right: 14px;
+  }
+  .mix {
+    padding-inline: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-page * {
+    transition: none !important;
+  }
+}
+
+.home-page [data-widget='summary'] {
+  grid-area: summary;
+}
+.home-loading {
+  grid-column: 1/-1;
+  min-height: var(--widget-height);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.home-holdings .entry .instrument-label > span {
+  display: block;
+  max-width: clamp(150px, 15vw, 250px);
+}
+.home-holdings .empty {
+  padding-top: 56px;
+}
+.home-page .mix-center .name {
+  white-space: nowrap;
+}
+.home-page .mix-legend strong {
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .donut,
+  .home-holdings tbody {
+    animation: show-allocation 0.18s ease-out;
+  }
+  @keyframes show-allocation {
+    from {
+      opacity: 0.45;
+    }
+  }
+}

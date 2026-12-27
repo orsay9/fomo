@@ -1,3 +1,4 @@
+import { dashboardFixture } from './accounts'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
 import { useState } from 'react'
@@ -196,7 +197,9 @@ mockIPC(
         await new Promise<void>((resolve) =>
           window.addEventListener('finish-live', () => resolve(), { once: true }),
         )
-      const result = liveFixture()
+      const result = location.search === '?token-home' ? dashboardFixture()
+        : location.search === '?token-large' ? dashboardFixture(1150) : liveFixture()
+      if (location.search === '?token-empty') result.accounts.forEach(a=>a.positions=[])
       firstFetched ??= result.fetchedAt
       if (location.search === '?token-missing') {
         result.accounts = []
@@ -214,13 +217,18 @@ mockIPC(
       if (location.search === '?token-full' && n === 1) {
         for (let i = 0; i < 250; i++) accountLog.record(result)
       }
-      accountLog.record(result)
+      if (args.screen !== 'home' && args.screen !== 'accounts') throw {reason:'INVALID_COMMAND'}
+      accountLog.record(result,args.screen)
       if (location.search === '?token-diagnostics') accountLog.failures()
       if (location.search === '?token-status') accountLog.statuses()
       await emit('account-traces-changed')
       return result
     }
     calls.push({ command, args })
+    if (command === 'open_external_link') {
+      if (sessionStorage.getItem('link-fail')) throw { reason: 'OPEN_FAILED' }
+      return
+    }
     if (command === 'settings_read' || command === 'settings_save') {
       if (location.search === '?newer') throw { code: 'UNSUPPORTED_VERSION' }
       const db = JSON.parse(localStorage.getItem(settingsKey) ?? '{"mode":null,"watch":null}')

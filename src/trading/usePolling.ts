@@ -53,5 +53,5 @@ export function usePolling(
     }
   }, [key, interval])
   const nextAt = key && key === state?.key ? state.nextAt : undefined
-  return { nextAt, busy: !!key && !nextAt, refresh: () => reload.current() }
+  return { intervalMs: interval, nextAt, busy: !!key && !nextAt, refresh: () => reload.current() }
 }

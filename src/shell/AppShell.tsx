@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -12,6 +14,8 @@ import {
 import { listenToMenu, restore, save, type Action, type ViewLocation, type SavedTab } from '../desktop'
 import { backupPreferences, preparePreferences, syncPreferences, theme } from '../preferences'
 import { Icon, Modal, TabManager, ManagerButton, useManager, dot } from './Controls'
+
+const Licenses = lazy(() => import('./Licenses'))
 
 interface WorkspaceMenu {
   closeTab?: () => void
@@ -151,7 +155,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
   const [active, select] = useState('')
   // 마지막 탭을 닫은 뒤 남는 모듈 선택기는 작업 공간 수에 포함하지 않는다.
   const spaces = tabs.length === 1 && !tabs[0].module ? [] : tabs
-  const [sheet, setSheet] = useState<'about' | 'settings' | null>(null)
+  const [sheet, setSheet] = useState<'about' | 'licenses' | 'settings' | null>(null)
   const [ready, setReady] = useState(false)
   const { error: themeError } = theme.useValue()
   useEffect(syncPreferences, [])
@@ -403,6 +407,16 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
               ))}
             </div>
           </div>
+          <button className="license-entry" onClick={() => setSheet('licenses')}>
+            오픈소스 라이선스 <Icon name="right" size={14} />
+          </button>
+        </Modal>
+      )}
+      {sheet === 'licenses' && (
+        <Modal title="오픈소스 라이선스" className="licenses" close={() => setSheet(null)}>
+          <Suspense fallback={<p>라이선스 불러오는 중…</p>}>
+            <Licenses back={() => setSheet('about')} />
+          </Suspense>
         </Modal>
       )}
       {sheet === 'settings' && (

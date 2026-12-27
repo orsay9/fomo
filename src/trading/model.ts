@@ -134,6 +134,18 @@ export function money(n: bigint, s?: { us: boolean }, suffix = true) {
   )
 }
 export const signed = (n: bigint, s?: { us: boolean }) => (n > 0n ? '+' : '') + money(n, s)
+
+// 시세와 계좌 잔고의 정수 단위(scale)가 다르므로 계산을 마친 값만 여기서 절사한다.
+export type StockField = 'price' | 'average' | 'investment' | 'amount' | 'change'
+export function stockMoney(n: bigint, scale: bigint, us: boolean, field: StockField, suffix = true) {
+  const precise = field === 'price' || field === 'average' || field === 'investment'
+  if (us && precise && n > 0n && n < scale) {
+    return '$0.' + String((n * 10000n) / scale).padStart(4, '0')
+  }
+  const units = (n * (us ? 100n : 1n)) / scale
+  return (field === 'change' && units > 0n ? '+' : '') + money(units, { us }, suffix)
+}
+
 export const tint = (n: bigint) => (n > 0n ? 'up' : n < 0n ? 'down' : '')
 export const round = (n: bigint, base: bigint) => (n + (n < 0n ? -base : base) / 2n) / base
 export const rate = (n: bigint, base: bigint) =>
@@ -172,7 +184,8 @@ export function holding(a: Account, s: Security) {
   const quantity = BigInt(h?.quantity ?? 0),
     average = units(h?.average ?? '0', s.currency)
   const value = quantity * s.price
-  return { s, quantity, average, sellable: BigInt(h?.sellable ?? 0), value, pnl: value - average * quantity }
+  const investment = average * quantity
+  return { s, quantity, average, sellable: BigInt(h?.sellable ?? 0), investment, value, pnl: value - investment }
 }
 export type Sort = { key: string; dir: number }
 export const unsorted: Sort = { key: '', dir: 1 }

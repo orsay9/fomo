@@ -17,6 +17,13 @@ pub use trace::{erase as erase_traces, Index as TraceIndex, Key as TraceKey};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccountScreen {
+    Home,
+    Accounts,
+}
+
 const CANCELLED: Failure = Failure::new("BROKER", "CANCELLED");
 const EXPIRED: Failure = Failure::new("BROKER", "EXPIRED_TOKEN");
 const UNAVAILABLE: Failure = Failure::new("BROKER", "ACCOUNT_UNAVAILABLE");
@@ -570,8 +577,9 @@ impl Session {
         issued_at: u64,
         requested: Instant,
         reuse: bool,
+        screen: AccountScreen,
     ) -> Result<Snapshot> {
-        self.snapshot_with(issued_at, requested, reuse, send_observed)
+        self.snapshot_with(issued_at, requested, reuse, screen, send_observed)
     }
 
     fn snapshot_with(
@@ -579,6 +587,7 @@ impl Session {
         issued_at: u64,
         requested: Instant,
         reuse: bool,
+        screen: AccountScreen,
         fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
             + Sync,
     ) -> Result<Snapshot> {
@@ -601,7 +610,7 @@ impl Session {
         }
         let result = self.read_with(
             info.expires_at,
-            true,
+            trace::Batch::portfolio(screen),
             fetch,
             |list, refs, log, balances, exchange| collect(list, refs, log, balances, exchange),
         );
@@ -640,7 +649,7 @@ impl Session {
         }
         let result = self.read_with(
             info.expires_at,
-            false,
+            trace::Batch::market(false),
             fetch,
             |list, _, log, _, exchange| {
                 let account = list.iter().find(|a| a.orderable());
@@ -668,7 +677,7 @@ impl Session {
     fn read_with<T>(
         &mut self,
         expires_at: u64,
-        record_assets: bool,
+        batch: trace::Batch,
         fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
             + Sync,
         read: impl FnOnce(
@@ -683,11 +692,6 @@ impl Session {
         let token = self.token.as_ref().ok_or(EXPIRED)?;
         let start = Instant::now();
         let reader = &mut self.assets;
-        let batch = if record_assets {
-            trace::Batch::default()
-        } else {
-            trace::Batch::market(false)
-        };
         let mut result = (|| {
             let stopped = AtomicBool::new(false);
             let limited =

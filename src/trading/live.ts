@@ -1,4 +1,15 @@
-import { compare, instrumentDirectory, money, num, round, type Instrument, type Sort } from './model'
+import { portfolioMetrics, type Holding } from './allocation'
+import {
+  compare,
+  instrumentDirectory,
+  money,
+  num,
+  round,
+  stockMoney,
+  type Instrument,
+  type Sort,
+  type StockField,
+} from './model'
 
 interface Deposit {
   bizDay: number
@@ -36,25 +47,21 @@ export interface LiveSnapshot {
   accounts: Portfolio[]
 }
 
-// 응답에서 가장 긴 소수부에 맞춰 정수로 계산한다. 환산 직전까지 원본 정밀도를 유지한다.
+// 수량과 평균 단가를 곱한 결과까지 정확히 담을 수 있는 공통 정수 단위를 사용한다.
 export function evaluate(view: LiveSnapshot, converted: boolean) {
   let digits = 4
+  const places = (value: string | null) => value?.split('.')[1]?.length ?? 0
   function measure(...values: (string | null)[]) {
-    for (const value of values) digits = Math.max(digits, value?.split('.')[1]?.length ?? 0)
+    for (const value of values) digits = Math.max(digits, places(value))
   }
   measure(view.baseRate)
   for (const a of view.accounts) {
     measure(a.sellRate)
     for (const d of [...a.krw, ...a.usd]) measure(d.deposit, d.krwDeposit)
-    for (const p of a.positions)
-      measure(
-        p.quantity,
-        p.averagePurchasePrice,
-        p.lastPrice,
-        p.marketValue,
-        p.profitLoss.amount,
-        p.profitLoss.rate,
-      )
+    for (const p of a.positions) {
+      digits = Math.max(digits, places(p.quantity) + places(p.averagePurchasePrice))
+      measure(p.lastPrice, p.marketValue, p.profitLoss.rate, p.profitLoss.amount)
+    }
   }
   const scale = 10n ** BigInt(digits)
   const read = (v: string) => {
@@ -69,24 +76,24 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
       .padEnd(places, '0')
     return (n < 0n ? '−' : '') + num(abs / scale) + (fraction ? '.' + fraction : '')
   }
-  const usd = (n: bigint, cash = false) =>
-    (n < 0n ? '−' : '') + '$' + format(n < 0n ? -n : n, cash && n % (scale / 100n) ? 4 : 2)
+  const metrics = portfolioMetrics(scale, format, converted)
   const base = read(view.baseRate)
   type Day = { value: bigint; korea: Set<string>; usa: Set<string> }
   const days = (size: number): Day[] =>
     Array.from({ length: size }, () => ({ value: 0n, korea: new Set<string>(), usa: new Set<string>() }))
   const combined = days(Math.max(0, ...view.accounts.map((a) => Math.max(a.krw.length, a.usd.length))))
-  const empty = () => ({ domestic: 0n, overseas: 0n, foreign: 0n, cash: 0n, dollars: 0n })
+  const empty = () => ({ cash: 0n, dollars: 0n, dollarPlaces: 0, holdings: [] as Holding[] })
   const total = empty()
   function summary(values: ReturnType<typeof empty>, daily: Day[]) {
-    const { domestic, overseas, foreign, cash, dollars } = values
+    const { cash, dollars, dollarPlaces, holdings } = values
+    const breakdown = metrics.breakdown(holdings)
     const minimum = daily.reduce((best, d, i) => (d.value < daily[best].value ? i : best), 0)
     return {
-      valuation: money(round(domestic, scale) + foreign),
-      domestic: money(round(domestic, scale)),
-      overseas: converted ? money(foreign) : usd(overseas),
+      breakdown,
       krwCash: format(cash) + '원',
-      dollarValue: converted ? money(dollars) : usd(dollars, true),
+      dollarValue: converted
+        ? money(dollars)
+        : (dollars < 0n ? '−$' : '$') + format(dollars < 0n ? -dollars : dollars, dollarPlaces),
       deposit: daily.length ? money(round(daily[minimum].value, scale)) : '—',
       daily: daily.map((day, i) => ({
         lowest: i === minimum,
@@ -104,7 +111,7 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
     const cash = read(account.krw[0].deposit)
     const dollars = read(account.usd[0].deposit)
     const dollarValue = converted ? convert(dollars) : dollars
-    const values = { ...empty(), cash, dollars: dollarValue }
+    const values = { ...empty(), cash, dollars: dollarValue, dollarPlaces: places(account.usd[0].deposit) }
     const daily = days(Math.max(account.krw.length, account.usd.length))
     // D+3가 일부 미국 잔고에만 있어도 결제가 끝난 통화와 계좌의 잔액은 그대로 남는다.
     combined.forEach((all, i) => {
@@ -121,44 +128,63 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
     const rows = account.positions.map((p) => {
       const info = identify(p)
       const dollars = p.currency === 'USD'
-      const amount = (v: string | null, signed = false) => {
-        if (v === null) return '—'
-        const n = read(v)
-        const text = dollars ? (converted ? money(convert(n)) : usd(n)) : format(n) + '원'
-        return (signed && n > 0n && (!converted || !dollars || convert(n) > 0n) ? '+' : '') + text
+      const quantity = read(p.quantity)
+      const average = read(p.averagePurchasePrice)
+      const investment = (quantity * average) / scale
+      const price = p.lastPrice === null ? null : read(p.lastPrice)
+      const value = p.marketValue === null ? null : read(p.marketValue)
+      const amount = (n: bigint | null, field: StockField) => {
+        if (n === null) return '—'
+        if (dollars && converted) return stockMoney(convert(n), 1n, false, field)
+        return stockMoney(n, scale, dollars, field)
       }
-      if (p.marketValue === null) unpriced++
-      else if (dollars) {
-        values.overseas += read(p.marketValue)
-        values.foreign += convert(read(p.marketValue))
-      } else values.domestic += read(p.marketValue)
-      const priceKey = (v: string | null) => (v === null ? null : read(v) * (dollars ? fx : scale))
+      if (value === null) unpriced++
+      const priceKey = (n: bigint | null) => (n === null ? null : n * (dollars ? fx : scale))
       const change = p.profitLoss.rate === null ? null : read(p.profitLoss.rate)
+      const gain = p.profitLoss.amount === null ? null : read(p.profitLoss.amount)
+      const status =
+        p.tradeStatus === 'INVALID' ? (p.lastPrice === null ? '평가 불가' : '마지막 종가') : undefined
+      values.holdings.push({
+        info,
+        region: dollars ? 'us' : 'kr',
+        quantity,
+        price,
+        investment,
+        value,
+        gain,
+        change,
+        fx: dollars ? fx : scale,
+        status,
+      })
       const keys: Record<string, bigint | string | null> = {
         name: info.name,
-        quantity: read(p.quantity),
-        average: priceKey(p.averagePurchasePrice),
-        price: priceKey(p.lastPrice),
-        value: priceKey(p.marketValue),
-        pnl: priceKey(p.profitLoss.amount),
+        quantity,
+        average: priceKey(average),
+        price: priceKey(price),
+        investment: priceKey(investment),
+        value: priceKey(value),
+        gain: priceKey(gain),
         change,
       }
       return {
         info,
-        status:
-          p.tradeStatus === 'INVALID' ? (p.lastPrice === null ? '평가 불가' : '마지막 종가') : undefined,
+        status,
+        gain,
+        profit: amount(gain, 'change'),
         keys,
-        quantity: format(read(p.quantity)) + '주',
-        average: amount(p.averagePurchasePrice),
-        price: amount(p.lastPrice),
-        value: amount(p.marketValue),
-        pnl: amount(p.profitLoss.amount, true),
-        profit: p.profitLoss.amount === null ? 0n : read(p.profitLoss.amount),
+        quantity: format(quantity) + '주',
+        average: amount(average, 'average'),
+        price: amount(price, 'price'),
+        investment: amount(investment, 'investment'),
+        value: amount(value, 'amount'),
         change,
         percent: change === null ? '—' : (change > 0n ? '+' : '') + format(change * 100n, 2) + '%',
       }
     })
-    for (const key of Object.keys(values) as (keyof typeof values)[]) total[key] += values[key]
+    total.cash += cash
+    total.dollars += dollarValue
+    total.dollarPlaces = Math.max(total.dollarPlaces, values.dollarPlaces)
+    total.holdings.push(...values.holdings)
     return {
       account,
       funds: summary(values, daily),
@@ -177,6 +203,7 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
     base: round(base * 100n, scale),
     unpriced,
     funds: summary(total, combined),
+    holdings: metrics.combine(total.holdings),
     accounts,
   }
 }

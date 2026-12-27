@@ -45,6 +45,12 @@ export async function marketFixture(q: {
     if (location.search === '?token-market-error' && n === 2) throw { reason: 'RATE_LIMITED' }
     if (location.search === '?token-market-delay' && n === 2)
       await new Promise((r) => window.addEventListener('finish-market', r, { once: true }))
+    if (location.search === '?token-sub-dollar')
+      return q.instruments.map((id) =>
+        us(id)
+          ? { price: '0.5678', change: '-0.0345', rate: '-0.0573' }
+          : { price: '82600.9999', change: '1100.9999', rate: '0.0135' },
+      )
     return q.instruments.map((id) =>
       id.symbol === 'SAMPLE'
         ? null

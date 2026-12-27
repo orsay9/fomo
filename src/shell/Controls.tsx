@@ -1,8 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { createPortal } from 'react-dom'
+import { openExternalLink } from '../desktop'
 
 const paths = {
+  arrow: 'M3 12h18m-6-6 6 6-6 6',
+  external: 'M14 4h6v6m0-6L10 14M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5',
+  back: 'M20 12H4m6 6-6-6 6-6',
+  trend: 'M3 18 10 11l4 4 7-9m-6 0h6v6',
   database: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0m0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5M12 7.5v.3',
   home: 'M3 10 12 3l9 7v10H15v-6H9v6H3Z',
@@ -56,6 +61,33 @@ export function Icon({ name, size = 17 }: { name: keyof typeof paths; size?: num
     >
       <path d={paths[name]} />
     </svg>
+  )
+}
+
+export function ExternalLink({ href }: { href: string }) {
+  const [failed, fail] = useState(false)
+  return (
+    <>
+      <a
+        className="external-link"
+        href={href}
+        rel="noopener noreferrer"
+        title="기본 브라우저에서 열기"
+        onClick={async (event) => {
+          event.preventDefault()
+          fail(false)
+          try {
+            await openExternalLink(href)
+          } catch {
+            fail(true)
+          }
+        }}
+      >
+        {href}
+        <Icon name="external" size={15} />
+      </a>
+      {failed && <p role="alert">브라우저를 열지 못했어요. 다시 시도하거나 주소를 복사해 주세요.</p>}
+    </>
   )
 }
 

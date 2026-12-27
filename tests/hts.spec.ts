@@ -237,7 +237,7 @@ function scenarios(app: boolean) {
       expect(rows[0]).toHaveLength(2)
       expect(rows[1]).toEqual(rows[0])
       await p.keyboard.press('Escape')
-      for (const currency of ['원화환산', '기본']) {
+      for (const currency of ['원화환산', app ? '원화환산' : '기본']) {
         await button(p, currency).click()
         expect(await columns()).toEqual(before)
         const gaps = await p.locator('.cash-unit').evaluateAll((units) =>
@@ -542,7 +542,7 @@ function scenarios(app: boolean) {
     await capture(p, 'watch-krw')
     await button(p, assetsTitle).click()
     await expect(p.locator('.totals .dollars b')).toHaveText('1,948,695원')
-    await button(p, '기본').click()
+    await button(p, app ? '원화환산' : '기본').click()
     await button(p, watchTitle).click()
     await expect(qqq).toContainText('−$3.40')
     await expect(qqq).not.toContainText('757,269원')
@@ -658,7 +658,10 @@ function scenarios(app: boolean) {
     await expect(second.locator('[data-action=holding]').first()).toHaveAttribute('data-id', '000660')
     const qqq = first.locator('[data-id=QQQ]')
     const amounts = qqq.locator(':scope > :nth-child(n+3):nth-child(-n+6)')
-    await expect(amounts).toHaveText(['$520.00', '$540.00', '$5,400.00', '+$200.00'])
+    const original = app
+      ? ['$520.00', '$540.00', '$5,200.00', '$5,400.00']
+      : ['$520.00', '$540.00', '$5,400.00', '+$200.00']
+    await expect(amounts).toHaveText(original)
     await expect(qqq).not.toContainText(/\d원/)
     await button(p, '원화환산').click()
     await capture(p, 'accounts-krw')
@@ -667,10 +670,14 @@ function scenarios(app: boolean) {
     await expect(p.locator('.totals .cash-unit > span')).toHaveText(['원화', '달러 환산'])
     await expect(p.locator('.positions .dollars b')).toHaveText(['1,191,998원', '756,697원'])
     await expect(p.locator('.totals .deposit b')).toHaveText('6,425,790원')
-    await expect(amounts).toHaveText(['729,222원', '757,269원', '7,572,690원', '+280,470원'])
+    await expect(amounts).toHaveText(
+      app
+        ? ['729,222원', '757,269원', '7,292,220원', '7,572,690원']
+        : ['729,222원', '757,269원', '7,572,690원', '+280,470원'],
+    )
     await expect(p.locator('.holding-row').filter({ hasText: '$' })).toHaveCount(0)
     await expect(second.locator('[data-id=NVDA]')).toContainText('2,855,866원')
-    await expect(first.locator('[data-id=AAPL]')).toContainText('−52,167원')
+    await expect(first.locator('[data-id=AAPL]')).toContainText(app ? '1,300,259원' : '−52,167원')
     await expect(first.locator('[data-id="005930"]')).toContainText('1,652,000원')
     await sort.click()
     expect(await ids()).toEqual(['AAPL', '005930', 'QQQ', '069500'])
@@ -679,11 +686,11 @@ function scenarios(app: boolean) {
     await qqq.click()
     await expect(button(p, '원화환산')).toHaveAttribute('aria-pressed', 'true')
     await expect(p.locator('.position')).toContainText('7,572,690원')
-    await expect(p.locator('.position')).not.toContainText('$')
-    await button(p, '기본').click()
+    await expect(p.locator('.position')).not.toContainText(/\$\d/)
+    await button(p, app ? '원화환산' : '기본').click()
     await button(p, assetsTitle).click()
     await expect(p.locator('.totals .valuation').last()).toContainText('$8,331.80')
-    await expect(amounts).toHaveText(['$520.00', '$540.00', '$5,400.00', '+$200.00'])
+    await expect(amounts).toHaveText(original)
   })
   test('HTS-10 미국 주문은 달러로 유지하고 잔고는 한 통화만 표시한다', async ({ page: p }) => {
     await search(p, 'QQQ')
@@ -704,7 +711,7 @@ function scenarios(app: boolean) {
     await expect(p.locator('#total')).not.toHaveAttribute('title')
     await button(p, '원화환산').click()
     await expect(p.locator('.position')).toContainText('7,572,690원')
-    await expect(p.locator('.position')).not.toContainText('$')
+    await expect(p.locator('.position')).not.toContainText(/\$\d/)
     await expect(p.locator('.ticket')).not.toContainText(/\d원/)
     await expect(p.locator('#total')).toHaveText('$1,080.02')
     await p.getByLabel('주문 계좌').selectOption('1')
@@ -1176,7 +1183,8 @@ function scenarios(app: boolean) {
     await expect(details).not.toContainText('평균 단가')
     await p.keyboard.press('Escape')
     await button(p, assetsTitle).click()
-    for (const label of labels) {
+    const accountLabels = app ? ['보유 수량', '평균 단가', '현재가', '투자 금액', '평가 금액', '수익률'] : labels
+    for (const label of accountLabels) {
       await expect(button(p, label + ' 정렬')).toHaveCount(2)
     }
   })

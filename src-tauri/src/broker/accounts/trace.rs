@@ -15,6 +15,7 @@ const STORAGE: Failure = Failure::new("STORAGE_UNAVAILABLE", "ACCOUNT_TRACES");
 enum Screen {
     #[default]
     Accounts,
+    Home,
     Auth,
     Stock,
     Watch,
@@ -214,6 +215,16 @@ pub(crate) struct Batch {
 }
 
 impl Batch {
+    pub(super) fn portfolio(screen: super::AccountScreen) -> Self {
+        Self {
+            screen: match screen {
+                super::AccountScreen::Home => Screen::Home,
+                super::AccountScreen::Accounts => Screen::Accounts,
+            },
+            ..Self::default()
+        }
+    }
+
     pub(super) fn auth() -> Self {
         Self {
             screen: Screen::Auth,

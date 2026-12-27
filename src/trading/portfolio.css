@@ -1,0 +1,231 @@
+.unit-switch {
+  margin-left: auto;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--border);
+  height: 36px;
+  border-radius: 10px;
+  color: var(--muted);
+  gap: 8px;
+  padding: 0 15px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1;
+  transition:
+    background 0.16s,
+    color 0.16s;
+}
+.unit-switch svg {
+  width: 16px;
+}
+.unit-switch:hover {
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+.unit-switch[aria-pressed='true'] {
+  color: var(--button-ink);
+  background: var(--brand);
+  box-shadow: none;
+}
+[data-theme='dark'] .unit-switch[aria-pressed='true'] {
+  background: #436bd1;
+}
+
+.asset-summary {
+  --card-x: clamp(24px, 2.25vw, 32px);
+  font-variant-numeric: tabular-nums;
+  min-height: var(--summary-height);
+  display: grid;
+  align-content: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.asset-summary > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content minmax(0, 1fr);
+  /* 큰 숫자와 작은 통화 배지의 실제 글자 높이까지 고려해 두 줄을 정렬한다. */
+  grid-template-rows: minmax(34px, auto) minmax(26px, auto);
+  gap: 7px 16px;
+  padding-inline: var(--card-x);
+}
+.asset-summary > div + div {
+  box-shadow: inset 1px 0 var(--line);
+}
+.asset-summary :is(.figure, .cash-values) {
+  justify-self: end;
+}
+.asset-summary .metric-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 550;
+  height: 22px;
+  color: var(--muted);
+}
+.asset-summary .figure {
+  font-weight: 720;
+  color: var(--ink);
+  font-size: clamp(24px, 2.1vw, 30px);
+  line-height: 1.1;
+  letter-spacing: -0.041em;
+  white-space: nowrap;
+}
+.asset-summary .detail-label {
+  color: var(--muted);
+  font-size: 13px;
+  margin-left: 23px;
+}
+.asset-summary .profit {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cash-values {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 3px clamp(15px, 1.5vw, 24px);
+  font-size: clamp(15px, 1.2vw, 17px);
+  white-space: nowrap;
+  font-weight: 630;
+  letter-spacing: -0.022em;
+}
+
+.position .unit-switch {
+  height: 26px;
+  padding-inline: 10px;
+  gap: 5px;
+  font-size: 13px;
+}
+.cash-values b {
+  font-weight: 630;
+}
+.live-positions .asset-summary {
+  flex: 1;
+  --card-x: clamp(14px, 1.65vw, 28px);
+  --summary-height: 58px;
+}
+.live-positions .asset-summary > div {
+  grid-template-rows: minmax(25px, auto) minmax(22px, auto);
+  gap: 6px 10px;
+}
+.live-positions .valuation {
+  padding-left: 0;
+}
+.live-positions .estimate {
+  padding-right: 0;
+}
+.live-positions .asset-summary .figure {
+  font-size: clamp(18px, 1.5vw, 22px);
+}
+.live-positions .metric-label,
+.live-positions .asset-summary .detail-label {
+  font-size: 13px;
+  margin: 0;
+}
+.live-positions .metric-label > svg {
+  display: none;
+}
+.live-positions .cash-values,
+.live-positions .asset-summary .profit {
+  font-size: 13px;
+  column-gap: 13px;
+}
+.accounts-page .account-overview:has(.countries) {
+  border-radius: 15px;
+}
+.countries {
+  margin-inline: clamp(24px, 2.25vw, 32px);
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+}
+.countries table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.countries :is(th, td) {
+  height: 32px;
+  text-align: right;
+  padding: 0 0 0 14px;
+  font-weight: 550;
+  width: 22%;
+}
+.countries th:first-child {
+  text-align: left;
+  padding-left: 0;
+  width: 12%;
+}
+.countries thead th {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.countries tbody th {
+  color: var(--muted);
+  font-size: 13px;
+}
+.countries tbody th::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: var(--kr);
+}
+.countries tbody tr[data-region='us'] th::before {
+  background: var(--us);
+}
+.live-positions .countries {
+  margin-inline: 2.2%;
+  padding-block: 10px;
+}
+.live-positions .countries table {
+  font-size: 13px;
+}
+.live-positions .countries :is(th, td) {
+  height: 28px;
+}
+
+.performance {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.performance > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.performance .profit-pair {
+  flex: 1;
+  justify-content: space-between;
+}
+.performance.detailed {
+  justify-content: space-between;
+}
+.performance.detailed .profit-pair {
+  flex: initial;
+}
+.performance.detailed .profit-pair .detail-label {
+  margin: 0;
+}
+.capital b {
+  font-size: 14px;
+  font-weight: 610;
+}
+.live-positions .capital b {
+  font-size: 13px;
+}
+.live-positions .performance.detailed {
+  gap: 5px 10px;
+}
+.live-positions .performance > div {
+  gap: 7px;
+}

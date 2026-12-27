@@ -41,6 +41,14 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
+    "resources": {
+      "../reference/hts/vendor/NOTICE": "licenses/lightweight-charts/NOTICE",
+      "../reference/hts/vendor/LICENSE": "licenses/lightweight-charts/LICENSE",
+      "../reference/hts/vendor/fancy-canvas.LICENSE": "licenses/fancy-canvas/LICENSE",
+      "../node_modules/react/LICENSE": "licenses/react/LICENSE",
+      "../node_modules/react-dom/LICENSE": "licenses/react-dom/LICENSE",
+      "../node_modules/@tauri-apps/api/LICENSE-MIT": "licenses/tauri-api/LICENSE-MIT"
+    },
     "macOS": { "minimumSystemVersion": "14.0" },
     "icon": [
       "../icons/B-Market/FOMO-B-Market.icns",

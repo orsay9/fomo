@@ -213,8 +213,10 @@ export function traceFixture() {
         null,
       )
     },
-    record: (snapshot: LiveSnapshot) => {
-      add('/api/v1/exchange-rate/base?base_currency=USD', null, 700, {
+    record: (snapshot: LiveSnapshot, screen: 'accounts' | 'home' = 'accounts') => {
+      const log = (path: AccountTrace['path'], sequence: number | null, delay: number, result: unknown) =>
+        add(path, sequence, delay, result, screen)
+      log('/api/v1/exchange-rate/base?base_currency=USD', null, 700, {
         base_currency: 'USD',
         exchange_rate: snapshot.baseRate,
         received_at: snapshot.receivedAt,
@@ -222,12 +224,12 @@ export function traceFixture() {
       const stock = snapshot.accounts[1]
       snapshot.accounts.forEach(({ positions, krw, usd }, i) => {
         if (i && stock?.sellRate)
-          add('/api/v1/exchange-rate/applied?sell_currency=USD&buy_currency=KRW', 2, 290, {
+          log('/api/v1/exchange-rate/applied?sell_currency=USD&buy_currency=KRW', 2, 290, {
             sell_currency: 'USD',
             buy_currency: 'KRW',
             applied_rate: stock.sellRate,
           })
-        add('/api/v1/positions', i + 1, i ? 285 : 695, {
+        log('/api/v1/positions', i + 1, i ? 285 : 695, {
           items: positions.map((p) => ({
             symbol: p.symbol,
             name: p.name,
@@ -242,12 +244,12 @@ export function traceFixture() {
           })),
         })
         if (!i && stock?.buyRate)
-          add('/api/v1/exchange-rate/applied?sell_currency=KRW&buy_currency=USD', 2, 495, {
+          log('/api/v1/exchange-rate/applied?sell_currency=KRW&buy_currency=USD', 2, 495, {
             sell_currency: 'KRW',
             buy_currency: 'USD',
             applied_rate: '0.0007106308',
           })
-        add('/api/v1/cash-balance', i + 1, i ? 80 : 490, {
+        log('/api/v1/cash-balance', i + 1, i ? 80 : 490, {
           balances: [krw, usd].map((rows, index) => ({
             currency: index ? 'USD' : 'KRW',
             deposits: rows.map((d) => ({
@@ -261,4 +263,52 @@ export function traceFixture() {
       })
     },
   }
+}
+
+// 두 계좌에 나뉜 종목과 서로 다른 환율이 있는 홈·국가별 비교용 잔고.
+export function dashboardFixture(multiplier = 1) {
+  const view = liveFixture()
+  const [a, b] = view.accounts
+  const domestic = a.positions[0]
+  const overseas = b.positions[0]
+  a.positions = []
+  b.positions = []
+  function stock(
+    account: typeof a,
+    symbol: string,
+    name: string,
+    quantity: number,
+    price: number,
+    cost: number,
+  ) {
+    const us = !/^\d/.test(symbol)
+    const unit = us ? 100 : 1
+    const shares = quantity * multiplier
+    account.positions.push({
+      ...(us ? overseas : domestic),
+      symbol,
+      name,
+      quantity: String(shares),
+      lastPrice: String(price / unit),
+      averagePurchasePrice: String(cost / unit),
+      marketValue: String((price * shares) / unit),
+      profitLoss: {
+        amount: String(((price - cost) * shares) / unit),
+        rate: ((price - cost) / cost).toFixed(4),
+      },
+    })
+  }
+  stock(a, '005930', '삼성전자', 65, 82600, 71600)
+  stock(b, '005930', '삼성전자', 200, 82600, 71600)
+  stock(b, '069500', 'KODEX 200', 200, 72480, 64520)
+  stock(b, '000660', 'SK하이닉스', 33, 214500, 172400)
+  stock(a, '035420', 'NAVER', 17, 219000, 226500)
+  stock(a, '005380', '현대차', 11, 223000, 203000)
+  stock(b, 'QQQ', '인베스코 QQQ', 21, 54000, 50750)
+  stock(a, 'AAPL', '애플', 10, 22256, 23500)
+  stock(b, 'AAPL', '애플', 21, 22256, 23000)
+  stock(b, 'NVDA', '엔비디아', 35, 13612, 10830)
+  stock(b, 'MSFT', '마이크로소프트', 6, 42730, 40270)
+  stock(b, 'TSLA', '테슬라', 5, 32325, 33800)
+  return view
 }

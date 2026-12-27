@@ -215,7 +215,7 @@ export function Book({
 }) {
   const qty = (n: bigint) => (choose ? num(n) : amount(n))
   const format = (n: bigint, suffix = true) =>
-    choose ? money(n, s, suffix) : quoteText(n, s.us, false, suffix)
+    choose ? money(n, s, suffix) : quoteText(n, s.us, 'price', suffix)
   const base = s.price !== undefined && s.change !== undefined ? s.price - s.change : undefined
   const asks = s.book?.filter((l) => l.side === 'ASK').slice(-10) ?? []
   const bids = s.book?.filter((l) => l.side === 'BID').slice(0, 10) ?? []

@@ -21,6 +21,7 @@ export const saveSetting = <K extends keyof PreferenceValues>(
 ) => invoke<number>('settings_save', { setting: { kind, value }, revision })
 export const listenToSettings = (handle: () => void) => listen('settings-changed', handle)
 export const backupSettings = () => invoke<string>('settings_backup')
+export const openExternalLink = (url: string) => invoke<void>('open_external_link', { url })
 
 export type ViewLocation = {
   page: string
@@ -71,8 +72,9 @@ export const accountTraceResponse = (issuedAt: number, id: number) =>
   invoke<TraceResponse>('account_trace_response', { issuedAt, id })
 export const listenToAccountTraces = (handle: () => void) => listen('account-traces-changed', handle)
 
-export const accountSnapshot = (issuedAt: number, reuse: boolean) =>
-  invoke<import('./trading/live').LiveSnapshot>('account_snapshot', { issuedAt, reuse })
+export type AccountScreen = 'home' | 'accounts'
+export const accountSnapshot = (issuedAt: number, reuse: boolean, screen: AccountScreen) =>
+  invoke<import('./trading/live').LiveSnapshot>('account_snapshot', { issuedAt, reuse, screen })
 export type Connection = {
   registered: boolean | null
   session: TokenSession | null

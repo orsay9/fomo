@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -91,7 +92,9 @@ test('UI-41 거래소별 시세와 호가·일봉, 탐색한 과거 페이지를
   await snap(p, 'live-stock')
   await button(p, '갱신 주기 안내').click()
   await expect(p.locator('.poll-help')).toBeVisible()
-  await expect(p.locator('.poll-help')).toContainText('60초')
+  const period = (name: string) => p.locator('.poll-help dt', { hasText: name }).locator('+ dd')
+  await expect(period('현재가 · 호가 · 종목 상세')).toHaveText('10초')
+  await expect(period('관심 종목 현재가')).toHaveText('60초')
   await snap(p, 'poll-help')
   await p.keyboard.press('Escape')
   await button(p, '새로고침').click()
@@ -101,7 +104,7 @@ test('UI-41 거래소별 시세와 호가·일봉, 탐색한 과거 페이지를
   await expect.poll(() => queries(p, 'chart')).toHaveLength(2)
   expect((await queries(p, 'chart'))[1].nextKey).toBe('past')
   await button(p, 'QQQ').click()
-  await expect(p.locator('.live-identity .price')).toContainText('$540.1234')
+  await expect(p.locator('.live-identity .price strong')).toHaveText('$540.12')
   await expect(p.locator('.live-identity .price')).toContainText('−0.63%')
   await expect(p.locator('.book-empty')).toContainText('표시할 호가가 없어요')
   await expect(p.locator('.plot')).toBeVisible()
@@ -165,11 +168,26 @@ test('UI-42 활성 탭과 작업 공간만 갱신하고 완료된 시점부터 �
     '82,600원',
   )
   expect((await queries(p, 'prices')).at(-1).instruments.length).toBeGreaterThan(1)
+  await expect(timer).toHaveText('60s')
+  await expect(timer.locator('circle').last()).toHaveAttribute('stroke-dasharray', '60 60')
   await snap(p, 'live-watch')
-  await p.clock.fastForward(10000)
+  await p.clock.fastForward(59000)
+  await expect(timer).toHaveText('1s')
+  expect(await queries(p, 'prices')).toHaveLength(6)
+  await p.clock.fastForward(1000)
   await expect.poll(() => queries(p, 'prices')).toHaveLength(7)
+  await expect(timer).toHaveText('60s')
   expect(await queries(p, 'book')).toHaveLength(5)
   expect(await queries(p, 'chart')).toHaveLength(1)
+  await p.clock.fastForward(10000)
+  await button(p, '새로고침').click()
+  await expect.poll(() => queries(p, 'prices')).toHaveLength(8)
+  await expect(timer).toHaveText('60s')
+  await button(p, '삼성전자').click()
+  await expect(timer).toHaveText('10s')
+  await p.clock.fastForward(10000)
+  await expect.poll(() => queries(p, 'prices')).toHaveLength(10)
+  expect(await queries(p, 'book')).toHaveLength(7)
 })
 
 test('UI-42 재진입 중 먼저 캐시를 표시하고 늦게 도착한 결과를 격리한다', async ({ page: p }) => {
@@ -181,10 +199,10 @@ test('UI-42 재진입 중 먼저 캐시를 표시하고 늦게 도착한 결과�
   await expect(p.getByRole('timer')).toHaveText('갱신 중')
   await expect(p.locator('.price strong')).toHaveText('82,600원')
   await button(p, 'QQQ').click()
-  await expect(p.locator('.price strong')).toHaveText('$540.1234')
+  await expect(p.locator('.price strong')).toHaveText('$540.12')
   await p.evaluate(() => window.dispatchEvent(new Event('finish-market')))
   await p.clock.fastForward(5000)
-  await expect(p.locator('.price strong')).toHaveText('$540.1234')
+  await expect(p.locator('.price strong')).toHaveText('$540.12')
   await expect(p.getByRole('timer')).toHaveText('5s')
 })
 
@@ -219,7 +237,7 @@ test('UI-41 대표 환율은 미국 종목에서만 조회하고 관심 종목�
   await expect(button(p, '원화환산')).toHaveCount(0)
   expect(await p.evaluate(() => Reflect.get(window, 'commands').includes('market_rates'))).toBe(false)
   const qqq = p.locator('.watch-row button:not(.favorite)[data-id="NASDAQ:QQQ"]')
-  await expect(qqq).toContainText('$540.1234')
+  await expect(qqq.getByText('$540.12', { exact: true })).toBeVisible()
   await qqq.click()
   await expect(p.locator('.exchange-rates')).toContainText('고시환율 기준')
   await expect(p.locator('.live-identity .exchange-rates')).toContainText('1,400.50원')
@@ -278,7 +296,7 @@ test('M2-6 두 창의 시간과 현재 화면은 독립적이고 다른 창을 �
   await Promise.all([clock(p), clock(other)])
   await Promise.all([connect(p), connect(other)])
   await button(other, 'QQQ').click()
-  await expect(other.locator('.price strong')).toHaveText('$540.1234')
+  await expect(other.locator('.price strong')).toHaveText('$540.12')
   await button(p, '홈').click()
   await Promise.all([p.clock.fastForward(11000), other.clock.fastForward(11000)])
   expect(await queries(p, 'book')).toHaveLength(1)
@@ -589,4 +607,94 @@ test('UI-46 긴 관심 목록의 가장자리를 끌어 스크롤하고 저장 �
   })
   await button(p, '종목명 정렬').click()
   await expect(p.locator('.watch-page [role=alert]')).toContainText('현재 창')
+})
+
+test('UI-51 종목과 관심 종목에 동일한 시세 자릿수를 적용한다', async ({ page: p }) => {
+  await connect(p, 'sub-dollar')
+  await button(p, '관심 종목').click()
+  const item = (id: string) => p.locator('.watch-row button:not(.favorite)[data-id="' + id + '"]')
+  await expect(item('KOSPI:005930').getByText('82,600원', { exact: true })).toBeVisible()
+  const qqq = item('NASDAQ:QQQ')
+  await expect(qqq.getByText('$0.5678', { exact: true })).toBeVisible()
+  await expect(qqq.getByText('−$0.03', { exact: true })).toBeVisible()
+  await qqq.click()
+  await expect(p.locator('.price strong')).toHaveText('$0.5678')
+  await expect(p.locator('.price span')).toHaveText('전일 대비　−$0.03 (−5.73%)')
+  await expect(p.locator('.market-facts').getByText('$2,642,415,151.12', { exact: true })).toBeVisible()
+})
+
+test('UI-52 차트 출처와 공식 링크만 표시하고 실패 후 같은 창에서 기본 브라우저로 재시도한다', async ({
+  page: p,
+}) => {
+  await connect(p)
+  const name = 'TradingView Lightweight Charts™'
+  const url = 'https://www.tradingview.com/'
+  const here = p.url()
+  const requests = () =>
+    p.evaluate(() =>
+      Reflect.get(window, 'calls')
+        .filter((c: { command: string }) => c.command === 'open_external_link')
+        .map((c: { args: unknown }) => c.args),
+    )
+  await button(p, name).click()
+  const dialog = p.getByRole('dialog', { name })
+  const link = dialog.getByRole('link')
+  await expect(dialog).toHaveText(name + 'Copyright (с) 2025 TradingView, Inc.' + url)
+  await expect(link).toHaveAttribute('href', url)
+  expect(await requests()).toEqual([])
+  await snap(p, 'chart-credit')
+  await p.evaluate(() => sessionStorage.setItem('link-fail', '1'))
+  await link.click()
+  await expect(dialog.getByRole('alert')).toContainText('브라우저')
+  expect(await requests()).toEqual([{ url }])
+  await p.evaluate(() => sessionStorage.removeItem('link-fail'))
+  await link.press('Enter')
+  await expect.poll(requests).toEqual([{ url }, { url }])
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  expect(p.url()).toBe(here)
+  expect(p.context().pages()).toHaveLength(1)
+  await p.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(p.locator('.live-identity .price strong')).toHaveText('82,600원')
+})
+
+test('UI-53 앱 정보에서 라이선스 원문을 로컬로 읽고 전환하거나 돌아간다', async ({ page: p }) => {
+  const external: string[] = []
+  await p.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    if (url.hostname === '127.0.0.1') return route.continue()
+    external.push(url.origin)
+    return route.abort()
+  })
+  await p.setViewportSize({ width: 1180, height: 740 })
+  await connect(p)
+  const origin = p.getByRole('combobox', { name: '종목 검색' })
+  await origin.focus()
+  await p.evaluate(() => Reflect.get(window, 'menu')('about'))
+  await button(p, '오픈소스 라이선스').click()
+  const dialog = p.getByRole('dialog', { name: '오픈소스 라이선스' })
+  const text = dialog.locator('pre')
+  const entries = [
+    ['Lightweight Charts™', 'reference/hts/vendor/LICENSE'],
+    ['fancy-canvas', 'reference/hts/vendor/fancy-canvas.LICENSE'],
+    ['React', 'node_modules/react/LICENSE'],
+    ['Tauri API', 'node_modules/@tauri-apps/api/LICENSE-MIT'],
+  ]
+  for (const [name, file] of [...entries, entries[0]]) {
+    const entry = dialog.getByRole('button', { name })
+    await entry.click()
+    await expect(entry).toHaveAttribute('aria-pressed', 'true')
+    expect(await text.textContent()).toBe(readFileSync(file, 'utf8'))
+    expect(await text.evaluate((t) => t.scrollTop === 0 && t.scrollWidth === t.clientWidth)).toBe(true)
+    if (name === 'Lightweight Charts™') {
+      await snap(p, 'licenses')
+      await text.evaluate((t) => (t.scrollTop = t.scrollHeight))
+      expect(await text.evaluate((t) => t.scrollTop)).toBeGreaterThan(0)
+    }
+  }
+  await button(p, 'fomo 정보로 돌아가기').click()
+  await expect(p.getByRole('dialog', { name: 'fomo 정보' })).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(origin).toBeFocused()
+  expect(external).toEqual([])
 })

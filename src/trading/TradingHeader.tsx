@@ -7,7 +7,7 @@ import { koreaTime } from './clock'
 import { fixedPages, terms } from './terms'
 import type { useTradingTabs } from './useTradingTabs'
 import { InstrumentsButton } from './Instruments'
-import { accountInterval, quoteInterval, listingInterval } from './quotes'
+import { accountInterval, stockInterval, watchInterval, listingInterval } from './quotes'
 import type { Directory, NamedStock } from './model'
 import { StockTabs } from './StockTabs'
 
@@ -69,10 +69,12 @@ function RefreshCountdown({ nextAt, intervalMs, busy }: Pick<Props, 'nextAt' | '
           </h3>
           <dl>
             <dt>현재가 · 호가 · 종목 상세</dt>
-            <dd>{quoteInterval / 1000}초</dd>
+            <dd>{stockInterval / 1000}초</dd>
             <dt>관심 종목 현재가</dt>
-            <dd>{quoteInterval / 1000}초</dd>
-            <dt>보유 자산</dt>
+            <dd>{watchInterval / 1000}초</dd>
+            <dt>
+              {fixedPages.home.title} · {fixedPages.accounts.title}
+            </dt>
             <dd>{accountInterval / 1000}초</dd>
             <dt>대표 환율</dt>
             <dd>{accountInterval / 1000}초간 공유</dd>
@@ -84,7 +86,6 @@ function RefreshCountdown({ nextAt, intervalMs, busy }: Pick<Props, 'nextAt' | '
           <p>
             조회 연결 시 보고 있는 탭만 갱신해요. 탭으로 돌아오면 바로 조회하고, 완료 후 다시 시간을 셉니다.
           </p>
-          <p>홈은 표시할 데이터가 생길 때까지 대기해요.</p>
         </div>,
         document.body,
       )}
