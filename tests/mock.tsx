@@ -65,6 +65,11 @@ function connect(allowIssue: unknown) {
     throw error
   }
 }
+// SQLite 명령을 흉내 내는 테스트 전용 저장소. 기존 WebView 키와 분리한다.
+const settingsKey = 'test-user-db'
+window.addEventListener('storage', (event) => {
+  if (event.key === settingsKey) void emit('settings-changed')
+})
 mockWindows('main')
 mockIPC(
   async (command, payload) => {
@@ -216,6 +221,22 @@ mockIPC(
       return result
     }
     calls.push({ command, args })
+    if (command === 'settings_read' || command === 'settings_save') {
+      if (location.search === '?newer') throw { code: 'UNSUPPORTED_VERSION' }
+      const db = JSON.parse(localStorage.getItem(settingsKey) ?? '{"mode":null,"watch":null}')
+      if (command === 'settings_read') return db
+      const { kind, value } = args.setting as { kind: string; value: unknown }
+      const revision = db[kind]?.revision ?? 0
+      if (args.revision !== revision) throw { code: 'SETTINGS_CONFLICT' }
+      db[kind] = { revision: revision + 1, value }
+      localStorage.setItem(settingsKey, JSON.stringify(db))
+      await emit('settings-changed')
+      return revision + 1
+    }
+    if (command === 'settings_backup') {
+      if (sessionStorage.getItem('backup-fail')) throw { reason: 'BACKUP' }
+      return 'test.sqlite3'
+    }
     if (command === 'workspace_restore') {
       if (location.search === '?newer') throw { code: 'UNSUPPORTED_VERSION' }
       return JSON.parse(sessionStorage.getItem('tabs') ?? '[]')

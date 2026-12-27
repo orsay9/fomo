@@ -50,7 +50,7 @@ flowchart TD
     T["명령 처리 · 창별 메뉴 이벤트"] --> D["독립 Rust 도메인"]
     D --> M["회귀 테스트용 M1 모의 어댑터"]
     M --> F["합성 데이터 · 가짜 인증 저장소"]
-    T --> DB[("SQLite · 조회 위치와 모의 트레이스")]
+    T --> DB[("SQLite · 사용자 설정과 작업 공간")]
     T --> K["M2 조회 전용 연결"]
     T --> KC["macOS 키체인 · 로컬 등록"]
     K --> KC
@@ -87,7 +87,8 @@ macOS 14 이상을 우선한다. 배포 앱은 Vite가 만든 정적 파일과 �
 | `src-tauri/src/broker/accounts.rs` | [실계좌 조회](docs/engine.md#실계좌-조회), 응답 검증과 조회용 계좌 참조 관리 |
 | `src-tauri/src/broker/transport.rs` | [통신 오류 분류](docs/engine.md#실계좌-트레이스) |
 | `src-tauri/src/broker/accounts/trace.rs` | [실계좌 트레이스](docs/engine.md#실계좌-트레이스) 필드 선별과 저장 |
-| `src-tauri/src/storage.rs` | 모의 SQLite 마이그레이션, 탭과 조회 위치 검증·복원 |
+| `src-tauri/src/storage.rs` | 사용자 DB 마이그레이션, 탭과 조회 위치 검증·복원 |
+| `src-tauri/src/storage/settings.rs`, `backup.rs` | [사용자 설정과 백업](docs/engine.md#작업-공간-저장) |
 | `src-tauri/src/storage/mock_trace.rs` | [모의 트레이스](docs/engine.md#모의-트레이스) 저장과 복원 |
 | `contracts`, `fixtures`, `tests`, `reference` | 단계별 계약 예시, 합성 데이터, 회귀 테스트, 화면 기준 |
 

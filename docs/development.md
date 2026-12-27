@@ -70,6 +70,36 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom
 cargo test --locked --release --manifest-path src-tauri/Cargo.toml --features local-development,tauri/custom-protocol credentials::tests
 ```
 
+## 버전 교체와 복구
+
+앱을 완전히 종료하고 기존 앱만 교체한다. 설치 경로 밖의 [설정과 백업](engine.md#작업-공간-저장)은 유지한다. 기존 개발 서버에서만 관심 종목을 사용했다면 새 코드로 같은 개발 주소에서 한 번 실행해 설정을 먼저 이전한다. 이전이 끝나면 개발 앱과 배포 앱 모두 같은 사용자 DB를 쓴다.
+
+**가장 최근 백업으로 복구**하려면 fomo를 **⌘Q**로 완전히 종료하고 저장소 루트에서 다음 명령을 실행한다. 완료 후 앱을 다시 연다. 별도 빌드는 필요 없다.
+
+```sh
+./scripts/restore.command --latest
+```
+
+**시점을 직접 고르려면** [복구 명령](../scripts/restore.command)을 옵션 없이 실행한다. 한국 시각 기준 최신순이며 번호를 입력하면 복구한다. 입력 없이 Enter를 누르면 취소한다.
+
+```sh
+./scripts/restore.command
+```
+
+**직전 복구를 되돌리려면** 앱을 다시 종료하고 아래 명령을 실행한다. 복구 전 설정 DB가 있어야 한다.
+
+```sh
+./scripts/restore.command --undo
+```
+
+명령은 `~/Library/Application Support/local.fomo.macos/`의 `backups/`에서 선택한 복사본의 버전과 무결성을 확인한다. 탭만 저장하던 v1~3은 목록에서 직접 선택하고 한 번 더 확인해야 한다. 앱 실행 중이거나 선택한 백업이 손상됐으면 중단한다. 복구 전 `fomo.sqlite3`과 부속 파일은 `before-restore/`에 별도 보존하며 자동으로 지우지 않는다. 원본 백업, 키체인과 다른 DB는 변경하지 않는다.
+
+릴리스 설정의 [버전 교체 테스트](tasks/storage.md)는 임시 폴더에 만든 이전 DB를 사용한다.
+
+```sh
+cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol storage::
+```
+
 ## 모듈 추가
 
 [셸](../src/shell/AppShell.tsx)의 모듈 형식에 맞춰 [진입점](../src/main.tsx)에 등록한다. 탭마다 별도로 실행되며 [조회 위치 복원](engine.md#작업-공간-저장)이 필요하면 Core에 저장할 항목을 정의하고 `persistent`를 켠다.

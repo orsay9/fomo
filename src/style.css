@@ -3622,3 +3622,53 @@ dialog.instruments-panel {
     padding-left: 12px;
   }
 }
+
+.settings-panel > .row {
+  margin-bottom: 22px;
+}
+.settings-panel h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 15px;
+}
+.settings-panel h3 svg {
+  color: var(--brand);
+}
+.settings-panel p {
+  margin: 10px 0 14px;
+  word-break: keep-all;
+}
+.backup-panel {
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 20px;
+}
+.backup-panel .row {
+  justify-content: space-between;
+}
+.backup-panel .return {
+  width: auto;
+  padding: 0 13px;
+  height: 34px;
+  font-size: 13px;
+}
+.backup-panel code {
+  display: block;
+  user-select: text;
+  -webkit-user-select: text;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  background: var(--sub);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.backup-panel p[role] {
+  color: var(--brand);
+  margin-bottom: 14px;
+}
+.backup-panel p[role='alert'] {
+  color: var(--rise);
+}

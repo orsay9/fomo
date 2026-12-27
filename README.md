@@ -41,6 +41,8 @@ macOS 14 이상에서 [처음 설치](docs/development.md#처음-설치)와 [개
 
 하단 [API 트레이스](reference/app/account-trace.png)의 [실계좌 기록](docs/engine.md#실계좌-트레이스)은 이 Mac에 암호화해 저장한다. 호출한 화면별로 필터링하고 [호가와 일봉](reference/app/market-trace.png) 요청까지 확인할 수 있다.
 
+[설정(⌘,)](reference/app/settings-backup.png)에서 관심 종목·화면 모드·열린 탭을 백업할 수 있다. 복구할 때는 앱을 종료한 뒤 [복구 명령](docs/development.md#버전-교체와-복구)을 실행한다.
+
 ## 앱 화면
 
 [앱 화면](reference/app)은 WebKit에서 앱의 React 모듈을 합성 응답으로 실행해 캡처했다. 시스템 창 버튼은 포함되지 않는다. 기본 창은 재실행 시 [저장한 조회 위치](docs/engine.md#작업-공간-저장)로 돌아간다.

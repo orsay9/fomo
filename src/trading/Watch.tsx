@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { watchList } from '../preferences'
+import type { WatchGroup } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
 import { CurrencySwitch, ExchangeRates, displayAmount, type Unit } from './Exchange'
 import { useReorder } from './useReorder'
@@ -24,79 +26,13 @@ import { fixed, percent, quoteText, type Quote } from './quotes'
 
 const watchTitle = fixedPages.watch.title
 
-interface Group {
-  id: string
-  name: string
-  members: string[]
-}
-type Preferences = { favorites: string[]; groups: Group[]; sort: Sort; error?: 'read' | 'write' }
-const storageKey = 'fomo.watch.v1'
-function load(): Preferences {
-  try {
-    const raw = localStorage.getItem(storageKey)
-    if (raw === null) return { favorites: [], groups: [], sort: unsorted }
-    const value = JSON.parse(raw)
-    if (
-      Array.isArray(value?.favorites) &&
-      value.favorites.every((x: unknown) => typeof x === 'string') &&
-      Array.isArray(value.groups) &&
-      value.groups.every(
-        (g: Group) =>
-          typeof g.id === 'string' &&
-          typeof g.name === 'string' &&
-          Array.isArray(g.members) &&
-          g.members.every((x) => typeof x === 'string'),
-      )
-    ) {
-      const sort = value.sort
-      return {
-        favorites: [...new Set<string>(value.favorites)],
-        groups: value.groups,
-        sort: columns.some(([key]) => key === sort?.key) && [1, -1].includes(sort.dir) ? sort : unsorted,
-      }
-    }
-  } catch {
-    /* 잘못된 저장값으로 거래 화면 전체가 멈추지 않게 한다. */
-  }
-  return { favorites: [], groups: [], sort: unsorted, error: 'read' }
-}
-let watch: Preferences
-function snapshot() {
-  return (watch ??= load())
-}
-const listeners = new Set<() => void>()
-function changed(event: StorageEvent) {
-  if (event.key !== storageKey && event.key !== null) return
-  watch = load()
-  listeners.forEach((fn) => fn())
-}
-function subscribe(fn: () => void) {
-  if (!listeners.size) {
-    window.addEventListener('storage', changed)
-    if (!watch?.error) watch = load()
-  }
-  listeners.add(fn)
-  return () => {
-    listeners.delete(fn)
-    if (!listeners.size) window.removeEventListener('storage', changed)
-  }
-}
 export function useWatch() {
-  return useSyncExternalStore(subscribe, snapshot)
+  const { value, error } = watchList.useValue()
+  return { ...value, error }
 }
-function save(groups: Group[], favorites: string[], sort = watch.sort) {
-  const next = { groups, favorites, sort }
-  if (watch.error === 'read') {
-    watch = { ...next, error: 'read' }
-  } else {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next))
-      watch = next
-    } catch {
-      watch = { ...next, error: 'write' }
-    }
-  }
-  listeners.forEach((fn) => fn())
+
+function save(groups: WatchGroup[], favorites: string[], sort = watchList.snapshot().value.sort) {
+  watchList.save({ groups, favorites, sort })
 }
 
 function Reorder({
@@ -110,6 +46,7 @@ function Reorder({
 }) {
   const row = rows[index]
   function move(to: number) {
+    const watch = watchList.snapshot().value
     const visible = rows.map((s) => s.id)
     if (to < 0 || to >= visible.length || to === index) return
     visible.splice(index, 1)
@@ -148,6 +85,8 @@ function Reorder({
 }
 function Editor({ s, close }: { s?: NamedStock; close: () => void }) {
   const { groups, favorites } = useWatch()
+  const original = useRef(groups)
+  const changed = original.current !== groups
   const [pending, change] = useState(groups)
   const existing = s && favorites.includes(s.id)
   const [name, set] = useState('')
@@ -167,6 +106,7 @@ function Editor({ s, close }: { s?: NamedStock; close: () => void }) {
     return next
   }
   function finish() {
+    if (changed) return
     const next = name.trim() ? add() : pending
     if (!next) return
     const names = next.map((g) => g.name.trim())
@@ -184,6 +124,7 @@ function Editor({ s, close }: { s?: NamedStock; close: () => void }) {
     close()
   }
   function remove() {
+    if (changed) return
     save(
       groups.map((g) => ({ ...g, members: g.members.filter((id) => id !== s?.id) })),
       favorites.filter((id) => id !== s?.id),
@@ -208,7 +149,7 @@ function Editor({ s, close }: { s?: NamedStock; close: () => void }) {
       </p>
       <div className="group-list" ref={list}>
         {pending.map((g, i) => {
-          const update = (value: Partial<Group>) =>
+          const update = (value: Partial<WatchGroup>) =>
             change(pending.map((old) => (old.id === g.id ? { ...old, ...value } : old)))
           return s ? (
             <label className="group-option" key={g.id}>
@@ -264,17 +205,17 @@ function Editor({ s, close }: { s?: NamedStock; close: () => void }) {
           그룹 추가
         </button>
       </div>
-      <small id="group-error" role={error ? 'alert' : undefined}>
-        {error}
+      <small id="group-error" role={error || changed ? 'alert' : undefined}>
+        {changed ? '다른 창에서 관심 종목을 변경했어요. 다시 열어 주세요.' : error}
       </small>
       <div className="group-actions row">
         {existing && (
-          <button id="unstar" onClick={remove}>
+          <button id="unstar" disabled={changed} onClick={remove}>
             관심 해제
           </button>
         )}
         <button onClick={close}>취소</button>
-        <button id="save-groups" onClick={finish}>
+        <button id="save-groups" disabled={changed} onClick={finish}>
           {s && !existing ? watchTitle + ' 추가' : '저장'}
         </button>
       </div>
@@ -502,9 +443,11 @@ export function Watchlist({
       </div>
       {error && (
         <p className="unpriced" role="alert">
-          {error === 'read'
-            ? '기존 관심 종목 설정을 읽지 못해 변경 사항을 현재 창에만 반영해요.'
-            : '관심 종목 설정을 저장하지 못해 현재 창에만 반영했어요.'}
+          {error === 'conflict'
+            ? '다른 창에서 먼저 저장한 관심 종목을 불러왔어요. 변경 사항을 확인해 주세요.'
+            : error === 'read'
+              ? '기존 관심 종목 설정을 읽지 못해 변경 사항을 현재 창에만 반영해요.'
+              : '관심 종목 설정을 저장하지 못해 현재 창에만 반영했어요.'}
         </p>
       )}
       <section className="sheet">

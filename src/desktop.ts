@@ -4,6 +4,24 @@ import type { AccountUpdate, Candle, MarketUpdate, RangeCode, Snapshot, Stock } 
 
 export type Action = 'about' | 'settings' | 'new-tab' | 'close-tab' | 'refresh'
 export type Mode = 'light' | 'dark' | 'system'
+export type WatchGroup = { id: string; name: string; members: string[] }
+export type WatchPreferences = {
+  favorites: string[]
+  groups: WatchGroup[]
+  sort: import('./trading/model').Sort
+}
+export type PreferenceValues = { mode: Mode; watch: WatchPreferences }
+export type SavedPreference<T> = { revision: number; value: T } | null
+type Settings = { [K in keyof PreferenceValues]: SavedPreference<PreferenceValues[K]> }
+export const readSettings = () => invoke<Settings>('settings_read')
+export const saveSetting = <K extends keyof PreferenceValues>(
+  kind: K,
+  value: PreferenceValues[K],
+  revision: number,
+) => invoke<number>('settings_save', { setting: { kind, value }, revision })
+export const listenToSettings = (handle: () => void) => listen('settings-changed', handle)
+export const backupSettings = () => invoke<string>('settings_backup')
+
 export type ViewLocation = {
   page: string
   selected: string | null

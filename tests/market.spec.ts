@@ -466,7 +466,7 @@ test('UI-46 관심 종목은 포인터와 함께 움직이고 이웃이 자리�
   await button(p, '관심 종목').click()
   const rows = p.locator('[data-stock]')
   await expect(rows).toHaveCount(3)
-  const stored = () => p.evaluate(() => localStorage.getItem('fomo.watch.v1'))
+  const stored = () => p.evaluate(() => localStorage.getItem('test-user-db'))
   const before = await stored()
   const handle = (await rows.first().locator('.reorder').boundingBox())!
   const top = (await rows.first().boundingBox())!
@@ -550,7 +550,10 @@ test('UI-46 읽지 못한 관심 종목 설정은 정렬을 눌러도 덮어쓰�
   await connect(p)
   await button(p, '관심 종목').click()
   const original = '{"favorites":["NASDAQ:QQQ"],"groups":'
-  await p.evaluate((raw) => localStorage.setItem('fomo.watch.v1', raw), original)
+  await p.evaluate((raw) => {
+    localStorage.removeItem('test-user-db')
+    localStorage.setItem('fomo.watch.v1', raw)
+  }, original)
   await p.reload()
   await expect(p.locator('.watch-page [role=alert]')).toContainText('읽지 못해')
   await button(p, '종목명 정렬').click()
@@ -565,6 +568,7 @@ test('UI-46 긴 관심 목록의 가장자리를 끌어 스크롤하고 저장 �
       stocks: { market: string; symbol: string }[]
     }[]
     const favorites = all.flatMap((l) => l.stocks.map((s) => s.market + ':' + s.symbol))
+    localStorage.removeItem('test-user-db')
     localStorage.setItem('fomo.watch.v1', JSON.stringify({ favorites, groups: [] }))
   })
   await p.reload()

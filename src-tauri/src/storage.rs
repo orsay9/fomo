@@ -1,8 +1,12 @@
+mod backup;
 pub mod mock_trace;
+pub mod settings;
+#[cfg(test)]
+mod upgrades;
 use crate::domain::{Failure, Result};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const UNAVAILABLE: Failure = Failure::new("STORAGE_UNAVAILABLE", "WORKSPACE");
 const NEWER: Failure = Failure::new("UNSUPPORTED_VERSION", "WORKSPACE");
@@ -70,16 +74,75 @@ impl Tab {
     }
 }
 
-pub struct Storage(Connection);
+const DATABASE: &str = "fomo.sqlite3";
+const SCHEMA: i64 = 4;
+pub struct Storage(Connection, PathBuf);
 
 impl Storage {
+    #[cfg(test)]
     pub fn open(directory: &Path) -> Result<Self> {
+        Self::open_version(directory, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn open_version(directory: &Path, release: &str) -> Result<Self> {
         std::fs::create_dir_all(directory).map_err(|_| UNAVAILABLE)?;
-        let mut db = Connection::open(directory.join("mock.sqlite3"))?;
-        db.execute_batch("PRAGMA foreign_keys = ON")?;
+        let path = directory.join(DATABASE);
+        if !path.try_exists().map_err(|_| UNAVAILABLE)? {
+            backup::initialize(directory, &path, |staging| {
+                Self::prepare(directory, staging, release, true).map(drop)
+            })?;
+        }
+        let db = Self::prepare(directory, &path, release, false)?;
+        Ok(Self(db, directory.to_owned()))
+    }
+
+    fn prepare(directory: &Path, path: &Path, release: &str, fresh: bool) -> Result<Connection> {
+        let mut db =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA trusted_schema = OFF")?;
+        // 다른 창이 먼저 이전했다면 잠금 획득 후 현재 버전을 그대로 사용한다.
         let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        match transaction.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? {
-            0 => transaction.execute_batch(
+        let version =
+            transaction.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?;
+        if !(0..=SCHEMA).contains(&version) {
+            return Err(NEWER);
+        }
+        if version == SCHEMA
+            && transaction.query_row("SELECT release FROM installation WHERE id=1", [], |row| {
+                row.get::<_, String>(0)
+            })? == release
+        {
+            transaction.commit()?;
+            return Ok(db);
+        }
+        if version == 0 {
+            let tables: i64 =
+                transaction
+                    .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))?;
+            if !fresh || tables != 0 {
+                return Err(UNAVAILABLE);
+            }
+        } else {
+            // BEGIN IMMEDIATE로 쓰기를 막은 동안 별도 읽기 연결에서 이전 상태를 복사한다.
+            backup::snapshot(path, directory, version)?;
+        }
+        Self::migrate(&transaction, version)?;
+        transaction.execute(
+            "INSERT INTO installation(id,release) VALUES(1,?1)
+            ON CONFLICT(id) DO UPDATE SET release=excluded.release",
+            [release],
+        )?;
+        Self::read_tabs(&transaction)?;
+        settings::read(&transaction)?;
+        backup::check(&transaction)?;
+        transaction.commit()?;
+        backup::prune(directory);
+        Ok(db)
+    }
+
+    fn migrate(transaction: &Connection, version: i64) -> Result<()> {
+        if version == 0 {
+            transaction.execute_batch(
                 "
                 CREATE TABLE tabs (
                     position INTEGER PRIMARY KEY,
@@ -94,11 +157,9 @@ impl Storage {
                     page TEXT NOT NULL
                 );
                 PRAGMA user_version = 1;",
-            )?,
-            1..=3 => (),
-            _ => return Err(NEWER),
+            )?;
         }
-        if transaction.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
+        if version <= 1 {
             transaction.execute_batch("
             CREATE TABLE stock_tabs (
                 position INTEGER NOT NULL REFERENCES tabs(position) ON DELETE CASCADE,
@@ -115,7 +176,7 @@ impl Storage {
             DROP TABLE trading_views;
             PRAGMA user_version=2;")?;
         }
-        if transaction.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
+        if version <= 2 {
             transaction.execute_batch("
             ALTER TABLE stock_tabs RENAME TO old_stocks;
             CREATE TABLE stock_tabs (
@@ -127,17 +188,30 @@ impl Storage {
             DROP TABLE old_stocks;
             PRAGMA user_version=3;")?;
         }
-        transaction.commit()?;
-        Ok(Self(db))
+        if version < 4 {
+            transaction.execute_batch("
+                CREATE TABLE installation (id INTEGER PRIMARY KEY CHECK(id=1), release TEXT NOT NULL);
+                CREATE TABLE preferences (
+                    name TEXT PRIMARY KEY CHECK(name IN ('mode','watch')),
+                    revision INTEGER NOT NULL CHECK(revision>0),
+                    data TEXT NOT NULL
+                );
+                PRAGMA user_version=4;")?;
+        }
+        Ok(())
     }
 
     pub fn load(&self) -> Result<Vec<Tab>> {
-        let mut query = self.0.prepare(
+        Self::read_tabs(&self.0)
+    }
+
+    fn read_tabs(db: &Connection) -> Result<Vec<Tab>> {
+        let mut query = db.prepare(
             "
             SELECT module_id, title, page, selected, position
             FROM tabs LEFT JOIN workspace_views USING(position) ORDER BY position",
         )?;
-        let mut children = self.0.prepare(
+        let mut children = db.prepare(
             "SELECT market,symbol,range FROM stock_tabs WHERE position=?1 ORDER BY slot",
         )?;
         let mut rows = query.query([])?;
@@ -297,7 +371,7 @@ mod tests {
                 .unwrap(),
             99
         );
-        store.0.execute_batch("PRAGMA user_version=4").unwrap();
+        store.0.execute_batch("PRAGMA user_version=5").unwrap();
         assert!(matches!(Storage::open(&root), Err(NEWER)));
         assert_eq!(store.load().unwrap(), vec![tab()]);
         drop((store, other));

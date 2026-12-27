@@ -15,3 +15,7 @@ playwright-report/
 *.keychain
 *.keychain-db
 *.mobileprovision
+
+# 로컬 사용자 DB와 SQLite 부속 파일
+*.sqlite3
+*.sqlite3-*

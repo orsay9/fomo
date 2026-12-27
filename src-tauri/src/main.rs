@@ -104,7 +104,10 @@ async fn storage_task<T: Send + 'static>(
     let failure = Failure::new("STORAGE_UNAVAILABLE", "WORKSPACE");
     tauri::async_runtime::spawn_blocking(move || {
         let directory = window.path().app_data_dir().map_err(|_| failure)?;
-        task(Storage::open(&directory)?)
+        task(Storage::open_version(
+            &directory,
+            &window.package_info().version.to_string(),
+        )?)
     })
     .await
     .map_err(|_| failure)?
@@ -126,6 +129,33 @@ async fn workspace_save(window: WebviewWindow, tabs: Vec<Tab>) -> Result<()> {
         return Ok(());
     }
     storage_task(window, move |mut storage| storage.save(&tabs)).await
+}
+
+#[tauri::command]
+async fn settings_read(window: WebviewWindow) -> Result<storage::settings::Settings> {
+    check_window(&window)?;
+    storage_task(window, |storage| storage.settings()).await
+}
+
+#[tauri::command]
+async fn settings_save(
+    window: WebviewWindow,
+    setting: storage::settings::Setting,
+    revision: u64,
+) -> Result<u64> {
+    check_window(&window)?;
+    let next = storage_task(window.clone(), move |mut storage| {
+        storage.save_setting(setting, revision)
+    })
+    .await?;
+    let _ = window.emit("settings-changed", ());
+    Ok(next)
+}
+
+#[tauri::command]
+async fn settings_backup(window: WebviewWindow) -> Result<String> {
+    check_window(&window)?;
+    storage_task(window, |storage| storage.backup()).await
 }
 
 #[tauri::command]
@@ -311,6 +341,9 @@ fn main() {
             workspace_snapshot,
             workspace_restore,
             workspace_save,
+            settings_read,
+            settings_save,
+            settings_backup,
             mock_traces,
             market_watch,
             market_unwatch,

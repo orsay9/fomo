@@ -9,16 +9,8 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import {
-  initialMode,
-  listenToMenu,
-  restore,
-  save,
-  type Action,
-  type Mode,
-  type ViewLocation,
-  type SavedTab,
-} from '../desktop'
+import { listenToMenu, restore, save, type Action, type ViewLocation, type SavedTab } from '../desktop'
+import { backupPreferences, preparePreferences, syncPreferences, theme } from '../preferences'
 import { Icon, Modal, TabManager, ManagerButton, useManager, dot } from './Controls'
 
 interface WorkspaceMenu {
@@ -69,23 +61,10 @@ const modes = {
   dark: { name: '다크 모드', next: 'system' },
 } as const
 
-function savedMode(): Mode | null {
-  const value = localStorage.getItem('displayMode')
-  return value === 'dark' || value === 'light' || value === 'system' ? value : null
-}
-
-function ModeButton() {
-  const [initial, setInitial] = useState<Mode>('system')
-  const [choice, setChoice] = useState(savedMode)
-  const mode = choice ?? initial
+function ModeButton({ ready }: { ready: boolean }) {
+  const { value: mode } = theme.useValue()
   const { name, next } = modes[mode]
   const action = modes[next].name + '로 전환'
-  useEffect(() => {
-    void initialMode().then(setInitial, () => setInitial('system'))
-    const sync = () => setChoice(savedMode())
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [])
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
@@ -102,13 +81,48 @@ function ModeButton() {
       title={name + ' · ' + action}
       aria-label={name + ' · ' + action}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        localStorage.setItem('displayMode', next)
-        setChoice(next)
-      }}
+      disabled={!ready}
+      onClick={() => theme.save(next)}
     >
       <Icon name={mode} />
     </button>
+  )
+}
+
+function BackupPanel({ flush }: { flush: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<'done' | 'failed'>()
+  async function backup() {
+    setBusy(true)
+    setResult(undefined)
+    try {
+      await flush()
+      await backupPreferences()
+      setResult('done')
+    } catch {
+      setResult('failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="backup-panel">
+      <div className="row">
+        <h3>
+          <Icon name="database" size={16} />
+          사용자 데이터
+        </h3>
+        <button className="return" onClick={backup} disabled={busy}>
+          {busy ? '백업 중' : '지금 백업'}
+        </button>
+      </div>
+      <p>관심 종목과 그룹, 화면 모드, 기본 창의 열린 탭을 이 Mac에 백업해요. 최근 백업 3개를 보관해요.</p>
+      {result === 'failed' && (
+        <p role="alert">백업하지 못했어요. 설정 저장 상태와 디스크 공간을 확인해 주세요.</p>
+      )}
+      {result === 'done' && <p role="status">백업을 완료했어요.</p>}
+      <code>~/Library/Application Support/local.fomo.macos/backups/</code>
+    </div>
   )
 }
 
@@ -121,6 +135,8 @@ function Wordmark() {
 }
 
 function storageMessage(error: unknown) {
+  if ((error as { reason?: string })?.reason === 'BACKUP')
+    return '이전 버전을 백업할 수 없어 저장을 중단했어요. 디스크 공간과 권한을 확인해 주세요.'
   return (error as { code?: string })?.code === 'UNSUPPORTED_VERSION'
     ? '저장된 탭을 열려면 더 최신 버전의 앱이 필요합니다.'
     : '탭을 저장할 수 없습니다. 저장 공간과 권한을 확인하세요.'
@@ -136,6 +152,9 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
   // 마지막 탭을 닫은 뒤 남는 모듈 선택기는 작업 공간 수에 포함하지 않는다.
   const spaces = tabs.length === 1 && !tabs[0].module ? [] : tabs
   const [sheet, setSheet] = useState<'about' | 'settings' | null>(null)
+  const [ready, setReady] = useState(false)
+  const { error: themeError } = theme.useValue()
+  useEffect(syncPreferences, [])
   const [storageError, setStorageError] = useState('')
   const [writable, setWritable] = useState(false)
   const hasStorage = modules.some((module) => module.persistent)
@@ -146,6 +165,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
     let disposed = false
     function start(saved: SavedTab[], error?: string) {
       if (disposed) return
+      setReady(true)
       const loaded = saved.flatMap((record) => {
         const module = modules.find((m) => m.id === record.moduleId)
         return module ? [{ ...makeTab(module), title: record.title, view: record.view ?? undefined }] : []
@@ -157,12 +177,14 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
       if (error) setStorageError(error)
       else setWritable(hasStorage)
     }
-    if (!hasStorage) start([])
-    else
-      void restore().then(
-        (rows) => start(rows),
-        (error) => start([], storageMessage(error)),
-      )
+    void preparePreferences().then(async () => {
+      if (disposed) return
+      try {
+        start(hasStorage ? await restore() : [])
+      } catch (error) {
+        start([], storageMessage(error))
+      }
+    })
     return () => {
       disposed = true
     }
@@ -306,7 +328,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
           />
         </div>
         <div id="toolbar" ref={setToolbar} />
-        <ModeButton />
+        <ModeButton ready={ready} />
       </header>
       <TabManager
         manager={manager}
@@ -324,9 +346,14 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
           closeNote: t.closeNote,
         }))}
       />
-      {storageError && (
+      {(storageError || themeError) && (
         <div className="storage-error" role="alert">
-          {storageError}
+          {storageError ||
+            (themeError === 'conflict'
+              ? '다른 창에서 저장한 화면 모드를 적용했어요.'
+              : themeError === 'backup'
+                ? '설정은 이전했지만 백업하지 못했어요. 설정에서 다시 백업해 주세요.'
+                : '설정을 저장할 수 없어 변경 사항은 현재 창에만 반영돼요.')}
         </div>
       )}
       {tabs.map(({ id, module, view, first }) => (
@@ -379,12 +406,20 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
         </Modal>
       )}
       {sheet === 'settings' && (
-        <Modal title="설정" close={() => setSheet(null)}>
-          <h2>증권사 연결</h2>
+        <Modal title="설정" className="settings-panel" close={() => setSheet(null)}>
+          <h3>
+            <Icon name="key" size={16} />
+            증권사 연결
+          </h3>
           <p>
-            등록된 키로 앱 시작 시 자동 연결합니다. 만료되면 주식 거래 상단의 인증에서 조회 연결을 눌러
-            주세요.
+            앱을 열면 등록한 키로 자동 연결해요. 만료되면 주식 거래 상단의 인증에서 조회 연결을 눌러 주세요.
           </p>
+          <BackupPanel
+            flush={async () => {
+              await writes.current
+              if (storageError || !ready) throw Error('UNSAVED_WORKSPACE')
+            }}
+          />
         </Modal>
       )}
     </>
