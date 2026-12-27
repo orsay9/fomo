@@ -8,6 +8,7 @@ mod storage;
 use domain::market::{Chart, InstrumentId, Market, Subscription, Workspace};
 use domain::{Failure, Result};
 use std::sync::{mpsc, Mutex};
+use std::time::Instant;
 use storage::{Storage, Tab};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -57,7 +58,7 @@ fn workspace_snapshot(
     check_window(&window)?;
     window
         .state::<Core>()
-        .access(|market| market.snapshot(workspace_id, &account_ref))
+        .access(|market| market.snapshot(workspace_id, &account_ref, Instant::now()))
 }
 
 #[tauri::command]
@@ -142,9 +143,12 @@ async fn mock_traces(
 
 fn start_updates(app: AppHandle, stop: mpsc::Receiver<()>) {
     std::thread::spawn(move || {
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            stop.recv_timeout(domain::market::POLL_INTERVAL)
-        {
+        let remaining = || {
+            app.state::<Core>()
+                .access(|market| Ok(market.poll_remaining(Instant::now())))
+                .unwrap_or(domain::market::POLL_INTERVAL)
+        };
+        while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(remaining()) {
             let Ok(Some(updates)) = app.state::<Core>().access(Market::tick) else {
                 continue;
             };

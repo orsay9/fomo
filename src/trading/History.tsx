@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { accountTraces, accountTraceResponse, listenToAccountTraces, type TraceResponse } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
-import { Badge } from './Market'
 import { formatAccountNumber, money, round, units, type Account, type Order, type Security } from './model'
-import { terms } from './terms'
+import { fixedPages, terms } from './terms'
 import { statusGroup, statusLabel } from './httpStatus'
 import { entries, restoreTraces, clear, accountEntry, type DisplayTrace } from './trace'
 import { cancelable, confirmCancel } from './simulation'
@@ -58,7 +57,7 @@ function Copy({ text, trace = false }: { text: string; trace?: boolean }) {
     </>
   )
 }
-const screens = { accounts: '내 계좌', auth: '인증', stock: '종목' }
+const screens = { accounts: fixedPages.accounts.title, auth: '인증', stock: '종목' }
 const sources = { SERVER: '서버', TRANSPORT: '통신', APP: '앱' }
 
 function Payload({ entry: t, issuedAt }: { entry: DisplayTrace; issuedAt?: number }) {
@@ -260,7 +259,7 @@ export function Traces({
     if (screen !== 'all') return '선택한 화면의 기록이 없습니다.'
     if (id) return '이 주문과 연결된 신규·취소 기록이 없습니다.'
     return live
-      ? '기록이 없습니다. 내 계좌를 새로고침하면 조회 기록이 표시됩니다.'
+      ? '기록이 없습니다. ' + screens.accounts + ' 화면을 새로고침하면 조회 기록이 표시됩니다.'
       : '기록이 없습니다. 종목이나 주문 계좌를 선택하면 주문 가능 금액·매도 가능 수량 조회가 표시됩니다.'
   }
   const clearRecords = () => {
@@ -412,7 +411,7 @@ export function History({ a, s, time, open, scope }: Props) {
         <Modal key="confirm" title="주문 취소 확인" close={close}>
           <div className="review">
             <h3>
-              {s.name} · {side(o)} {type(o)}
+              {s.info.name} · {side(o)} {type(o)}
             </h3>
             <p>
               {a.name}　·　{o.id}
@@ -471,14 +470,11 @@ export function History({ a, s, time, open, scope }: Props) {
       <Modal key={o.id} className="order-drawer" title="주문 상세" close={close}>
         <div className="detail-main">
           <div className="detail-name">
-            <Badge s={s} />
             <div>
               <h3>
-                {s.name} <b className={color(o)}>{side(o)}</b>
+                {s.info.name} <b className={color(o)}>{side(o)}</b>
               </h3>
-              <small>
-                {s.market} · {s.id}
-              </small>
+              <small>{s.info.listing}</small>
             </div>
             <Status o={o} />
           </div>

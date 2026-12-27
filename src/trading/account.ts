@@ -75,6 +75,7 @@ function receive(event: AccountUpdate | MarketUpdate) {
         baseRate: event.baseRate,
         dataAt: event.dataAt,
         receivedAt: Date.now(),
+        nextPollInMs: account.pollIntervalMs,
         summary: event.summary,
       },
     })

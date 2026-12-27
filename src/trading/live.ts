@@ -1,4 +1,4 @@
-import { compare, money, num, round, type Sort } from './model'
+import { compare, instrumentDirectory, money, num, round, type Instrument, type Sort } from './model'
 
 interface Deposit {
   bizDay: number
@@ -7,10 +7,7 @@ interface Deposit {
   krwDeposit: string
 }
 
-interface Position {
-  symbol: string
-  name: string
-  market: string
+interface Position extends Instrument {
   currency: 'USD' | 'KRW'
   quantity: string
   averagePurchasePrice: string
@@ -93,6 +90,7 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
     totalDollars = 0n,
     totalDeposit = 0n
   let unpriced = 0
+  const identify = instrumentDirectory()
   const accounts = view.accounts.map((account) => {
     const fx = account.buyRate && account.sellRate ? read(account.sellRate) : base
     const convert = (n: bigint) => round(n * fx, scale * scale)
@@ -109,6 +107,7 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
     if (local) dates.push('한국 ' + local.bizDate)
     if (us) dates.push('미국 ' + us.bizDate)
     const rows = account.positions.map((p) => {
+      const info = identify(p)
       const dollars = p.currency === 'USD'
       const amount = (v: string | null, signed = false) => {
         if (v === null) return '—'
@@ -124,7 +123,7 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
       const priceKey = (v: string | null) => (v === null ? null : read(v) * (dollars ? fx : scale))
       const change = p.profitLoss.rate === null ? null : read(p.profitLoss.rate)
       const keys: Record<string, bigint | string | null> = {
-        name: p.name,
+        name: info.name,
         quantity: read(p.quantity),
         average: priceKey(p.averagePurchasePrice),
         price: priceKey(p.lastPrice),
@@ -133,7 +132,9 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
         change,
       }
       return {
-        p,
+        info,
+        status:
+          p.tradeStatus === 'INVALID' ? (p.lastPrice === null ? '평가 불가' : '마지막 종가') : undefined,
         keys,
         quantity: format(read(p.quantity)) + '주',
         average: amount(p.averagePurchasePrice),

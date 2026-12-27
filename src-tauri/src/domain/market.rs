@@ -1,6 +1,7 @@
 use super::{evaluate, snapshot, units, ExchangeRates, Instrument, Level, Snapshot, Summary, DEMO};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime, Weekday};
 
 use super::{Failure, Result};
@@ -68,6 +69,7 @@ struct Stamp {
 pub struct Workspace {
     workspace_id: String,
     poll_interval_ms: u64,
+    next_poll_in_ms: u64,
     #[serde(flatten)]
     stamp: Stamp,
     #[serde(flatten)]
@@ -306,6 +308,7 @@ pub struct Updates {
 
 pub struct Market {
     broker: MockBroker,
+    next_poll: Instant,
     stamp: Stamp,
     current: Snapshot,
     watches: HashMap<(String, String), Demand>,
@@ -333,13 +336,23 @@ impl Market {
         };
         Ok(Self {
             broker,
+            next_poll: Instant::now() + POLL_INTERVAL,
             stamp,
             current,
             watches: HashMap::new(),
         })
     }
 
-    pub fn snapshot(&self, workspace_id: String, account_ref: &str) -> Result<Workspace> {
+    pub fn poll_remaining(&self, now: Instant) -> std::time::Duration {
+        self.next_poll.saturating_duration_since(now)
+    }
+
+    pub fn snapshot(
+        &self,
+        workspace_id: String,
+        account_ref: &str,
+        now: Instant,
+    ) -> Result<Workspace> {
         check_workspace(&workspace_id)?;
         self.broker.credentials.authorize()?;
         if account_ref != self.current.account.account_ref {
@@ -348,6 +361,7 @@ impl Market {
         Ok(Workspace {
             workspace_id,
             poll_interval_ms: POLL_INTERVAL.as_millis() as u64,
+            next_poll_in_ms: self.poll_remaining(now).as_millis() as u64,
             stamp: self.stamp.clone(),
             snapshot: self.current.clone(),
         })
@@ -424,6 +438,7 @@ impl Market {
     }
 
     pub fn tick(&mut self) -> Result<Option<Updates>> {
+        self.next_poll = Instant::now() + POLL_INTERVAL;
         if self.watches.is_empty() {
             return Ok(None);
         }
@@ -527,7 +542,9 @@ mod tests {
     #[test]
     fn only_mock_registration_can_authorize_reads() {
         let mut market = Market::new("demo".into()).unwrap();
-        assert!(market.snapshot("tab".into(), "unknown").is_err());
+        assert!(market
+            .snapshot("tab".into(), "unknown", Instant::now())
+            .is_err());
         let store = &mut market.broker.credentials;
         store.replace(Some(2)).unwrap();
         assert!(store.replace(Some(0)).is_err());
@@ -541,7 +558,9 @@ mod tests {
         assert!(store.replace(Some(3)).is_err());
         store.denied = false;
         store.replace(None).unwrap();
-        assert!(market.snapshot("tab".into(), "demo-01").is_err());
+        assert!(market
+            .snapshot("tab".into(), "demo-01", Instant::now())
+            .is_err());
         assert!(market.chart(qqq(), "1d", "1y", None).is_err());
         assert!(market
             .watch("main", "tab".into(), vec![qqq()], None)
@@ -721,7 +740,9 @@ mod tests {
             Some("1398.80")
         );
         assert_eq!(update.summary.cash, "6687234");
-        let snapshot = market.snapshot("a".into(), "demo-01").unwrap();
+        let snapshot = market
+            .snapshot("a".into(), "demo-01", Instant::now())
+            .unwrap();
         assert_eq!(
             snapshot.snapshot.account.portfolios[1]
                 .rates
@@ -730,6 +751,22 @@ mod tests {
             Some("1408.90")
         );
         assert_eq!(snapshot.snapshot.summary.total, update.summary.total);
+    }
+
+    #[test]
+    fn snapshots_share_the_next_poll_without_resetting_it() {
+        let market = Market::new("demo-s1".into()).unwrap();
+        let deadline = market.next_poll;
+        for (tab, remaining) in [("a", POLL_INTERVAL / 2), ("b", POLL_INTERVAL / 4)] {
+            let snapshot = market
+                .snapshot(tab.into(), "demo-01", deadline - remaining)
+                .unwrap();
+            assert_eq!(snapshot.next_poll_in_ms, remaining.as_millis() as u64);
+        }
+        assert_eq!(
+            market.poll_remaining(deadline + POLL_INTERVAL).as_millis(),
+            0
+        );
     }
 
     #[test]
@@ -744,7 +781,11 @@ mod tests {
                 Some("workspace_snapshot") => assert_eq!(
                     example["result"],
                     json!(market
-                        .snapshot(id(), args["accountRef"].as_str().unwrap())
+                        .snapshot(
+                            id(),
+                            args["accountRef"].as_str().unwrap(),
+                            market.next_poll - POLL_INTERVAL
+                        )
                         .unwrap())
                 ),
                 Some("market_watch") => {

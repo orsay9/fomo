@@ -1,5 +1,15 @@
+// 키는 저장된 화면 ID다. 선언 순서대로 주식 거래의 고정 탭을 배치한다.
+export const fixedPages = {
+  home: { title: '홈', icon: 'home' },
+  accounts: { title: '보유 자산', icon: 'wallet' },
+  watch: { title: '관심 종목', icon: 'star' },
+} as const
+
 // 여러 화면이 공유하는 항목명. 예상값과 기준은 화면에서 항목명 앞에 덧붙인다.
 export const terms = Object.freeze({
+  byAccount: '계좌별',
+  searchPlaceholder: '종목명, 종목코드 검색',
+  stockTab: '종목 탭',
   holdings: '보유 수량',
   averagePrice: '평균 단가',
   valuation: '평가 금액',

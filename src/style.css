@@ -102,7 +102,7 @@ button {
   gap: 7px;
   border-radius: 6px;
 }
-button:hover {
+button:where(:enabled):hover {
   background: color-mix(in srgb, var(--muted) 9%, transparent);
 }
 button:active {
@@ -128,8 +128,6 @@ h2,
 .mast,
 nav,
 .tools,
-.space,
-.stock-tab,
 #spaces,
 .open-tabs,
 footer,
@@ -211,13 +209,16 @@ a {
 }
 .brand {
   flex: none;
+  height: 34px;
+  padding-inline: 8px;
+  border-radius: 8px;
   font:
     750 20px ui-rounded,
     system-ui,
     sans-serif;
   letter-spacing: -0.035em;
   color: var(--brand);
-  margin-right: 9px;
+  margin-inline: -8px 1px;
 }
 #spaces,
 .open-tabs {
@@ -230,34 +231,49 @@ a {
 .open-tabs::-webkit-scrollbar {
   display: none;
 }
+/* 같은 칸에 선택 버튼을 채우고 닫기 버튼만 그 위에 놓는다. */
+.space,
+.stock-tab,
+.manage-row {
+  display: grid;
+  --close-size: 22px;
+  --close-inset: 5px;
+  --close-gap: 4px;
+}
+:is(.space, .stock-tab, .manage-row) > button {
+  grid-area: 1 / 1;
+}
+:is(.space, .stock-tab, .manage-row) > button:first-child {
+  padding-inline-end: calc(var(--close-inset) + var(--close-size) + var(--close-gap));
+  border-radius: inherit;
+  align-self: stretch;
+  justify-self: stretch;
+}
+:is(.space, .stock-tab, .manage-row) > .icon {
+  place-self: center end;
+  margin-right: var(--close-inset);
+  width: var(--close-size);
+  height: var(--close-size);
+}
 .space,
 .stock-tab {
   flex-shrink: 0;
-  padding: 0 5px 0 11px;
-  gap: 4px;
   color: var(--muted);
-  font-size: 13px;
   font-weight: 600;
 }
 .space {
+  font-size: 13px;
   height: 34px;
   min-width: 144px;
-  justify-content: space-between;
   border-radius: 8px;
+}
+.space > button:first-child {
+  padding-left: 11px;
 }
 .space.current {
   color: var(--brand);
   background: var(--panel);
   box-shadow: 0 1px 3px #3752780e;
-}
-.space button:first-child,
-.stock-tab button:first-child {
-  height: 100%;
-  flex: 1;
-}
-.close {
-  width: 22px;
-  height: 22px;
 }
 .tools {
   gap: 4px;
@@ -283,19 +299,24 @@ a {
 }
 .search {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: 9px;
   flex: 0 0 clamp(220px, 21vw, 336px);
   color: var(--muted);
   background: color-mix(in srgb, var(--panel) 82%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 16%, transparent);
-  padding: 0 10px 0 13px;
   border-radius: 9px;
   height: 34px;
 }
+.search > label {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 10px 0 13px;
+  gap: 9px;
+  cursor: text;
+}
 .search input {
   flex: 1;
+  height: 100%;
   outline: 0;
   font-size: 13px;
   color: var(--ink);
@@ -348,21 +369,21 @@ nav:empty {
   display: none;
 }
 .tab,
-.stock-tab {
+.stock-tab > button:first-child {
   height: 100%;
   border-radius: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  color: var(--muted);
 }
 .tab {
+  margin-bottom: -1px;
+  color: var(--muted);
   flex-shrink: 0;
   font-size: 14px;
   padding: 0 16px;
   font-weight: 600;
 }
 .tab[aria-pressed='true'],
-.stock-tab.chosen {
+.stock-tab.chosen > button:first-child {
   color: var(--brand);
   border-color: var(--brand);
 }
@@ -371,8 +392,32 @@ nav:empty {
 }
 .stock-tab {
   font-size: 14px;
-  padding: 0 9px 0 15px;
-  gap: 11px;
+  height: 100%;
+  --close-inset: 9px;
+  --close-gap: 11px;
+}
+.stock-tab > .close {
+  margin-bottom: 2px;
+}
+.stock-tab button:first-child {
+  padding-left: 15px;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.stock-tab:not(:only-child) button:first-child {
+  cursor: grab;
+}
+.stock-tab.dragging {
+  z-index: 1;
+  background: var(--selected);
+  box-shadow: 0 2px 10px #17366426;
+  color: var(--brand);
+}
+.stock-tab.dragging button:first-child {
+  cursor: grabbing;
+  background: transparent;
+  opacity: 1;
 }
 .open-tabs {
   flex: 1;
@@ -387,23 +432,11 @@ nav:empty {
   flex: none;
   margin: 0 10px;
 }
-.badge {
-  color: var(--button-ink);
-  display: inline-grid;
-  place-items: center;
-  border-radius: 50%;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  font:
-    italic 750 14px/1 Arial,
-    sans-serif;
-  letter-spacing: -0.03em;
-}
-.stock-tab .badge {
-  width: 19px;
-  height: 19px;
-  font-size: 10px;
+.stock-tab .region {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  font-weight: 550;
+  color: var(--muted);
 }
 .draft-dot,
 footer i {
@@ -434,11 +467,6 @@ footer i {
   .instrument-name {
     min-width: 164px;
   }
-}
-.identity .badge {
-  width: 44px;
-  height: 44px;
-  font-size: 23px;
 }
 .identity h1 {
   gap: 3px;
@@ -882,15 +910,26 @@ select {
   border-radius: 9px;
   display: grid;
   align-items: center;
-  grid-template-columns: 74px minmax(0, 1fr) 35px 31px 31px;
-  padding: 0 4px 0 12px;
+  grid-template-columns: minmax(0, 1fr) 31px 31px;
+  padding-right: 4px;
   min-height: 0;
   font-size: 13px;
+}
+.field label {
+  display: grid;
+  align-items: center;
+  align-self: stretch;
+  grid-template-columns: 74px minmax(0, 1fr) 35px;
+  padding-left: 12px;
+}
+.field:not(.locked) label {
+  cursor: text;
 }
 .field:focus-within {
   border-color: var(--brand);
 }
 .field input {
+  height: 100%;
   font-size: 16px;
   font-weight: 600;
   outline: 0;
@@ -925,7 +964,7 @@ select {
   background: var(--sub);
   height: 100%;
 }
-.fractions button:hover {
+.fractions button:enabled:hover {
   color: var(--brand);
   background: var(--selected);
 }
@@ -963,9 +1002,9 @@ select {
   font-weight: 650;
   width: 100%;
 }
-.submit:hover,
-.return:hover,
-.danger:hover {
+.submit:enabled:hover,
+.return:enabled:hover,
+.danger:enabled:hover {
   background: var(--action, #385fba);
   filter: brightness(0.94);
 }
@@ -1212,32 +1251,36 @@ footer button {
   display: grid;
   align-items: center;
   width: 100%;
-  grid-template-columns: 54px minmax(0, 2.1fr) 0.93fr 1.15fr 1fr 1fr 0.92fr;
   text-align: right;
   min-height: 66px;
-  padding-right: 2.2%;
   border-bottom: 1px solid var(--line);
+}
+.watch-row {
+  grid-template-columns: 54px minmax(0, 2.1fr) 0.93fr 1.15fr 1fr 1fr 0.92fr 2.2%;
 }
 .watch-row:last-child,
 .holding-row:last-child {
   border-bottom: none;
 }
 .watch-row .favorite {
+  grid-area: 1 / 1;
   justify-self: center;
+  z-index: 1;
 }
 .watch-row:not(.labels) > button:nth-child(2) {
   display: grid;
-  grid-column: 2/-1;
+  grid-area: 1 / 1 / 2 / -1;
   grid-template-columns: subgrid;
   height: 100%;
   text-align: right;
   gap: 0;
+  border-radius: 0;
 }
-.watch-row:not(.labels):hover {
+.watch-row .instrument-label {
+  grid-column: 2;
+}
+.watch-row:not(.labels) > button:nth-child(2):hover {
   background: var(--sub);
-}
-.watch-row:not(.labels) button:nth-child(2):hover {
-  background: none;
 }
 .watch-row b:first-child,
 .holding-row b:first-child,
@@ -1248,11 +1291,6 @@ footer button {
   text-align: left;
   gap: 11px;
 }
-.watch-row .badge {
-  width: 34px;
-  height: 34px;
-  font-size: 16px;
-}
 .watch-row:not(.labels) b {
   font-size: 15px;
 }
@@ -1260,7 +1298,7 @@ footer button {
   display: grid;
   grid-template-columns: 1.1fr 1fr 1fr minmax(416px, 1.85fr);
   align-items: center;
-  padding: 20px 2.2%;
+  padding: 26px 2.2%;
 }
 .valuation {
   display: grid;
@@ -1299,8 +1337,11 @@ footer button {
 }
 .positions .funds {
   margin-left: auto;
-  font-size: 13px;
+  font-size: 14px;
   gap: 22px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 10px;
 }
 .positions .deposit {
   border-left: 1px solid var(--border);
@@ -1558,21 +1599,30 @@ footer button {
     gap: 8px;
   }
 }
-.balances-heading {
-  font-size: 17px;
-  margin: 16px 0 10px;
+.accounts-page {
+  padding-bottom: 32px;
 }
-.positions {
-  margin-bottom: 14px;
+.balances-heading {
+  font-size: 18px;
+  margin: 30px 0 16px;
+}
+.positions + .positions {
+  margin-top: 20px;
 }
 .positions .panel-head {
-  height: 46px;
-  padding-inline: 2.2%;
+  height: auto;
+  min-height: 68px;
+  padding: 18px 2.2%;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.positions .panel-head h2 {
+  gap: 10px;
+  font-size: 17px;
 }
 .holding-row {
   grid-template-columns: 1.5fr 0.6fr 1fr 1fr 1.12fr 1.16fr 0.8fr;
-  padding-left: 2.2%;
-  min-height: 45px;
+  padding-inline: 2.2%;
   border-radius: 0;
   gap: 0;
 }
@@ -1658,21 +1708,19 @@ dialog .return {
   overflow: auto;
 }
 .manage-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  --close-inset: 2px;
+  --close-size: 29px;
+  --close-gap: 12px;
   border-bottom: 1px solid var(--line);
-  padding: 5px 2px;
 }
 .manage-row.here b {
   color: var(--brand);
 }
 .manage-row button:first-child {
-  flex: 1;
   justify-content: flex-start;
   gap: 9px;
-  height: 40px;
-  padding-inline: 6px;
+  height: 50px;
+  padding-left: 8px;
 }
 .manage-row em {
   font-style: normal;
@@ -1724,15 +1772,6 @@ dialog .return {
   .page-title {
     margin-bottom: 12px;
   }
-  .totals {
-    padding-block: 13px;
-  }
-  .positions .labels {
-    min-height: 30px;
-  }
-  .positions {
-    margin-bottom: 9px;
-  }
 }
 /* 창을 복원하는 동안 앱 최소 폭보다 좁게 그려지는 경우의 대체 배치 */
 @media (max-width: 1150px) {
@@ -1769,10 +1808,6 @@ dialog .return {
   .identity h1 {
     font-size: 18px;
   }
-  .identity .badge {
-    width: 36px;
-    height: 36px;
-  }
   .legend {
     font-size: 10px;
     gap: 5px;
@@ -1790,7 +1825,10 @@ dialog .return {
     gap: 5px;
   }
   .field {
-    grid-template-columns: 72px minmax(0, 1fr) 33px 28px 28px;
+    grid-template-columns: minmax(0, 1fr) 28px 28px;
+  }
+  .field label {
+    grid-template-columns: 72px minmax(0, 1fr) 33px;
     padding-left: 9px;
   }
   .level strong,
@@ -1911,7 +1949,6 @@ dialog .return {
   .identity small {
     font-size: 11px;
   }
-  .identity .badge,
   footer .notice {
     display: none;
   }
@@ -1958,7 +1995,7 @@ dialog .return {
   }
 }
 
-/* 관심종목 그룹과 정렬 */
+/* 관심 종목 그룹과 정렬 */
 .group-bar {
   gap: 12px;
   margin-bottom: 12px;
@@ -2016,20 +2053,21 @@ dialog .return {
   color: var(--brand);
   font-weight: 700;
 }
-.watch-row b:first-child,
-.watch-name {
+.instrument-label,
+.instrument-label > span {
   min-width: 0;
 }
-.watch-name {
-  text-align: left;
-  display: grid;
-  gap: 2px;
-}
-.watch-name small {
-  display: block;
+.instrument-label > span,
+.instrument-label small {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.instrument-label small {
+  display: block;
+  margin-top: 2px;
+}
+.watch-name small {
   font-size: 11.5px;
 }
 .sorting-hint {
@@ -2070,10 +2108,10 @@ dialog .return {
   min-height: 45px;
   border-bottom: 1px solid var(--line);
   padding: 0 5px;
-  cursor: pointer;
   font-weight: 550;
 }
-.group-option:hover {
+label.group-option:hover {
+  cursor: pointer;
   background: var(--sub);
 }
 .group-option span {
@@ -2140,11 +2178,6 @@ dialog .return {
   .watch-row:not(.labels) b {
     font-size: 13px;
   }
-  .watch-row .badge {
-    width: 27px;
-    height: 27px;
-    font-size: 13px;
-  }
 }
 
 /* 상세와 트레이스는 동일한 대화 상자에서 전환한다. */
@@ -2191,11 +2224,6 @@ dialog .return {
   gap: 12px;
   align-items: center;
   margin-bottom: 20px;
-}
-.detail-name .badge {
-  width: 40px;
-  height: 40px;
-  font-size: 20px;
 }
 .detail-name h3 {
   font-size: 19px;
@@ -2366,7 +2394,7 @@ dialog textarea {
 .trace-index button {
   width: 100%;
   display: grid;
-  grid-template-columns: 52px 78px 1fr 34px 58px;
+  grid-template-columns: 60px 78px 1fr 34px 58px;
   text-align: left;
   align-items: center;
   gap: 5px;
@@ -2625,7 +2653,7 @@ dialog textarea {
   }
 }
 .holding-row.labels {
-  min-height: 32px;
+  min-height: 42px;
 }
 .holding-row.labels button {
   display: flex;
@@ -2645,7 +2673,7 @@ dialog textarea {
   color: var(--brand);
   font-weight: 650;
 }
-.holding-row:not(.labels):hover {
+button.holding-row:hover {
   background: var(--sub);
 }
 #request-cancel {
@@ -2688,19 +2716,7 @@ dialog textarea {
     gap: 2px;
   }
 }
-@media (max-height: 825px) {
-  .balances-heading {
-    margin: 8px 0;
-  }
-  .positions .panel-head {
-    height: 38px;
-  }
-  .positions .holding-row:not(.labels) {
-    min-height: 36px;
-  }
-}
 @media (max-width: 880px) {
-  .positions .panel-head,
   .funds,
   .accounts-page .page-title,
   .accounts-page .page-title .row {
@@ -2718,19 +2734,25 @@ dialog textarea {
   }
 }
 
+.trading-tools,
 .refresh {
   display: flex;
   align-items: center;
   flex: none;
-  gap: 5px;
-  border-left: 1px solid var(--border);
-  padding-left: 14px;
-  margin-left: 6px;
+  gap: 10px;
+}
+.tool-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+}
+.refresh {
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
 }
 .refresh small {
   font-size: 11.5px;
-  min-width: 84px;
-  text-align: right;
+  white-space: nowrap;
 }
 .refresh button {
   color: var(--brand);
@@ -2743,7 +2765,7 @@ dialog textarea {
   color: var(--rise);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .refresh button:disabled svg {
+  .refresh button[aria-busy='true'] svg {
     animation: turn 0.72s linear infinite;
   }
 }
@@ -2753,10 +2775,6 @@ dialog textarea {
   }
 }
 @media (max-width: 1000px) {
-  .refresh {
-    padding-left: 5px;
-    margin-left: 1px;
-  }
   .refresh small {
     display: none;
   }
@@ -2888,7 +2906,6 @@ footer .notice {
 
 .auth-button {
   flex: none;
-  margin-left: 8px;
   padding: 6px 13px;
   font-size: 13px;
   font-weight: 650;
@@ -3062,7 +3079,6 @@ dialog.auth {
   color: var(--rise);
 }
 .live-positions .holding-row:not(.labels) {
-  min-height: 60px;
   background: transparent;
   font-variant-numeric: tabular-nums;
 }
@@ -3070,28 +3086,14 @@ dialog.auth {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.live-positions .badge {
-  background: var(--brand);
-  flex-shrink: 0;
-}
-.live-positions .holding-row b:first-child > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.live-positions .holding-row small {
-  display: block;
-  margin-top: 2px;
-}
-.live-positions .empty,
 .unpriced {
   color: var(--muted);
   font-size: 13px;
-  margin: 10px 0;
+  margin: 0 0 16px;
 }
-.live-positions .empty {
-  text-align: center;
-  padding: 14px;
+.account-body .empty {
+  border-top: 1px solid var(--line);
+  padding-block: 28px;
 }
 
 .connection-notice {
@@ -3166,7 +3168,6 @@ h2 .balance-placeholder {
   align-items: center;
   justify-content: center;
   border-radius: 7px;
-  margin-left: 4px;
   width: 57px;
   height: 24px;
   font-size: 11.5px;

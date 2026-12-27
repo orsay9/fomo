@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon, Modal } from '../shell/Controls'
 import { CurrencySwitch, ExchangeRates, displayAmount, type Unit } from './Exchange'
-import { Badge } from './Market'
+import { fixedPages } from './terms'
+import { InstrumentLabel } from './InstrumentLabel'
 import {
   compare,
   krw,
@@ -15,6 +16,8 @@ import {
   type Security,
   type Sort,
 } from './model'
+
+const watchTitle = fixedPages.watch.title
 
 interface Group {
   id: string
@@ -89,23 +92,19 @@ function Editor({ s, close }: { s?: Security; close: () => void }) {
   }
   return (
     <Modal
-      title={s ? (existing ? '관심종목 편집' : '관심종목 추가') : '그룹 관리'}
+      title={s ? watchTitle + (existing ? ' 편집' : ' 추가') : '그룹 관리'}
       close={close}
       className="group-editor"
     >
       {s && (
         <div className="group-stock">
-          <Badge s={s} />
-          <b>{s.name}</b>
-          <small>
-            {s.market} · {s.id}
-          </small>
+          <InstrumentLabel info={s.info} layout="inline" />
         </div>
       )}
       <p>
         {s
           ? '여러 그룹을 선택할 수 있어요. 선택하지 않으면 미분류에 담겨요.'
-          : '그룹을 삭제해도 관심종목은 유지돼요.'}
+          : '그룹을 삭제해도 ' + watchTitle + '은 유지돼요.'}
       </p>
       <div className="group-list" ref={list}>
         {pending.map((g, i) => {
@@ -176,7 +175,7 @@ function Editor({ s, close }: { s?: Security; close: () => void }) {
         )}
         <button onClick={close}>취소</button>
         <button id="save-groups" onClick={finish}>
-          {s && !existing ? '관심종목 추가' : '저장'}
+          {s && !existing ? watchTitle + ' 추가' : '저장'}
         </button>
       </div>
     </Modal>
@@ -192,8 +191,8 @@ export function Star({ s }: { s: Security }) {
       <button
         className="icon favorite"
         data-id={s.id}
-        title={'관심종목 ' + (saved ? '그룹 편집 또는 해제' : '추가')}
-        aria-label={s.name + ' 관심종목'}
+        title={watchTitle + (saved ? ' 그룹 편집 또는 해제' : ' 추가')}
+        aria-label={s.info.name + ' ' + watchTitle}
         aria-pressed={saved}
         onClick={() => show(true)}
       >
@@ -280,11 +279,11 @@ export function Watchlist({
       case 'rate':
         return (s.change * 1000000000n) / (s.price - s.change)
       case 'id':
-        return s.id
+        return s.info.symbol
       case 'market':
-        return s.market
+        return s.info.market
       default:
-        return s.name
+        return s.info.name
     }
   }
   if (sort.key) rows.sort((a, b) => compare(value(a), value(b), sort))
@@ -296,7 +295,7 @@ export function Watchlist({
     <div className="page watch-page">
       <div className="page-title">
         <h1>
-          관심종목 <span>{favorites.length}</span>
+          {watchTitle} <span>{favorites.length}</span>
         </h1>
         <ExchangeRates base={fx} account={account} />
         <div className="row">
@@ -337,19 +336,15 @@ export function Watchlist({
           <div className="watch-row" key={s.id}>
             <Star s={s} />
             <button data-id={s.id} onClick={() => go(s.id)}>
-              <b>
-                <Badge s={s} />
-                <span className="watch-name">
-                  {s.name}
-                  <small>
-                    {membership(s.id)
-                      .map((g) => g.name)
-                      .join(' · ') || '미분류'}
-                  </small>
-                </span>
-              </b>
-              <span>{s.market}</span>
-              <span>{s.id}</span>
+              <InstrumentLabel
+                info={s.info}
+                layout="watch"
+                groups={
+                  membership(s.id)
+                    .map((g) => g.name)
+                    .join(' · ') || '미분류'
+                }
+              />
               <b>{displayAmount(s.price, s, applied, unit.converted)}</b>
               <span className={tint(s.change)}>
                 {displayAmount(s.change, s, applied, unit.converted, true)}

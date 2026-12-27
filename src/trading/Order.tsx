@@ -75,10 +75,10 @@ function Preview({ o, a, close }: { o: Estimate; a: Account; close: () => void }
     <Modal title="주문 미리보기" close={close}>
       <div className="review">
         <h3>
-          {s.name} · {o.buy ? '매수' : '매도'} · {o.market ? '시장가' : '지정가'}
+          {s.info.name} · {o.buy ? '매수' : '매도'} · {o.market ? '시장가' : '지정가'}
         </h3>
         <p>
-          {a.name} · {s.market} · {s.currency} · {s.id}
+          {a.name} · {s.info.market} · {s.currency} · {s.info.symbol}
         </p>
         {o.market && (
           <p className="basis">
@@ -146,26 +146,28 @@ export function Order({ s, interrupted, accounts, index, select, draft: d, edit 
     const move = (dir: 1n | -1n) => change(step(d[key], s, price, dir))
     return (
       <div className={'field' + (locked ? ' locked' : '')}>
-        <span>{label}</span>
-        <input
-          name={key}
-          aria-label={label}
-          aria-description={unit}
-          aria-invalid={price ? !o.valid : !o.qty}
-          autoComplete="off"
-          inputMode={price ? 'decimal' : 'numeric'}
-          maxLength={20}
-          disabled={locked}
-          value={locked ? (o.fill ? priceText(o.fill, s) : '—') : d[key]}
-          onChange={(e) => change(e.target.value)}
-          onKeyDown={(e) => {
-            if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
-              e.preventDefault()
-              move(e.key === 'ArrowUp' ? 1n : -1n)
-            }
-          }}
-        />
-        <b>{unit}</b>
+        <label>
+          <span>{label}</span>
+          <input
+            name={key}
+            aria-label={label}
+            aria-description={unit}
+            aria-invalid={price ? !o.valid : !o.qty}
+            autoComplete="off"
+            inputMode={price ? 'decimal' : 'numeric'}
+            maxLength={20}
+            disabled={locked}
+            value={locked ? (o.fill ? priceText(o.fill, s) : '—') : d[key]}
+            onChange={(e) => change(e.target.value)}
+            onKeyDown={(e) => {
+              if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+                e.preventDefault()
+                move(e.key === 'ArrowUp' ? 1n : -1n)
+              }
+            }}
+          />
+          <b>{unit}</b>
+        </label>
         {([-1n, 1n] as const).map((dir) => (
           <button
             key={String(dir)}

@@ -8,6 +8,7 @@ export type Snapshot = Omit<typeof demo, 'instruments' | 'portfolios'> &
   Stamp & {
     workspaceId: string
     pollIntervalMs: number
+    nextPollInMs: number
     summary: Summary
     instruments: Stock[]
     portfolios: Account[]
@@ -51,11 +52,49 @@ export function stepValue(value: bigint, increment: bigint, direction: 1n | -1n)
   return next > 0n ? next : null
 }
 
-export function security(raw: Stock) {
+export const stockKey = (stock: Pick<Stock, 'market' | 'symbol'>) => stock.market + ':' + stock.symbol
+
+export type Instrument = Pick<Stock, 'market' | 'symbol' | 'name'>
+const regionByMarket = new Map([
+  ['KOSPI', 'KR'],
+  ['KOSDAQ', 'KR'],
+  ['NASDAQ', 'US'],
+  ['NYSE', 'US'],
+  ['AMEX', 'US'],
+])
+function instrumentInfo({ market, symbol, name }: Instrument) {
+  const region = regionByMarket.get(market) ?? market
+  return {
+    key: stockKey({ market, symbol }),
+    market,
+    symbol,
+    name,
+    region,
+    tabTitle: region === 'US' ? symbol : name,
+    listing: market + ' · ' + symbol,
+  }
+}
+export type InstrumentInfo = ReturnType<typeof instrumentInfo>
+
+// 한 스냅샷의 여러 계좌가 같은 종목 정보를 공유한다. 시세와 잔고는 보관하지 않는다.
+export function instrumentDirectory() {
+  const entries = new Map<string, InstrumentInfo>()
+  return (stock: Instrument) => {
+    const key = stockKey(stock)
+    const existing = entries.get(key)
+    if (existing) return existing
+    const info = instrumentInfo(stock)
+    entries.set(key, info)
+    return info
+  }
+}
+
+export function security(raw: Stock, identify = instrumentInfo) {
   const amount = (v: string) => units(v, raw.currency)
   return {
     ...raw,
     raw,
+    info: identify(raw),
     id: raw.symbol,
     us: raw.currency === 'USD',
     price: amount(raw.price),
@@ -67,6 +106,14 @@ export function security(raw: Stock) {
 }
 export type Security = ReturnType<typeof security>
 export type Catalog = Record<string, Security>
+
+export function tradingCatalog(stocks: Stock[]) {
+  const identify = instrumentDirectory()
+  const items = stocks.map((stock) => security(stock, identify))
+  const catalog: Catalog = Object.fromEntries(items.map((s) => [s.id, s]))
+  return { items, catalog }
+}
+
 export function formatAccountNumber(value: string) {
   const digits = value.replace(/[-\s]/g, '')
   if (!/^\d{11}$/.test(digits)) return value
@@ -145,5 +192,3 @@ export const initialDraft = (s: Security): Draft => ({
   price: priceText(s.price, s),
   qty: '1',
 })
-
-export const stockKey = (stock: Pick<Stock, 'market' | 'symbol'>) => stock.market + ':' + stock.symbol

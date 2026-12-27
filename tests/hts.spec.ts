@@ -6,6 +6,9 @@ test.describe('앱', () => scenarios(true))
 test.describe('시안', () => scenarios(false))
 
 function scenarios(app: boolean) {
+  // 이전 오프라인 시안과 현재 앱이 함께 검증하는 동작은 같은 시나리오를 쓴다.
+  const watchTitle = app ? '관심 종목' : '관심종목'
+  const assetsTitle = app ? '보유 자산' : '내 계좌'
   const url = pathToFileURL(path.resolve('reference/hts/index.html')).href
   const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
   const search = async (p: Page, query: string) => {
@@ -39,24 +42,24 @@ function scenarios(app: boolean) {
     await expect(page.locator('.plot canvas').first()).toBeVisible()
   })
 
-  test('HTS-01·02 이름·종목코드·티커 검색과 관심종목, 고정 탭과 중복 방지', async ({ page: p }) => {
+  test('HTS-01·02 이름·종목코드·티커 검색과 관심 종목, 고정 탭과 중복 방지', async ({ page: p }) => {
     await button(p, '홈').click()
     await expect(p.locator('main')).toHaveText('홈')
-    await button(p, '관심종목').click()
+    await button(p, watchTitle).click()
     await capture(p, 'watch')
     await search(p, '네이버')
     await expect(p.locator('h1')).toHaveText('NAVER')
-    await button(p, 'NAVER 관심종목').click()
-    await button(p, '관심종목 추가').click()
-    await button(p, '관심종목').click()
+    await button(p, 'NAVER ' + watchTitle).click()
+    await button(p, watchTitle + ' 추가').click()
+    await button(p, watchTitle).click()
     const row = p.locator('.watch-row').filter({ hasText: '035420' })
     await expect(row).toContainText('KOSPI')
     await expect(row).toContainText('191,400원')
     await row.getByText('NAVER', { exact: false }).first().click()
     await expect(p.locator('.stock-tab')).toHaveCount(3)
-    await button(p, 'NAVER 관심종목').click()
+    await button(p, 'NAVER ' + watchTitle).click()
     await button(p, '관심 해제').click()
-    await button(p, '관심종목').click()
+    await button(p, watchTitle).click()
     await expect(row).toHaveCount(0)
     await search(p, '005930')
     await expect(p.locator('h1')).toHaveText('삼성전자')
@@ -155,8 +158,8 @@ function scenarios(app: boolean) {
   })
 
   test('HTS-05 전체·한국·미국 평가 금액과 같은 결제일의 두 계좌 예수금', async ({ page: p }) => {
-    await button(p, '내 계좌').click()
-    await p.setViewportSize({ width: 1440, height: 1010 })
+    await button(p, assetsTitle).click()
+    await p.setViewportSize({ width: 1440, height: app ? 1160 : 1010 })
     await capture(p, 'accounts')
     const cash = p.locator('.totals .cash b')
     await expect(cash).toHaveText(['4,738,400원', '$1,391.00'])
@@ -209,7 +212,7 @@ function scenarios(app: boolean) {
   test('HTS-05·10 환율 열과 계좌별 통화 표식 간격은 통화와 창 크기가 바뀌어도 일정하다', async ({
     page: p,
   }) => {
-    await button(p, '내 계좌').click()
+    await button(p, assetsTitle).click()
     const columns = () =>
       p
         .locator('.exchange-rates b')
@@ -352,7 +355,7 @@ function scenarios(app: boolean) {
         await expect
           .poll(() => p.evaluate('chart.timeScale().getVisibleRange().to'), { timeout: 1300 })
           .toBe('2026-12-23')
-      for (const screen of ['종목', 'QQQ', '관심종목', '내 계좌']) {
+      for (const screen of ['종목', 'QQQ', watchTitle, assetsTitle]) {
         if (screen === 'QQQ') {
           await search(p, 'QQQ')
           expect(
@@ -413,7 +416,7 @@ function scenarios(app: boolean) {
 
   test('HTS-06 마지막 종목과 마지막 작업 공간을 닫고 다시 시작한다', async ({ page: p }) => {
     await button(p, '삼성전자 탭 닫기').click()
-    await button(p, '관심종목').click()
+    await button(p, watchTitle).click()
     await button(p, 'Invesco QQQ 탭 닫기').click()
     await expect(p.locator('.stock-tab')).toHaveCount(0)
     await expect(button(p, '홈')).toHaveAttribute('aria-pressed', 'true')
@@ -434,24 +437,24 @@ function scenarios(app: boolean) {
 
   test('HTS-02 관심 추가 때 여러 그룹을 선택하고, 저장과 취소를 구분한다', async ({ page: p }) => {
     await search(p, '네이버')
-    await button(p, 'NAVER 관심종목').click()
+    await button(p, 'NAVER ' + watchTitle).click()
     await p.getByRole('checkbox', { name: /장기 투자/ }).check()
     await p.getByLabel('새 그룹 이름').fill('인터넷')
     await button(p, '그룹 추가').click()
     await expect(p.getByRole('checkbox', { name: /인터넷/ })).toBeChecked()
     await capture(p, 'favorite')
-    await button(p, '관심종목 추가').click()
-    await button(p, '관심종목').click()
+    await button(p, watchTitle + ' 추가').click()
+    await button(p, watchTitle).click()
     const nav = p.locator('.watch-row').filter({ hasText: '035420' })
     await expect(nav).toContainText('장기 투자 · 인터넷')
     await button(p, '인터넷 1').click()
     await expect(p.locator('.watch-name')).toHaveCount(1)
-    await button(p, 'NAVER 관심종목').click()
+    await button(p, 'NAVER ' + watchTitle).click()
     await p.getByRole('checkbox', { name: /인터넷/ }).uncheck()
     await button(p, '취소').click()
     await expect(nav).toBeVisible()
     await button(p, '새 작업 공간').click()
-    await button(p, '관심종목').click()
+    await button(p, watchTitle).click()
     await expect(nav).toBeVisible()
     await expect(p.locator('.watch-name')).toHaveCount(7)
     await button(p, '그룹 관리').click()
@@ -467,14 +470,14 @@ function scenarios(app: boolean) {
     await button(p, app ? '작업 공간 주식 거래' : '주식 거래').click()
     await expect(nav).toContainText('장기 투자')
     await expect(p.locator('.watch-name')).toHaveCount(7)
-    await button(p, 'NAVER 관심종목').click()
+    await button(p, 'NAVER ' + watchTitle).click()
     await p.getByRole('checkbox', { name: /장기 투자/ }).uncheck()
     await button(p, '저장').click()
     await button(p, '미분류 1').click()
     await expect(nav).toBeVisible()
   })
   test('HTS-02 시장과 그룹 필터를 유지하며 등락률과 원화 환산 가격을 정렬한다', async ({ page: p }) => {
-    await button(p, '관심종목').click()
+    await button(p, watchTitle).click()
     const names = p.locator('.watch-name')
     await button(p, '현재가 정렬').click()
     await expect(names.first()).toContainText('QQQ')
@@ -499,7 +502,7 @@ function scenarios(app: boolean) {
     await expect(names.first()).toContainText('엔비디아')
   })
 
-  test('HTS-02·10 관심종목의 환율과 표시 통화는 시세와 전일 대비에만 적용한다', async ({ page: p }) => {
+  test('HTS-02·10 관심 종목의 환율과 표시 통화는 시세와 전일 대비에만 적용한다', async ({ page: p }) => {
     await p.setViewportSize({ width: 1180, height: 740 })
     const rates = p.locator('.exchange-rates')
     await expect(rates.locator('b')).toHaveText(['1,400.50원', '1,405.15원', '1,402.35원'])
@@ -524,7 +527,7 @@ function scenarios(app: boolean) {
     }
     await p.getByLabel('주문 계좌').selectOption('1')
     await checkRates('모의 계좌 02')
-    await button(p, '관심종목').click()
+    await button(p, watchTitle).click()
     await checkRates('모의 계좌 01')
     await expect(rates.locator('b')).toHaveText(['1,400.50원', '1,405.15원', '1,402.35원'])
     const qqq = p.locator('.watch-row button[data-id=QQQ]').last()
@@ -537,10 +540,10 @@ function scenarios(app: boolean) {
     await expect(p.locator('.watch-name').first()).toContainText('QQQ')
     await expect(p.locator('.watch-row').filter({ hasText: '삼성전자' })).toContainText('82,600원')
     await capture(p, 'watch-krw')
-    await button(p, '내 계좌').click()
+    await button(p, assetsTitle).click()
     await expect(p.locator('.totals .dollars b')).toHaveText('1,948,695원')
     await button(p, '기본').click()
-    await button(p, '관심종목').click()
+    await button(p, watchTitle).click()
     await expect(qqq).toContainText('−$3.40')
     await expect(qqq).not.toContainText('757,269원')
   })
@@ -640,8 +643,8 @@ function scenarios(app: boolean) {
   })
 
   test('HTS-05·10 계좌별 정렬과 적용환율 환산을 독립적으로 유지한다', async ({ page: p }) => {
-    await p.setViewportSize({ width: 1440, height: 1010 })
-    await button(p, '내 계좌').click()
+    await p.setViewportSize({ width: 1440, height: app ? 1160 : 1010 })
+    await button(p, assetsTitle).click()
     const first = p.locator('.positions').first(),
       second = p.locator('.positions').last()
     const ids = () =>
@@ -678,7 +681,7 @@ function scenarios(app: boolean) {
     await expect(p.locator('.position')).toContainText('7,572,690원')
     await expect(p.locator('.position')).not.toContainText('$')
     await button(p, '기본').click()
-    await button(p, '내 계좌').click()
+    await button(p, assetsTitle).click()
     await expect(p.locator('.totals .valuation').last()).toContainText('$8,331.80')
     await expect(amounts).toHaveText(['$520.00', '$540.00', '$5,400.00', '+$200.00'])
   })
@@ -908,7 +911,7 @@ function scenarios(app: boolean) {
       expect(await chart!.evaluate((el) => el.isConnected)).toBe(true)
       expect(await p.evaluate('traces.length')).toBe(before + 2)
       expect(await p.evaluate('lookup.QQQ.price')).toBe(54000)
-      await button(p, '관심종목').click()
+      await button(p, watchTitle).click()
       await button(p, '한국').click()
       await button(p, '등락률 정렬').click()
       await button(p, '새로고침').click()
@@ -916,7 +919,7 @@ function scenarios(app: boolean) {
       await expect(button(p, '한국')).toHaveAttribute('aria-pressed', 'true')
       await expect(button(p, '등락률 정렬')).toHaveAttribute('aria-pressed', 'true')
       await expect(p.locator('.watch-row').filter({ hasText: '삼성전자' })).toContainText('82,600원')
-      await button(p, '내 계좌').click()
+      await button(p, assetsTitle).click()
       await button(p, '원화환산').click()
       await button(p, 'D+1').click()
       const value = await p.locator('.totals strong').first().textContent()
@@ -1160,7 +1163,7 @@ function scenarios(app: boolean) {
     }
   })
 
-  test('HTS-15 주문·보유 잔고·내 계좌의 용어를 통일하고 평균 체결 가격을 구분한다', async ({ page: p }) => {
+  test('HTS-15 주문·보유 잔고·보유 자산의 용어를 통일하고 평균 체결 가격을 구분한다', async ({ page: p }) => {
     const labels = ['보유 수량', '평균 단가', '평가 금액', '평가손익', '수익률']
     await expect(p.locator('.position .row > span')).toHaveText(labels)
     await expect(p.locator('.projection .row > span')).toHaveText(['예상 평균 단가', '예상 수익률'])
@@ -1172,7 +1175,7 @@ function scenarios(app: boolean) {
     await expect(details).toContainText('평균 체결 가격')
     await expect(details).not.toContainText('평균 단가')
     await p.keyboard.press('Escape')
-    await button(p, '내 계좌').click()
+    await button(p, assetsTitle).click()
     for (const label of labels) {
       await expect(button(p, label + ' 정렬')).toHaveCount(2)
     }
@@ -1261,7 +1264,7 @@ function scenarios(app: boolean) {
             await button(p, type).click()
             await button(p, '최대').click()
             const description = [width, symbol, side, type].join(' ')
-            await expect(form.locator('.field > span')).toHaveText([
+            await expect(form.locator('.field span')).toHaveText([
               type === '지정가' ? '지정가' : '예상 체결 가격',
               '수량',
             ])

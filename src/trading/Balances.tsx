@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { Icon } from '../shell/Controls'
-import { Badge } from './Market'
+import { InstrumentLabel } from './InstrumentLabel'
 import { SortHeader } from './Watch'
 import {
   compare,
   depositPair,
   depositWon,
   dollarCash,
+  formatAccountNumber,
   holding,
   krw,
   money,
@@ -22,7 +23,7 @@ import {
   type Security,
   type Sort,
 } from './model'
-import { terms } from './terms'
+import { fixedPages, terms } from './terms'
 
 import { CurrencySwitch, displayAmount, ExchangeRates, type Unit } from './Exchange'
 
@@ -71,7 +72,7 @@ function sorted(rows: Row[], sort: Sort, applied: bigint) {
   function key(r: Row) {
     switch (sort.key) {
       case 'name':
-        return r.s.name
+        return r.s.info.name
       case 'change':
         return ((r.s.price - r.average) * 1000000000n) / r.average
       case 'quantity':
@@ -121,6 +122,35 @@ export function Funds({
     </div>
   )
 }
+
+interface AccountPanelProps {
+  live?: boolean
+  name?: string
+  accountNumber?: string
+  funds: ReactNode
+  children: ReactNode
+}
+
+export function AccountPanel({ live, name, accountNumber, funds, children }: AccountPanelProps) {
+  return (
+    <section
+      className={'sheet positions' + (live ? ' live-positions' : '')}
+      aria-label={name}
+      aria-hidden={name === undefined}
+    >
+      <div className="row panel-head">
+        <h2>
+          <Icon name="wallet" size={19} />
+          {name ?? <span className="balance-placeholder" />}
+          {accountNumber && <span className="account-number">{formatAccountNumber(accountNumber)}</span>}
+        </h2>
+        {funds}
+      </div>
+      <div className="account-body">{children}</div>
+    </section>
+  )
+}
+
 const regularDays = ['오늘', 'D+1', 'D+2']
 export const balanceDefaults = { day: 2, sorts: [] as Sort[] }
 interface Props extends Unit {
@@ -157,19 +187,18 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
       } else domestic += r.value
     }
     return (
-      <section className="sheet positions" key={a.accountSequence} aria-label={a.name}>
-        <div className="row panel-head">
-          <h2>
-            <Icon name="wallet" />
-            {a.name}
-          </h2>
+      <AccountPanel
+        key={a.accountSequence}
+        name={a.name}
+        funds={
           <Funds
             krwCash={money(cash[0])}
             dollarValue={unit.converted ? money(dollarValue) : dollarCash(dollarValue)}
             converted={unit.converted}
             deposit={money(deposit)}
           />
-        </div>
+        }
+      >
         <div className="holding-row labels">
           <SortHeader
             columns={columns}
@@ -190,10 +219,7 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
             data-index={i}
             onClick={() => go(s.id, i)}
           >
-            <b>
-              <Badge s={s} />
-              {s.name}
-            </b>
+            <InstrumentLabel info={s.info} layout="holding" />
             <span>{num(quantity)}주</span>
             <span>{displayAmount(average, s, applied, unit.converted)}</span>
             <span>{displayAmount(s.price, s, applied, unit.converted)}</span>
@@ -202,7 +228,7 @@ export function Balances({ accounts, catalog, fx, go, state, change, ...unit }: 
             <b className={tint(pnl)}>{rate(s.price - average, average)}</b>
           </button>
         ))}
-      </section>
+      </AccountPanel>
     )
   })
   return (
@@ -240,46 +266,55 @@ interface FrameProps extends Unit {
   children: ReactNode
 }
 
-export function BalanceFrame({
+function BalanceControls({
   rates,
-  values,
-  funds,
   day,
   selectDay,
   hasThirdDay,
-  children,
   ...unit
-}: FrameProps) {
+}: Omit<FrameProps, 'values' | 'funds' | 'children'>) {
   const days = hasThirdDay ? [...regularDays, '미국 D+3'] : regularDays
   return (
-    <div className="page accounts-page">
-      <div className="page-title">
-        <h1>내 계좌</h1>
-        {rates}
-        <div className="row">
-          <small>예수금 기준</small>
-          <div className="switches" role="group" aria-label="예수금 기준">
-            {days.map((d, i) => (
-              <button key={d} aria-pressed={i === day} onClick={() => selectDay(i)}>
-                {d}
-              </button>
-            ))}
-          </div>
-          <CurrencySwitch {...unit} />
-        </div>
-      </div>
-      <section className="sheet account-overview">
-        <div className="totals">
-          {['잔고 ' + terms.valuation, '한국 주식', '미국 주식'].map((key, i) => (
-            <div className="valuation" key={key}>
-              <span>{key}</span>
-              <strong>{values[i]}</strong>
-            </div>
+    <div className="page-title">
+      <h1>{fixedPages.accounts.title}</h1>
+      {rates}
+      <div className="row">
+        <small>예수금 기준</small>
+        <div className="switches" role="group" aria-label="예수금 기준">
+          {days.map((d, i) => (
+            <button key={d} aria-pressed={i === day} onClick={() => selectDay(i)}>
+              {d}
+            </button>
           ))}
-          {funds}
         </div>
-      </section>
-      <h2 className="balances-heading">계좌별 잔고</h2>
+        <CurrencySwitch {...unit} />
+      </div>
+    </div>
+  )
+}
+
+function BalanceOverview({ values, funds }: Pick<FrameProps, 'values' | 'funds'>) {
+  return (
+    <section className="sheet account-overview">
+      <div className="totals">
+        {['잔고 ' + terms.valuation, '한국 주식', '미국 주식'].map((key, i) => (
+          <div className="valuation" key={key}>
+            <span>{key}</span>
+            <strong>{values[i]}</strong>
+          </div>
+        ))}
+        {funds}
+      </div>
+    </section>
+  )
+}
+
+export function BalanceFrame({ values, funds, children, ...controls }: FrameProps) {
+  return (
+    <div className="page accounts-page">
+      <BalanceControls {...controls} />
+      <BalanceOverview values={values} funds={funds} />
+      <h2 className="balances-heading">{terms.byAccount}</h2>
       {children}
     </div>
   )

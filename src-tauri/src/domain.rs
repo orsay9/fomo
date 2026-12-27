@@ -41,8 +41,6 @@ struct Instrument {
     symbol: String,
     name: String,
     alias: String,
-    mark: String,
-    color: String,
     currency: String,
     price: String,
     change: String,

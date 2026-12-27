@@ -152,6 +152,11 @@ mockIPC(
       if (location.search === '?token-missing') {
         result.accounts = []
       }
+      if (location.search === '?token-layout') {
+        const [general, stock] = result.accounts
+        stock.positions = [...general.positions, stock.positions[0]]
+        general.positions = []
+      }
       if (location.search === '?token-rate' && n === 1) {
         result.accounts[1].buyRate = null
         result.accounts[1].sellRate = null
@@ -198,6 +203,7 @@ mockIPC(
     if (command === 'workspace_snapshot' && location.search !== '?error') {
       const snapshot = { ...structuredClone(demo), workspaceId: args.workspaceId, revision }
       const attempt = commands.filter((name) => name === command).length
+      if (location.search === '?timer') snapshot.nextPollInMs = attempt === 1 ? 7500 : 3500
       if (location.search === '?fx-sequence') snapshot.portfolios[0].accountSequence = 10
       if (location.search === '?fx-failed' && attempt === 1) {
         snapshot.portfolios[0].buyRate = null

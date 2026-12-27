@@ -21,6 +21,7 @@ import {
   type TokenSession,
 } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
+import { fixedPages } from './terms'
 import { koreaDateTime, koreaTime } from './clock'
 
 function access(session: TokenSession | null) {
@@ -360,7 +361,7 @@ function KeyDialog({
       <small className="auth-note">
         <Icon name="info" size={15} />
         {session
-          ? '내 계좌에서만 실계좌를 조회합니다. 시세와 주문은 모의 상태입니다.'
+          ? fixedPages.accounts.title + '에서만 실계좌를 조회합니다. 시세와 주문은 모의 상태입니다.'
           : '키를 저장하면 다음 실행부터 조회 전용으로 자동 연결합니다. 새 토큰을 발급하면 기존 토큰은 만료됩니다.'}
       </small>
     </Modal>

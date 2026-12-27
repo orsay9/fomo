@@ -1,11 +1,14 @@
 import { useMemo } from 'react'
 import { Icon } from '../shell/Controls'
-import { BalanceFrame, columns, Funds } from './Balances'
+import { InstrumentLabel } from './InstrumentLabel'
+import { useAuthentication } from './Authentication'
+import type { useLiveAccounts } from './useLiveAccounts'
+import { AccountPanel, BalanceFrame, columns, Funds } from './Balances'
 import { ExchangeRates, type Unit } from './Exchange'
 import { SortHeader } from './Watch'
 import { koreaDateTime } from './clock'
 import { availableDay, evaluate, type LiveSnapshot } from './live'
-import { formatAccountNumber, tint, unsorted, type Sort } from './model'
+import { tint, unsorted, type Sort } from './model'
 
 export const liveDefaults = { day: 2, sorts: {} as Record<string, Sort> }
 interface Props extends Unit {
@@ -14,7 +17,39 @@ interface Props extends Unit {
   change: (next: typeof liveDefaults) => void
 }
 
-export function LoadingBalances({
+type LivePageProps = Omit<Props, 'view'> & { live: ReturnType<typeof useLiveAccounts> }
+
+export function LiveBalancePage({ live, ...props }: LivePageProps) {
+  const auth = useAuthentication()
+  if (!live.enabled && auth.registered !== undefined)
+    return (
+      <div className="blank">
+        <Icon name="key" size={38} />
+        <h1>
+          {auth.problem?.reason === 'EXPIRED_TOKEN'
+            ? '실계좌 조회가 종료되었습니다'
+            : '실계좌 연결이 필요합니다'}
+        </h1>
+        <button className="return" onClick={() => auth.show(true)}>
+          인증 창 열기
+        </button>
+      </div>
+    )
+  if (live.view) return <LiveBalances view={live.view} {...props} />
+  if (live.error)
+    return (
+      <div className="blank">
+        <Icon name="wallet" size={38} />
+        <h1>실계좌 조회 실패</h1>
+        <button className="return" onClick={live.refresh} disabled={live.busy}>
+          잔고 다시 조회
+        </button>
+      </div>
+    )
+  return <LoadingBalances connecting={!live.enabled} count={auth.session?.accountCount ?? null} {...props} />
+}
+
+function LoadingBalances({
   state,
   change,
   count,
@@ -40,14 +75,7 @@ export function LoadingBalances({
       funds={funds}
     >
       {Array.from({ length: count ?? 1 }, (_, i) => (
-        <section className="sheet positions live-positions" aria-hidden="true" key={i}>
-          <div className="row panel-head">
-            <h2>
-              <Icon name="wallet" />
-              {placeholder}
-            </h2>
-            {funds}
-          </div>
+        <AccountPanel key={i} live funds={funds}>
           <div className="holding-row labels">
             {columns.map(([key, label]) => (
               <span key={key}>{label}</span>
@@ -60,13 +88,13 @@ export function LoadingBalances({
               ))}
             </div>
           ))}
-        </section>
+        </AccountPanel>
       ))}
     </BalanceFrame>
   )
 }
 
-export function LiveBalances({ view, state, change, ...unit }: Props) {
+function LiveBalances({ view, state, change, ...unit }: Props) {
   const day = availableDay(view, state.day)
   const summary = useMemo(() => evaluate(view, day, unit.converted), [view, day, unit.converted])
   if (!view.accounts.length)
@@ -103,15 +131,13 @@ export function LiveBalances({ view, state, change, ...unit }: Props) {
         const key = account.accountRef
         const sort = state.sorts[key] ?? unsorted
         return (
-          <section className="sheet positions live-positions" key={key} aria-label={account.name}>
-            <div className="row panel-head">
-              <h2>
-                <Icon name="wallet" />
-                {account.name}
-                <span className="account-number">{formatAccountNumber(account.accountNumber)}</span>
-              </h2>
-              <Funds {...funds} />
-            </div>
+          <AccountPanel
+            key={key}
+            live
+            name={account.name}
+            accountNumber={account.accountNumber}
+            funds={<Funds {...funds} />}
+          >
             {account.positions.length === 0 ? (
               <p className="empty">보유 종목이 없습니다</p>
             ) : (
@@ -124,20 +150,8 @@ export function LiveBalances({ view, state, change, ...unit }: Props) {
                   />
                 </div>
                 {sorted(sort).map((r) => (
-                  <div className="holding-row" key={r.p.market + ':' + r.p.symbol}>
-                    <b>
-                      <span className="badge" aria-hidden="true">
-                        {r.p.name[0]}
-                      </span>
-                      <span title={r.p.name}>
-                        {r.p.name}
-                        <small>
-                          {r.p.market} · {r.p.symbol}
-                          {r.p.tradeStatus === 'INVALID' &&
-                            (r.p.lastPrice === null ? ' · 평가 불가' : ' · 마지막 종가')}
-                        </small>
-                      </span>
-                    </b>
+                  <div className="holding-row" key={r.info.key}>
+                    <InstrumentLabel info={r.info} layout="holding" status={r.status} />
                     <span>{r.quantity}</span>
                     <span>{r.average}</span>
                     <span>{r.price}</span>
@@ -148,7 +162,7 @@ export function LiveBalances({ view, state, change, ...unit }: Props) {
                 ))}
               </>
             )}
-          </section>
+          </AccountPanel>
         )
       })}
     </BalanceFrame>

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CandlestickSeries, createChart, HistogramSeries } from 'lightweight-charts'
 import { chart } from '../desktop'
 import { Modal, Icon } from '../shell/Controls'
-import { money, tint, num, rangeCodes, stockKey, units, type Stock, type Range, type Candle } from './model'
+import { money, tint, num, rangeCodes, units, type Security, type Range, type Candle } from './model'
 import notice from '../../reference/hts/vendor/NOTICE?raw'
 import license from '../../reference/hts/vendor/LICENSE?raw'
 import canvasLicense from '../../reference/hts/vendor/fancy-canvas.LICENSE?raw'
@@ -10,7 +10,7 @@ import canvasLicense from '../../reference/hts/vendor/fancy-canvas.LICENSE?raw'
 export type ChartCache = Map<string, { refresh: number; candles: Candle[] }>
 interface DailyChartProps {
   cache: ChartCache
-  item: Stock
+  item: Security
   range: Range
   onDay: (day: Candle) => void
   refresh: number
@@ -18,17 +18,17 @@ interface DailyChartProps {
 }
 
 export function DailyChart(props: DailyChartProps) {
-  return <DailySeries key={stockKey(props.item) + ':' + props.range} {...props} />
+  return <DailySeries key={props.item.info.key + ':' + props.range} {...props} />
 }
 
 function DailySeries({ item, range, refresh, cache, onDay, onLoading }: DailyChartProps) {
-  const key = stockKey(item) + ':' + range
+  const key = item.info.key + ':' + range
   const cached = cache.get(key)
   const [candles, setCandles] = useState<Candle[] | undefined>(cached?.candles)
   const [problem, setProblem] = useState('')
   const [attempt, retry] = useState(0)
   const loaded = useRef<number | undefined>(cached?.refresh)
-  const { market, symbol } = item
+  const { market, symbol } = item.info
   useEffect(() => {
     if (loaded.current === refresh) return
     const controller = new AbortController()
@@ -201,7 +201,7 @@ function DailyPlot({
   const node = useRef<HTMLDivElement>(null)
   const api = useRef<ReturnType<typeof mountPlot> | null>(null)
   const [hover, point] = useState<number>()
-  const { currency, tick, price } = item
+  const { currency, tick, price } = item.raw
   const last = candles[candles.length - 1]
   const latest = useMemo(() => withQuote(last, price, currency), [last, price, currency])
   useLayoutEffect(() => {
@@ -251,7 +251,7 @@ function DailyPlot({
         className="plot"
         ref={node}
         role="img"
-        aria-label={item.name + ' ' + range + ' 합성 일봉 차트'}
+        aria-label={item.info.name + ' ' + range + ' 합성 일봉 차트'}
         aria-description={description}
       />
     </>

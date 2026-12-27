@@ -113,7 +113,7 @@ type TabEntry = {
   id: string
   title: string
   info: string
-  icon: ReactNode
+  icon?: ReactNode
   dirty?: boolean
   closeNote?: string
 }

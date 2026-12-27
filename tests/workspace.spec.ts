@@ -1,6 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import config from '../src-tauri/tauri.conf.json' with { type: 'json' }
-import { formatAccountNumber, initialDraft, money, security, units, type Account } from '../src/trading/model'
+import {
+  formatAccountNumber,
+  instrumentDirectory,
+  initialDraft,
+  money,
+  security,
+  units,
+  type Account,
+} from '../src/trading/model'
 import { parse, validate, marketRules, marketPrice } from '../src/trading/ticket'
 import { entries, clear, traceCapacity, traceOrder } from '../src/trading/trace'
 import demo from '../fixtures/workspace.json' with { type: 'json' }
@@ -26,7 +34,7 @@ test('UI-01~04 두 단계 탭과 종목·계좌별 조건, 시세 공유', async
   await expect(p.locator('.space')).toHaveCount(1)
   await expect(p.locator('.mock')).toHaveText('모의투자')
   for (let i = 0; i < 2; i++)
-    for (const name of ['홈', '관심종목', '내 계좌', '삼성전자', 'QQQ']) {
+    for (const name of ['홈', '보유 자산', '관심 종목', '삼성전자', 'QQQ']) {
       await button(p, name).click()
       await expect(p.locator('.space')).toHaveCount(1)
       await expect(button(p, name)).toHaveAttribute('aria-pressed', 'true')
@@ -142,9 +150,9 @@ test('UI-16 지정가 버튼과 방향키는 입력한 가격에서 다음 유�
   await expect(price).toHaveValue('999999999995')
 })
 
-test('UI-16 내 계좌의 소수 환율과 미국 주문 미리보기의 달러 단위', async ({ page: p }) => {
+test('UI-16 보유 자산의 소수 환율과 미국 주문 미리보기의 달러 단위', async ({ page: p }) => {
   await p.goto('/tests/')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.base-rate b')).toHaveText('1,400.50원')
   await stock(p, 'QQQ')
   await preview(p).click()
@@ -152,12 +160,12 @@ test('UI-16 내 계좌의 소수 환율과 미국 주문 미리보기의 달러 
   await expect(p.getByRole('dialog')).not.toContainText(/\d원|고시환율/)
 })
 
-test('HTS-10 관심종목은 조회 가능한 주식계좌의 최소 순번을 쓰고 없으면 고시환율을 구분한다', async ({
+test('HTS-10 관심 종목은 조회 가능한 주식계좌의 최소 순번을 쓰고 없으면 고시환율을 구분한다', async ({
   page: p,
 }) => {
   for (const query of ['fx-sequence', 'fx-mixed', 'fx-unavailable']) {
     await p.goto('/tests/?' + query)
-    await button(p, '관심종목').click()
+    await button(p, '관심 종목').click()
     await button(p, '원화환산').click()
     const qqq = p.locator('.watch-row').filter({ hasText: 'Invesco QQQ' })
     if (query === 'fx-unavailable') {
@@ -171,11 +179,11 @@ test('HTS-10 관심종목은 조회 가능한 주식계좌의 최소 순번을 �
   }
 })
 
-test('HTS-10 내 계좌는 최소 순번의 환율을 표시하고 서로 다른 경우에만 비교를 제공한다', async ({
+test('HTS-10 보유 자산은 최소 순번의 환율을 표시하고 서로 다른 경우에만 비교를 제공한다', async ({
   page: p,
 }) => {
   await p.goto('/tests/?fx-sequence')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   const rates = p.locator('.exchange-rates')
   const info = button(p, '환율 안내')
   const help = rates.getByRole('tooltip')
@@ -207,13 +215,13 @@ test('HTS-10 내 계좌는 최소 순번의 환율을 표시하고 서로 다른
 
 test('HTS-10 기준 계좌의 조회 실패와 복구 시 다른 계좌의 환율을 쓰지 않는다', async ({ page: p }) => {
   await p.goto('/tests/?fx-failed')
-  await button(p, '관심종목').click()
+  await button(p, '관심 종목').click()
   await button(p, '원화환산').click()
   const qqq = p.locator('.watch-row').filter({ hasText: 'Invesco QQQ' })
   await expect(p.locator('.fx-help small')).toHaveText('모의 계좌 01')
   await expect(p.locator('.fx-pair')).toContainText('조회 불가 · 고시환율 기준')
   await expect(qqq).toContainText('756,270원')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.positions .dollars b')).toHaveText(['1,190,425원', '756,697원'])
   await expect(p.locator('.exchange-rates b')).toHaveText(['1,400.50원'])
   await button(p, '환율 안내').hover()
@@ -223,7 +231,7 @@ test('HTS-10 기준 계좌의 조회 실패와 복구 시 다른 계좌의 환�
     '1,398.70원',
   ])
   await p.keyboard.press('Escape')
-  await button(p, '관심종목').click()
+  await button(p, '관심 종목').click()
   await button(p, '새로고침').click()
   await expect(p.locator('.fx-pair b')).toHaveText(['1,405.15원', '1,402.35원'])
   await expect(qqq).toContainText('757,269원')
@@ -231,7 +239,7 @@ test('HTS-10 기준 계좌의 조회 실패와 복구 시 다른 계좌의 환�
 
 test('HTS-05 센트 미만의 달러와 음수 예수금을 보존하고 환산 후 반올림한다', async ({ page: p }) => {
   await p.goto('/tests/?fx-cash')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.dollars b')).toHaveText(['$74.91', '$74.9134', '−$0.0034'])
   await button(p, '원화환산').click()
   await expect(p.locator('.dollars b')).toHaveText(['105,050원', '105,055원', '−5원'])
@@ -240,7 +248,7 @@ test('HTS-05 센트 미만의 달러와 음수 예수금을 보존하고 환산 
   await expect(p.locator('.totals .dollars b')).toHaveText('105,050원')
 })
 
-test('HTS-10 환율 이벤트는 순번으로 매칭하고 보유 현금과 관심종목을 갱신한다', async ({ page: p }) => {
+test('HTS-10 환율 이벤트는 순번으로 매칭하고 보유 현금과 관심 종목을 갱신한다', async ({ page: p }) => {
   await p.goto('/tests/?fx-sequence')
   await button(p, 'QQQ').click()
   await button(p, '원화환산').click()
@@ -270,10 +278,10 @@ test('HTS-10 환율 이벤트는 순번으로 매칭하고 보유 현금과 관�
   await button(p, 'API 트레이스').click()
   await expect(p.locator('.trace-index button')).toHaveCount(count)
   await p.keyboard.press('Escape')
-  await button(p, '관심종목').click()
+  await button(p, '관심 종목').click()
   await expect(p.locator('.fx-pair b')).toHaveText(['1,408.90원', '1,398.80원'])
   await expect(p.locator('.watch-row').filter({ hasText: 'Invesco QQQ' })).toContainText('755,352원')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.totals .dollars b')).toHaveText('1,948,834원')
   await expect(p.locator('.totals .deposit b')).toHaveText('6,425,790원')
 })
@@ -429,6 +437,272 @@ test('UI-12 주식 거래에서만 종목 검색과 단축키를 제공한다', 
   await expect(search).toBeFocused()
 })
 
+test('UI-34 고정 메뉴와 공통 검색창은 실계좌와 모의 화면에서 동일하다', async ({ page: p }) => {
+  for (const url of ['/tests/', '/tests/?token-read']) {
+    await p.goto(url)
+    const menu = ['홈', '보유 자산', '관심 종목']
+    await expect(p.locator('nav .tab')).toHaveText(menu)
+    const search = p.getByRole('combobox', { name: '종목 검색' })
+    const input = await search.elementHandle()
+    for (const name of [...menu, '삼성전자', '보유 자산']) {
+      await button(p, name).click()
+      await expect(search).toHaveCount(1)
+      await expect(search).toHaveAttribute('placeholder', '종목명, 종목코드 검색')
+      expect(await input.evaluate((node) => node.isConnected)).toBe(true)
+      await expect(p.locator('main h1')).toContainText(name)
+      if (name === '보유 자산') await expect(p.locator('.balances-heading')).toHaveText('계좌별')
+    }
+    await stock(p, 'QQQ')
+    await expect(p.locator('.stock-tab.chosen')).toContainText('QQQ')
+    await expect(p.locator('.stock-tab')).toHaveCount(2)
+  }
+})
+
+const tabOrder = (p: Page) =>
+  p.locator('.stock-tab [data-id]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')))
+
+async function dragTab(p: Page, id: string, target: string, cancel = false) {
+  const start = (await p.locator(`.stock-tab [data-id="${id}"]`).boundingBox())!
+  const end = (await p.locator(target).boundingBox())!
+  await p.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 6 })
+  if (cancel) await p.keyboard.press('Escape')
+  await p.mouse.up()
+}
+
+test('UI-35 종목 이동은 선택·초안·계좌·기간을 보존하고 목록과 복원 순서에 반영된다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await stock(p)
+  await p.getByLabel('주문 계좌').selectOption('1')
+  await button(p, '1년').click()
+  await quantity(p).fill('13')
+  const chart = await p.locator('.plot').elementHandle()
+  const count = (await calls(p, 'market_watch')).length
+  await dragTab(p, '069500', '.stock-tab:first-child')
+  expect(await tabOrder(p)).toEqual(['069500', '005930', 'QQQ'])
+  await dragTab(p, '005930', '.stock-tab:last-child')
+  expect(await tabOrder(p)).toEqual(['069500', 'QQQ', '005930'])
+  await expect(p.locator('.chosen [data-id]')).toHaveAttribute('data-id', '069500')
+  await expect(quantity(p)).toHaveValue('13')
+  await expect(p.getByLabel('주문 계좌')).toHaveValue('1')
+  await expect(button(p, '1년')).toHaveAttribute('aria-pressed', 'true')
+  expect(await chart.evaluate((node) => node.isConnected)).toBe(true)
+  expect(await calls(p, 'market_watch')).toHaveLength(count)
+  await button(p, '종목 탭 목록').click()
+  await expect(p.locator('.manage-row b')).toHaveText(['KODEX 200', 'Invesco QQQ', '삼성전자'])
+  await p.keyboard.press('Escape')
+  await button(p, '새 작업 공간').click()
+  await stock(p, 'QQQ')
+  expect(await tabOrder(p)).toEqual(['QQQ'])
+  await button(p, '작업 공간 주식 거래').click()
+  await expect(quantity(p)).toHaveValue('13')
+  await p.reload()
+  await expect(p.locator('.stock-tab')).toHaveCount(3)
+  expect(await tabOrder(p)).toEqual(['069500', 'QQQ', '005930'])
+  await expect(button(p, '1년')).toHaveAttribute('aria-pressed', 'true')
+  await expect(quantity(p)).toHaveValue('1')
+  await button(p, 'KODEX 200 탭 닫기').click()
+  await expect(p.locator('.stock-tab.chosen')).toContainText('QQQ')
+})
+
+test('UI-35 Esc와 탭 줄 밖에서 놓기는 이동을 취소하고 고정 화면을 유지한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await button(p, '보유 자산').click()
+  await dragTab(p, 'QQQ', '.stock-tab:first-child', true)
+  await dragTab(p, 'QQQ', 'nav [data-id="home"]')
+  expect(await tabOrder(p)).toEqual(['005930', 'QQQ'])
+  await expect(button(p, '보유 자산')).toHaveAttribute('aria-pressed', 'true')
+  await dragTab(p, 'QQQ', '.stock-tab:first-child')
+  expect(await tabOrder(p)).toEqual(['QQQ', '005930'])
+  await expect(button(p, '보유 자산')).toHaveAttribute('aria-pressed', 'true')
+  await button(p, '삼성전자').click()
+  await expect(button(p, '삼성전자')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('UI-35 최소 창에서도 종목 줄 양끝에서 자동으로 스크롤한다', async ({ page: p }) => {
+  await p.setViewportSize({ width: 1180, height: 740 })
+  await p.goto('/tests/')
+  for (const { symbol } of demo.instruments.slice(2, 12)) await stock(p, symbol)
+  const strip = p.locator('.open-tabs')
+  const box = (await strip.boundingBox())!
+  const last = demo.instruments[11].symbol
+  for (const left of [true, false]) {
+    const start = (await strip.locator(`[data-id="${last}"]`).boundingBox())!
+    await p.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+    await p.mouse.down()
+    await p.mouse.move(box.x + (left ? 3 : box.width - 3), box.y + box.height / 2, { steps: 4 })
+    await expect
+      .poll(() =>
+        strip.evaluate(
+          (el, left) => (left ? el.scrollLeft < 1 : el.scrollWidth - el.clientWidth - el.scrollLeft < 1),
+          left,
+        ),
+      )
+      .toBe(true)
+    await p.mouse.up()
+    expect((await tabOrder(p)).at(left ? 0 : -1)).toBe(last)
+  }
+})
+
+test('UI-36 탭 전체가 선택 영역이고 닫기는 ×에 한정한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await button(p, '새 작업 공간').click()
+  await p
+    .locator('.space')
+    .first()
+    .click({ position: { x: 3, y: 17 } })
+  await expect(button(p, '삼성전자')).toHaveAttribute('aria-pressed', 'true')
+  for (const selector of ['.space', '.stock-tab']) {
+    const rows = p.locator(selector)
+    await expect(rows).toHaveCount(2)
+    for (const row of await rows.all()) {
+      const box = (await row.boundingBox())!
+      const close = (await row.locator('.close').boundingBox())!
+      expect([close.width, close.height]).toEqual([22, 22])
+      expect(await row.locator('button:first-child').boundingBox()).toEqual(box)
+      const x = close.x + close.width / 2
+      const y = close.y + close.height / 2
+      for (const [px, py] of [
+        [box.x + 2, y],
+        [box.x + box.width - 2, y],
+        [close.x - 2, y],
+        [x, close.y - 2],
+        [x, close.y + close.height + 2],
+        [x, box.y + box.height - 2],
+      ]) {
+        await p.mouse.move(px, py)
+        await expect(row.locator('button:first-child:hover')).toHaveCount(1)
+      }
+      await p.mouse.move(x, y)
+      await expect(row.locator('.close:hover')).toHaveCount(1)
+    }
+  }
+  const close = (await p.locator('.stock-tab .close').last().boundingBox())!
+  await p.mouse.click(close.x + 11, close.y - 2)
+  await expect(button(p, 'QQQ')).toHaveAttribute('aria-pressed', 'true')
+  await button(p, '종목 탭 목록').click()
+  await p
+    .locator('.manage-row')
+    .first()
+    .click({ position: { x: 3, y: 3 } })
+  await expect(button(p, '삼성전자')).toHaveAttribute('aria-pressed', 'true')
+  await p.mouse.click(close.x + 11, close.y + 11)
+  expect(await tabOrder(p)).toEqual(['005930'])
+  await expect(button(p, '삼성전자')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('UI-36 종목 탭의 여백에서 강조와 드래그를 시작하고 놓아도 현재 화면이 유지된다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await button(p, '보유 자산').click()
+  const tab = p.locator('.stock-tab').first()
+  const start = (await tab.boundingBox())!
+  const end = (await p.locator('.stock-tab').last().boundingBox())!
+  const y = start.y + start.height / 2
+  await p.mouse.move(start.x + 3, y)
+  await expect(tab.locator('button:first-child:hover')).toHaveCount(1)
+  if (process.env.FOMO_CAPTURE_DIR)
+    await p.locator('nav').screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/tab-hover.png' })
+  await p.mouse.down()
+  await p.mouse.move(start.x + 36, y, { steps: 4 })
+  await expect(tab).toHaveClass(/dragging/)
+  const moving = (await tab.boundingBox())!
+  expect([moving.width, moving.height]).toEqual([start.width, start.height])
+  if (process.env.FOMO_CAPTURE_DIR)
+    await p.locator('nav').screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/tab-drag.png' })
+  await p.mouse.move(end.x + end.width / 2, y)
+  await p.mouse.up()
+  expect(await tabOrder(p)).toEqual(['QQQ', '005930'])
+  await expect(button(p, '보유 자산')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('UI-36 fomo 로고, 검색과 주문 입력칸의 안쪽 여백에서도 동작한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await quantity(p).focus()
+  const mark = (await p.locator('.brand .wordmark').boundingBox())!
+  await p.mouse.click(mark.x - 4, mark.y + mark.height / 2)
+  await expect(p.locator('dialog .about')).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(quantity(p)).toBeFocused()
+  for (const selector of ['.search svg', '.search kbd']) {
+    const box = (await p.locator(selector).first().boundingBox())!
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(p.locator('#query')).toBeFocused()
+    await expect(p.getByRole('listbox')).toBeVisible()
+    await p.keyboard.press('Escape')
+  }
+  await p
+    .locator('.field')
+    .first()
+    .click({ position: { x: 5, y: 9 } })
+  await expect(p.locator('[name=price]')).toBeFocused()
+  await p.locator('.field b').last().click()
+  await expect(quantity(p)).toBeFocused()
+  await expect(quantity(p)).toHaveValue('1')
+  await button(p, '수량 증가').click()
+  await expect(quantity(p)).toHaveValue('2')
+})
+
+test('UI-36 관심 종목 별과 행의 양쪽 여백은 별개로 동작한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  const row = p.locator('.watch-row').filter({ hasText: 'Invesco QQQ' })
+  for (const left of [true, false]) {
+    await button(p, '관심 종목').click()
+    await row.locator('.favorite').click()
+    await expect(p.locator('.group-editor')).toBeVisible()
+    await p.keyboard.press('Escape')
+    await expect(button(p, '관심 종목')).toHaveAttribute('aria-pressed', 'true')
+    const box = (await row.boundingBox())!
+    await p.mouse.click(box.x + (left ? 3 : box.width - 3), box.y + box.height / 2)
+    await expect(button(p, 'QQQ')).toHaveAttribute('aria-pressed', 'true')
+  }
+})
+
+test('UI-37 거래소와 코드가 일치하는 종목만 같은 조회 결과 안에서 정보를 공유한다', () => {
+  const lookup = instrumentDirectory()
+  const stock = { name: '예시', symbol: 'DEMO', market: 'KOSDAQ' }
+  const info = lookup(stock)
+  expect(info.region).toBe('KR')
+  expect(lookup({ ...stock })).toBe(info)
+  for (const market of ['NYSE', 'NASDAQ', 'AMEX']) {
+    const other = lookup({ ...stock, market })
+    expect(other.region).toBe('US')
+    expect(other.listing).toBe(market + ' · DEMO')
+    expect(other).not.toBe(info)
+  }
+  expect(lookup({ ...stock, symbol: 'OTHER' })).not.toBe(info)
+  expect(instrumentDirectory()({ ...stock, name: '새 이름' }).name).toBe('새 이름')
+})
+
+test('UI-37 종목 구분은 탭과 검색, 관심 종목, 모의 잔고에 공통으로 적용한다', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await expect(p.locator('.stock-tab .region')).toHaveText(['KR', 'US'])
+  await expect(p.locator('.identity')).toContainText('KOSPI · 005930')
+  await p.locator('#query').fill('QQQ')
+  await expect(p.getByRole('option').first()).toContainText('NASDAQ · QQQ')
+  await p.keyboard.press('Escape')
+  await button(p, '관심 종목').click()
+  const watch = p.locator('.watch-row button[data-id=QQQ]').last()
+  await expect(watch.locator('.instrument-label')).toContainText('Invesco QQQ')
+  await expect(watch.locator(':scope > span')).toContainText(['NASDAQ', 'QQQ'])
+  await button(p, '보유 자산').click()
+  await expect(p.locator('.holding-row[data-id=QQQ] .instrument-label').first()).toContainText('NASDAQ · QQQ')
+  await expect(p.locator('.badge')).toHaveCount(0)
+})
+
+test('UI-37 실계좌 전용 종목도 공통 종목명과 거래소·코드 및 평가 상태를 표시한다', async ({ page: p }) => {
+  await openLive(p)
+  const labels = p.locator('.live-positions .instrument-label')
+  await expect(labels).toContainText(['삼성전자', '인베스코 QQQ', '시세 없는 종목', '버크셔 해서웨이 B'])
+  await expect(labels.locator('small')).toHaveText([
+    'KOSPI · 005930',
+    'NASDAQ · QQQ',
+    'AMEX · DEMO · 평가 불가',
+    'NYSE · BRK.B · 마지막 종가',
+  ])
+  await expect(p.locator('.badge')).toHaveCount(0)
+})
+
 test('UI-25 현재 종목부터 한 번에 하나만 확인 후 닫고 마지막에는 홈으로 이동한다', async ({ page: p }) => {
   await p.goto('/tests/')
   const dialog = p.getByRole('dialog')
@@ -469,7 +743,7 @@ test('UI-25 고정 탭에서는 활성 작업 공간을 확인하고 초안이 �
   await action(p, 'new-tab')
   await stock(p, 'QQQ')
   await button(p, '작업 공간 주식 거래').click()
-  for (const fixed of ['홈', '관심종목', '내 계좌']) {
+  for (const fixed of ['홈', '보유 자산', '관심 종목']) {
     await button(p, fixed).click()
     await action(p, 'close-tab')
     await expect(dialog).toContainText('주식 거래 작업 공간')
@@ -482,7 +756,7 @@ test('UI-25 고정 탭에서는 활성 작업 공간을 확인하고 초안이 �
   await button(p, '삼성전자 주문 작성 중').click()
   await expect(quantity(p)).toHaveValue('7')
   await button(p, '작업 공간 주식 거래 2').click()
-  await button(p, '관심종목').click()
+  await button(p, '관심 종목').click()
   await action(p, 'close-tab')
   await expect(dialog).toContainText('주식 거래 2 작업 공간')
   await expect(dialog).toContainText('종목 탭 1개')
@@ -603,7 +877,7 @@ test('UI-15 창에서 조회와 재시도를 공유하고 다른 모듈의 상�
   expect(await snapshotCount(p)).toBe(2)
   await respond()
   await expect(p.locator('.workspace')).toHaveCount(3)
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.totals')).toContainText('25,261,048원')
   await button(p, '작업 공간 카운터').click()
   await expect(button(p, '값 1')).toBeVisible()
@@ -676,7 +950,7 @@ for (const [width, height] of [
         return Math.min(...ratios)
       })
       expect(contrast).toBeGreaterThanOrEqual(4.5)
-      for (const title of ['stock', 'QQQ', '관심종목', '내 계좌', '홈']) {
+      for (const title of ['stock', 'QQQ', '관심 종목', '보유 자산', '홈']) {
         if (title === 'QQQ') {
           await stock(p, 'QQQ')
           await button(p, '1년').click()
@@ -700,10 +974,25 @@ for (const [width, height] of [
             nodes.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.className || n.tagName),
           )
         expect(clipped, title).toEqual([])
+        if (title === '보유 자산') {
+          const rows = p.locator('button.holding-row')
+          await checkBalanceLayout(p)
+          const padding = await rows.evaluateAll((nodes) =>
+            nodes.map((row) => {
+              const box = row.getBoundingClientRect()
+              const label = row.querySelector('.instrument-label')!.getBoundingClientRect()
+              return Math.min(label.top - box.top, box.bottom - label.bottom)
+            }),
+          )
+          expect(Math.min(...padding)).toBeGreaterThanOrEqual(12)
+        }
         await p.mouse.move(80, 40)
-        if (process.env.FOMO_CAPTURE_DIR && ['stock', 'QQQ', '관심종목', '내 계좌'].includes(title)) {
+        if (process.env.FOMO_CAPTURE_DIR && ['stock', 'QQQ', '관심 종목', '보유 자산'].includes(title)) {
           const name = (
-            { stock: 'stock', QQQ: 'qqq', 관심종목: 'watch', '내 계좌': 'accounts' } as Record<string, string>
+            { stock: 'stock', QQQ: 'qqq', '관심 종목': 'watch', '보유 자산': 'accounts' } as Record<
+              string,
+              string
+            >
           )[title]
           await p.screenshot({
             path: process.env.FOMO_CAPTURE_DIR + '/' + width + '-' + mode + '-' + name + '.png',
@@ -768,18 +1057,7 @@ test('UI-06 지연과 오류를 구분하고 마지막 응답과 초안을 보�
   await expect(quantity(p)).toHaveValue('12')
 })
 
-test('UI-07 탭별 수요 해제와 남은 탭의 종목·계좌 갱신', async ({ page: p }) => {
-  await p.goto('/tests/')
-  await expect(p.locator('.mock')).toBeVisible()
-  const first = (await calls(p, 'market_watch'))[0].workspaceId
-  await button(p, '새 작업 공간').click()
-  await stock(p)
-  await expect(p.locator('.space')).toHaveCount(2)
-  await button(p, '주식 거래 닫기').click()
-  await expect.poll(() => calls(p, 'market_unwatch')).toEqual([{ workspaceId: first }])
-  await tick(p, 2, '72485')
-  await expect(p.locator('.price strong')).toHaveText('72,485원')
-  await p.clock.setFixedTime(new Date('2026-12-27T15:04:05Z'))
+async function accountTick(p: Page) {
   await p.evaluate(() =>
     Reflect.get(window, 'emit')('account-updated', {
       accountRef: 'demo-01',
@@ -794,8 +1072,23 @@ test('UI-07 탭별 수요 해제와 남은 탭의 종목·계좌 갱신', async 
       ],
     }),
   )
+}
+
+test('UI-07 탭별 수요 해제와 남은 탭의 종목·계좌 갱신', async ({ page: p }) => {
+  await p.goto('/tests/')
+  await expect(p.locator('.mock')).toBeVisible()
+  const first = (await calls(p, 'market_watch'))[0].workspaceId
+  await button(p, '새 작업 공간').click()
+  await stock(p)
+  await expect(p.locator('.space')).toHaveCount(2)
+  await button(p, '주식 거래 닫기').click()
+  await expect.poll(() => calls(p, 'market_unwatch')).toEqual([{ workspaceId: first }])
+  await tick(p, 2, '72485')
+  await expect(p.locator('.price strong')).toHaveText('72,485원')
+  await p.clock.setFixedTime(new Date('2026-12-27T15:04:05Z'))
+  await accountTick(p)
   await expect(p.locator('.refresh')).toContainText('00:04:05 KST')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.totals')).toContainText('25,261,648원')
   await button(p, '주식 거래 2 닫기').click()
   await expect.poll(async () => (await calls(p, 'market_unwatch')).length).toBe(2)
@@ -889,7 +1182,7 @@ test('UI-19 미지원 버전과 저장 실패를 구별하고 셸을 유지한�
   ]) {
     await p.goto('/tests/?' + scenario)
     await expect(p.getByRole('alert')).toContainText(message)
-    await button(p, '내 계좌').click()
+    await button(p, '보유 자산').click()
     await expect(p.getByText('25,261,048원')).toBeVisible()
     await action(p, 'settings')
     await expect(p.getByRole('dialog')).toBeVisible()
@@ -950,7 +1243,7 @@ test('UI-18 현재가 이벤트가 마지막 봉만 갱신하고 다음 주문�
 
 test('UI-20 일봉 커서와 거래량을 확인하고 앱의 스타일 정책을 지킨다', async ({ page: p }) => {
   await p.goto('/tests/')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await p.evaluate(() => {
     const violations: string[] = []
     Object.assign(window, { violations })
@@ -1070,7 +1363,7 @@ test('UI-22 새로고침 단축키는 활성 화면만 재조회하고 중복 �
   await expect(button(p, '1개월')).toHaveAttribute('aria-pressed', 'true')
   const snapshots = await calls(p, 'workspace_snapshot')
   expect(snapshots[1].workspaceId).not.toBe(snapshots[0].workspaceId)
-  for (const tab of ['관심종목', '내 계좌']) {
+  for (const tab of ['관심 종목', '보유 자산']) {
     await button(p, tab).click()
     await action(p, 'refresh')
     await expect(refresh).toBeEnabled()
@@ -1188,8 +1481,8 @@ test('HTS-09·11 취소와 초안은 수동 갱신·작업 공간 전환 후에�
 test('HTS-11 수동 조회 이후에도 관심 필터·정렬·환산·예수금 기준이 유지된다', async ({ page: p }) => {
   await p.goto('/tests/')
   for (const [tab, filter, sort] of [
-    ['관심종목', '한국', '등락률 정렬'],
-    ['내 계좌', '원화환산', 'D+1'],
+    ['관심 종목', '한국', '등락률 정렬'],
+    ['보유 자산', '원화환산', 'D+1'],
   ]) {
     await button(p, tab).click()
     for (const name of [filter, sort, '새로고침']) await button(p, name).click()
@@ -1346,7 +1639,7 @@ test('UI-23 최소 창과 넓은 화면에서 주문과 내역, 20호가를 함�
     await expect(p.locator('.expanded')).toHaveCount(0)
     expect((await bounds('.chart'))[0]).toBe(edges[0])
     await expect(quantity(p)).toHaveValue('3')
-    for (const name of ['관심종목', '내 계좌']) {
+    for (const name of ['관심 종목', '보유 자산']) {
       await button(p, name).click()
       expect(await bounds('.page .sheet')).toEqual(edges)
     }
@@ -1592,7 +1885,7 @@ test('UI-26 홈 인증에서 두 키를 가려서 등록하고 재설정·삭제
   await expect(dialog.locator('input')).toHaveCount(2)
   await expect(dialog.getByLabel('Client Secret', { exact: true })).toHaveValue('')
   await button(p, '취소').click()
-  await button(p, '관심종목').click()
+  await button(p, '관심 종목').click()
   await expect(button(p, '인증')).toBeVisible()
   expect(await snapshotCount(p)).toBe(1)
   const changes = await p.evaluate(() => {
@@ -1678,10 +1971,10 @@ test.describe('한국 시간과 조회 연결', () => {
   test('UI-22 홈의 버튼과 단축키는 계좌만 갱신하고 인증은 모든 화면에서 제공한다', async ({ page: p }) => {
     await p.clock.setFixedTime(new Date('2026-12-27T15:05:06Z'))
     await p.goto('/tests/?manual')
-    for (const tab of ['삼성전자', '관심종목', '내 계좌', '홈']) {
+    for (const tab of ['삼성전자', '관심 종목', '보유 자산', '홈']) {
       await button(p, tab).click()
       const nav = p.getByRole('navigation', { name: '주식 거래 화면' })
-      await expect(nav.locator('.auth-button + .refresh')).toContainText('00:05:06 KST')
+      await expect(nav.locator('.auth-button ~ .refresh')).toContainText('00:05:06 KST')
       await button(p, '인증').click()
       await expect(p.getByText('미등록')).toBeVisible()
       await p.keyboard.press('Escape')
@@ -1717,7 +2010,7 @@ test.describe('한국 시간과 조회 연결', () => {
     if (process.env.FOMO_CAPTURE_DIR)
       await dialog.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/auth-read.png' })
     await p.keyboard.press('Escape')
-    await button(p, '내 계좌').click()
+    await button(p, '보유 자산').click()
     await action(p, 'refresh')
     await button(p, '인증').click()
     await expect(details).toContainText('22:56:56')
@@ -1735,7 +2028,7 @@ test.describe('한국 시간과 조회 연결', () => {
 
 test('UI-27 시작 연결은 셸을 막지 않고 탭 추가·포커스 복귀로 중복되지 않는다', async ({ page: p }) => {
   await p.goto('/tests/?token-delay')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.getByText('조회 연결 확인 중', { exact: true })).toBeVisible()
   await expect(p.locator('.balance-placeholder').first()).toBeVisible()
   await expect(p.locator('main')).not.toContainText('모의 계좌')
@@ -1746,7 +2039,7 @@ test('UI-27 시작 연결은 셸을 막지 않고 탭 추가·포커스 복귀�
   await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
   await p.evaluate(() => window.dispatchEvent(new Event('focus')))
   await button(p, '홈').click()
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.live-positions')).toHaveCount(2)
   expect(await connections(p)).toBe(1)
   expect(
@@ -1767,7 +2060,7 @@ test('UI-27 만료 10분 전 예고를 닫아도 만료 시 다시 알리고 재
   if (process.env.FOMO_CAPTURE_DIR)
     await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/auth-warning.png' })
   await button(p, '연결 알림 닫기').click()
-  await button(p, '관심종목').click()
+  await button(p, '관심 종목').click()
   await expect(notice).toHaveCount(0)
   await p.clock.fastForward(600000)
   await expect(notice).toContainText('토큰이 만료되었습니다')
@@ -1855,9 +2148,142 @@ async function openLive(p: Page, query = '?token-read') {
   await expect(dialog.locator('.token-details')).toContainText('조회 전용')
   await p.keyboard.press('Escape')
   expect(await liveCount(p)).toBe(0)
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.mock')).toHaveText('실계좌 조회')
 }
+
+async function checkBalanceLayout(p: Page) {
+  const page = p.locator('.accounts-page')
+  const layout = await page.evaluate((root) => {
+    const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect()
+    const sections = [...root.querySelectorAll('.positions')].map((el) => el.getBoundingClientRect())
+    const heights = (selector: string) =>
+      [...root.querySelectorAll(selector)].map((el) => el.getBoundingClientRect().height)
+    const heading = box('.balances-heading')
+    return {
+      before: heading.top - box('.account-overview').bottom,
+      after: sections[0].top - heading.bottom,
+      gap: sections[1].top - sections[0].bottom,
+      headers: heights('.positions .panel-head'),
+      labels: heights('.holding-row.labels'),
+      rows: heights('.holding-row:not(.labels)'),
+    }
+  })
+  expect(layout.before).toBeGreaterThanOrEqual(28)
+  expect(layout.after).toBeGreaterThanOrEqual(14)
+  expect(layout.gap).toBeGreaterThanOrEqual(20)
+  expect(layout.headers).toHaveLength(2)
+  expect(Math.min(...layout.headers)).toBeGreaterThanOrEqual(68)
+  expect(layout.headers[0]).toBe(layout.headers[1])
+  expect(Math.min(...layout.labels)).toBeGreaterThanOrEqual(42)
+  expect(Math.min(...layout.rows)).toBeGreaterThanOrEqual(66)
+  const main = p.locator('.workspace:not([hidden]) main')
+  const nav = p.locator('.workspace:not([hidden]) nav')
+  const footer = p.locator('.workspace:not([hidden]) footer')
+  const top = await nav.boundingBox()
+  const bottom = (await footer.boundingBox())!
+  await main.evaluate((el) => (el.scrollTop = el.scrollHeight))
+  const last = (await page.locator('.holding-row').last().boundingBox())!
+  expect(last.y + last.height).toBeLessThanOrEqual(bottom.y - 20)
+  expect(await nav.boundingBox()).toEqual(top)
+  expect(await footer.boundingBox()).toEqual(bottom)
+  await main.evaluate((el) => (el.scrollTop = 0))
+}
+
+test('UI-38 빈 계좌와 잔고가 있는 계좌는 창 높이에 관계없이 헤더와 행 간격을 유지한다', async ({
+  page: p,
+}) => {
+  await openLive(p, '?token-layout')
+  await expect(p.locator('.positions').first().locator('.empty')).toHaveText('보유 종목이 없습니다')
+  await expect(p.locator('.positions').last().locator('.instrument-label')).toHaveCount(2)
+  for (const [width, height] of [
+    [1180, 740],
+    [1320, 840],
+    [1920, 1200],
+  ]) {
+    await p.setViewportSize({ width, height })
+    await checkBalanceLayout(p)
+    const first = p.locator('.positions').first()
+    const header = first.locator('.panel-head')
+    const expanded = await header.boundingBox()
+    const body = first.locator('.account-body')
+    await body.evaluate((el) => el.setAttribute('hidden', ''))
+    await expect(header.locator('.account-number')).toBeVisible()
+    await expect(header.locator('.funds')).toBeVisible()
+    expect(await header.boundingBox()).toEqual(expanded)
+    await body.evaluate((el) => el.removeAttribute('hidden'))
+    if (width === 1320 && process.env.FOMO_CAPTURE_DIR)
+      await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/account-layout.png' })
+  }
+})
+
+test('UI-39 공통 도구는 구분선 양옆 간격이 같고 갱신 시각에 빈 너비를 예약하지 않는다', async ({
+  page: p,
+}) => {
+  await openLive(p)
+  await expect(p.locator('.refresh-countdown')).toBeVisible()
+  for (const [width, height] of [
+    [1180, 740],
+    [1320, 840],
+  ]) {
+    await p.setViewportSize({ width, height })
+    let right
+    for (const tab of ['보유 자산', '관심 종목', '홈', '삼성전자']) {
+      await button(p, tab).click()
+      await expect(p.locator('.refresh-countdown circle').last()).toHaveAttribute(
+        'pathLength',
+        tab === '보유 자산' ? '60' : '10',
+      )
+      const { gaps, lines, blank, inside, edge } = await p.locator('nav').evaluate((nav) => {
+        const boxes = (selector: string) =>
+          [...nav.querySelectorAll(selector)].map((el) => el.getBoundingClientRect())
+        const spacing = (rects: DOMRect[]) => rects.slice(1).map((b, i) => b.left - rects[i].right)
+        const text = document.createRange()
+        text.selectNodeContents(nav.querySelector('.refresh small')!)
+        const refresh = boxes('.refresh > *')
+        return {
+          gaps: spacing(boxes('.manager,.tool-divider,.auth-button,.refresh')),
+          lines: boxes('.tool-divider').map((b) => b.height),
+          blank: refresh[0].width - text.getBoundingClientRect().width,
+          inside: spacing(refresh),
+          edge: refresh.at(-1)!.right,
+        }
+      })
+      expect(blank).toBeLessThan(1)
+      expect(lines).toEqual([20, 20])
+      expect(gaps).toEqual([10, 10, 10, 10])
+      expect(inside).toEqual([6, 6])
+      right ??= edge
+      expect(edge).toBe(right)
+    }
+  }
+})
+
+test('UI-39 모의 화면 전환과 수동 조회는 다음 자동 갱신 시점을 바꾸지 않는다', async ({ page: p }) => {
+  const base = new Date('2026-12-27T03:00:00.123Z')
+  await p.clock.install({ time: base })
+  await p.clock.pauseAt(new Date(+base + 5000))
+  await p.goto('/tests/?timer')
+  const timer = p.getByRole('timer')
+  await expect(timer).toHaveText('8s')
+  await p.clock.fastForward(4000)
+  for (const tab of ['홈', '보유 자산', '관심 종목', 'QQQ', '홈']) {
+    await button(p, tab).click()
+    await expect(timer).toHaveText('4s')
+    await expect(timer.locator('circle').last()).toHaveAttribute('stroke-dasharray', '4 10')
+  }
+  expect(await snapshotCount(p)).toBe(1)
+  await button(p, '새로고침').click()
+  await expect.poll(() => snapshotCount(p)).toBe(2)
+  await expect(timer).toHaveText('4s')
+  await p.clock.fastForward(3500)
+  await expect(timer).toHaveText('갱신 중')
+  await accountTick(p)
+  await expect(timer).toHaveText('10s')
+  await expect(timer.locator('circle').last()).toHaveAttribute('stroke-dasharray', '10 10')
+  expect(await snapshotCount(p)).toBe(2)
+  expect(await liveCount(p)).toBe(0)
+})
 
 test('UI-29 계좌번호는 기존 구분자와 관계없이 앞자리 0을 유지해 3·2·6자리로 표시한다', () => {
   for (const value of ['01234567890', '012-34-567890', '012-3456-7890', '012 34 567890'])
@@ -1866,7 +2292,15 @@ test('UI-29 계좌번호는 기존 구분자와 관계없이 앞자리 0을 유�
     expect(formatAccountNumber(value)).toBe(value)
 })
 
-test('UI-29 내 계좌는 실잔고와 모의 매매를 구분하고 결제일별 환산액을 표시한다', async ({ page: p }) => {
+async function captureLiveBalances(p: Page, name: string) {
+  if (!process.env.FOMO_CAPTURE_DIR) return
+  const viewport = p.viewportSize()!
+  await p.setViewportSize({ ...viewport, height: 980 })
+  await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/' + name + '.png' })
+  await p.setViewportSize(viewport)
+}
+
+test('UI-29 보유 자산은 실잔고와 모의 매매를 구분하고 결제일별 환산액을 표시한다', async ({ page: p }) => {
   await p.setViewportSize({ width: 1180, height: 740 })
   await openLive(p)
   const top = p.locator('.account-overview')
@@ -1904,8 +2338,7 @@ test('UI-29 내 계좌는 실잔고와 모의 매매를 구분하고 결제일�
   await expect(rows.nth(2)).toContainText('마지막 종가')
   await expect(p.locator('.live-positions button[data-action=holding]')).toHaveCount(0)
   await expect(p.locator('.log-toggle')).toBeVisible()
-  if (process.env.FOMO_CAPTURE_DIR)
-    await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/live-accounts.png' })
+  await captureLiveBalances(p, 'live-accounts')
   await stock.getByRole('button', { name: '평가 금액 정렬' }).click()
   await expect(rows.first()).toContainText('BRK.B')
   await expect(rows.last()).toContainText('평가 불가')
@@ -1916,8 +2349,7 @@ test('UI-29 내 계좌는 실잔고와 모의 매매를 구분하고 결제일�
   await expect(top.locator('.dollars b')).toHaveText('33,538원')
   await expect(top.locator('.valuation strong').last()).toHaveText('156,403원')
   await expect(p.locator('.accounts-page')).not.toContainText('$')
-  if (process.env.FOMO_CAPTURE_DIR)
-    await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/live-us-day3.png' })
+  await captureLiveBalances(p, 'live-us-day3')
   expect(await liveCount(p)).toBe(1)
   const before = await snapshotCount(p)
   await action(p, 'refresh')
@@ -1950,15 +2382,15 @@ test('UI-29 환율과 D+3 누락 후 자동 복구, 다른 탭에서는 갱신 �
   await expect(deposit).toHaveText('6,000,000원')
   await expect(cash).toHaveText('$24.1234')
   await p.clock.fastForward(17000)
-  if (process.env.FOMO_CAPTURE_DIR)
-    await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/live-regular-dark.png' })
+  await captureLiveBalances(p, 'live-regular-dark')
   await button(p, '원화환산').click()
   await expect(p.locator('.totals .valuation strong').last()).toHaveText('157,556원')
   await p.clock.fastForward(43500)
   await expect(p.locator('.exchange-rates')).toContainText('1,390.25원')
   await expect(button(p, '미국 D+3')).toBeVisible()
   await button(p, '홈').click()
-  await expect(p.locator('.refresh-countdown')).toHaveCount(0)
+  await expect(p.locator('.refresh-countdown')).toBeVisible()
+  await expect(p.locator('.refresh-countdown')).not.toHaveText('60s')
   await p.clock.fastForward(61000)
   expect(await liveCount(p)).toBe(2)
 })
@@ -1985,9 +2417,11 @@ test('UI-29 만료된 실계좌는 즉시 가리고 재발급하지 않는다', 
   await expect(p.locator('.connection-notice')).toContainText('만료되었습니다')
   await button(p, '연결 알림 닫기').click()
   await button(p, '홈').click()
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.positions')).toHaveCount(0)
   await expect(button(p, '새로고침')).toBeDisabled()
+  await expect(p.getByRole('timer')).toHaveText('—')
+  await expect(p.locator('.refresh button svg')).toHaveCSS('animation-name', 'none')
   expect(await connections(p)).toBe(1)
   await button(p, '인증 창 열기').click()
   await button(p, '조회 연결').click()
@@ -2003,7 +2437,7 @@ test('UI-29 재진입 시 원래 조회 시각을 유지하고 남은 시간만 
   const original = await p.locator('.refresh small').innerText()
   await button(p, '홈').click()
   await p.clock.fastForward(15000)
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect.poll(() => liveCount(p)).toBe(2)
   await expect(p.locator('.refresh-countdown')).toHaveText(/^4[3-5]s$/)
   await button(p, 'API 트레이스').click()
@@ -2024,17 +2458,20 @@ test('UI-29 재진입 시 원래 조회 시각을 유지하고 남은 시간만 
 
 test('UI-29 탭 전환 직후 늦은 실잔고 응답을 폐기한다', async ({ page: p }) => {
   await openLive(p, '?token-late')
+  const auth = p.locator('.auth-button')
+  const waiting = (await auth.boundingBox())!
+  await expect(p.getByRole('timer')).toHaveText('갱신 중')
   await expect.poll(() => liveCount(p)).toBe(1)
   await expect(p.locator('.balance-loading')).toBeVisible()
   await expect(p.locator('.account-overview')).not.toContainText('0원')
   await expect(p.locator('.balance-placeholder').first()).toBeVisible()
   await expect(p.locator('main')).not.toContainText('모의 계좌')
-  if (process.env.FOMO_CAPTURE_DIR)
-    await p.screenshot({ path: process.env.FOMO_CAPTURE_DIR + '/live-loading.png' })
+  await captureLiveBalances(p, 'live-loading')
   await button(p, '원화환산').click()
   await button(p, 'D+1').click()
   await expect(button(p, '원화환산')).toHaveAttribute('aria-pressed', 'true')
   await button(p, '홈').click()
+  expect(Math.abs((await auth.boundingBox())!.x - waiting.x)).toBeLessThan(1)
   await p.evaluate(() => window.dispatchEvent(new Event('finish-live')))
   await expect(p.locator('.mock')).toHaveText('모의투자')
   await expect(p.locator('main')).not.toContainText(/000-0000-0002|000-00-000002/)
@@ -2046,7 +2483,7 @@ test('UI-29 빈 목록을 모의 계좌나 0원으로 대체하지 않는다', a
   await expect(p.locator('.account-overview')).toHaveCount(0)
 })
 
-test('UI-30 내 계좌의 60초 타이머는 수동 갱신과 자동 갱신 완료 후 다시 시작한다', async ({ page: p }) => {
+test('UI-30 보유 자산의 60초 타이머는 수동 갱신과 자동 갱신 완료 후 다시 시작한다', async ({ page: p }) => {
   const base = new Date('2026-12-27T03:00:00.123Z')
   await p.clock.install({ time: base })
   await p.clock.pauseAt(new Date(+base + 5000))
@@ -2163,7 +2600,7 @@ test('UI-30 저장 실패와 응답 없는 요청을 잔고 조회 성공과 구
   await expect(p.locator('.trace-error')).toBeVisible()
   await expect(p.locator('.live-positions')).toHaveCount(2)
   await p.goto('/tests/?token-retry')
-  await button(p, '내 계좌').click()
+  await button(p, '보유 자산').click()
   await expect(p.locator('.live-positions')).toHaveCount(2)
   await button(p, '새로고침').click()
   await button(p, 'API 트레이스').click()
@@ -2291,7 +2728,7 @@ test('UI-32 화면 태그와 필터, 계좌 목록 원문 복사와 양방향 �
   const rows = p.locator('.trace-index button')
   const filter = p.getByLabel('화면 필터')
   await expect(rows).toHaveCount(8)
-  await expect(rows.locator(':scope > :first-child')).toHaveText([...Array(7).fill('내 계좌'), '인증'])
+  await expect(rows.locator(':scope > :first-child')).toHaveText([...Array(7).fill('보유 자산'), '인증'])
   expect(await rows.evaluateAll((items) => items.every((x) => x.scrollWidth <= x.clientWidth))).toBe(true)
   await filter.selectOption('auth')
   await expect(rows).toHaveCount(1)

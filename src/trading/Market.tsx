@@ -2,23 +2,17 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Icon } from '../shell/Controls'
 import { money, num, pct, type Account, signed, tint, units, type Candle, type Security } from './model'
 import { ExchangeRates } from './Exchange'
+import { terms } from './terms'
 import { reload } from './account'
+import { InstrumentLabel } from './InstrumentLabel'
 
-export function Badge({ s }: { s: Security }) {
-  return (
-    <span className="badge" style={{ background: s.color }} aria-hidden="true">
-      {s.mark}
-    </span>
-  )
-}
-
-export function Search({ items, go, live }: { live?: boolean; items: Security[]; go: (id: string) => void }) {
+export function Search({ items, go }: { items: Security[]; go: (id: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [query, set] = useState('')
   const [open, show] = useState(false)
   const [cursor, point] = useState(0)
   const matches = items.filter((s) =>
-    [s.name, s.id, s.alias].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
+    [s.info.name, s.info.symbol, s.alias].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
   )
   function hide() {
     show(false)
@@ -56,21 +50,20 @@ export function Search({ items, go, live }: { live?: boolean; items: Security[];
     if (open) document.getElementById('result-' + cursor)?.scrollIntoView({ block: 'nearest' })
   }, [cursor, open, query])
   return (
-    <>
-      <span className="mock">{live ? '실계좌 조회' : '모의투자'}</span>
-      <div
-        className="search"
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) hide()
-        }}
-      >
+    <div
+      className="search"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) hide()
+      }}
+    >
+      <label>
         <Icon name="search" size={18} />
         <input
           id="query"
           type="search"
           role="combobox"
           aria-label="종목 검색"
-          placeholder={live ? '모의 종목 검색' : '종목명, 종목코드, 티커 검색'}
+          placeholder={terms.searchPlaceholder}
           autoComplete="off"
           spellCheck={false}
           aria-controls="results"
@@ -99,30 +92,26 @@ export function Search({ items, go, live }: { live?: boolean; items: Security[];
           }}
         />
         <kbd>⌘ K</kbd>
-        <div id="results" role="listbox" aria-label="종목 검색 결과" hidden={!open}>
-          {open &&
-            matches.map((s, i) => (
-              <button
-                tabIndex={-1}
-                key={s.id}
-                role="option"
-                id={'result-' + i}
-                aria-selected={cursor === i}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => choose(s.id)}
-              >
-                <Badge s={s} />
-                <b>{s.name}</b>
-                <small>
-                  {s.id} · {s.market}
-                </small>
-                <strong>{money(s.price, s)}</strong>
-              </button>
-            ))}
-          {!matches.length && <p className="empty">검색 결과가 없습니다</p>}
-        </div>
+      </label>
+      <div id="results" role="listbox" aria-label="종목 검색 결과" hidden={!open}>
+        {open &&
+          matches.map((s, i) => (
+            <button
+              tabIndex={-1}
+              key={s.id}
+              role="option"
+              id={'result-' + i}
+              aria-selected={cursor === i}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(s.id)}
+            >
+              <InstrumentLabel info={s.info} layout="inline" />
+              <strong>{money(s.price, s)}</strong>
+            </button>
+          ))}
+        {!matches.length && <p className="empty">검색 결과가 없습니다</p>}
       </div>
-    </>
+    </div>
   )
 }
 
@@ -148,15 +137,12 @@ export function Summary({
   return (
     <div className="identity">
       <div className="instrument-summary">
-        <Badge s={s} />
         <div className="instrument-name">
           <h1>
-            {s.name}
+            {s.info.name}
             {star}
           </h1>
-          <small>
-            {s.market}　{s.id}
-          </small>
+          <small>{s.info.listing}</small>
         </div>
         <div className="price">
           <strong>{money(s.price, s)}</strong>
