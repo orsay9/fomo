@@ -6,7 +6,7 @@ import type { NamedStock, Range } from './model'
 
 type History = { page?: DailyPage; pending?: Promise<DailyPage> }
 export type HistoryCache = Map<string, History>
-type Props = { cache: HistoryCache; issuedAt: number; item: NamedStock; range: Range }
+type Props = { currentPrice?: bigint; cache: HistoryCache; issuedAt: number; item: NamedStock; range: Range }
 
 function earlier(history: History, issuedAt: number, item: NamedStock) {
   if (history.pending) return history.pending
@@ -35,7 +35,7 @@ function firstDay(last: string, range: Range) {
   return date.toISOString().slice(0, 10)
 }
 
-export function LiveChart({ cache, issuedAt, item, range }: Props) {
+export function LiveChart({ currentPrice, cache, issuedAt, item, range }: Props) {
   const [history] = useState(() => {
     const h = cache.get(item.id) ?? {}
     cache.set(item.id, h)
@@ -110,6 +110,7 @@ export function LiveChart({ cache, issuedAt, item, range }: Props) {
           range={range}
           candles={candles}
           start={candles.findIndex((c) => c.date >= start)}
+          currentPrice={currentPrice}
           onEdge={edge}
         />
       ) : (

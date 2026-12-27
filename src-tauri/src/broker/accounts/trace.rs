@@ -16,6 +16,8 @@ enum Screen {
     #[default]
     Accounts,
     Auth,
+    Stock,
+    Watch,
 }
 
 #[derive(Default)]
@@ -28,7 +30,10 @@ pub(in crate::broker) struct Receipt {
 }
 
 impl Receipt {
-    pub(super) fn measure(&mut self, send: impl FnOnce(&mut Self) -> Result<Body>) -> Result<Body> {
+    pub(in crate::broker) fn measure(
+        &mut self,
+        send: impl FnOnce(&mut Self) -> Result<Body>,
+    ) -> Result<Body> {
         let at = super::now_ms();
         let clock = std::time::Instant::now();
         let response = send(self);
@@ -57,7 +62,11 @@ impl Receipt {
             .filter(|code| {
                 matches!(
                     *code,
-                    "BAD_REQUEST"
+                    "ORDERBOOK_UNAVAILABLE"
+                        | "INSTRUMENT_NOT_FOUND"
+                        | "TOO_MANY_INSTRUMENTS"
+                        | "INVALID_MARKET"
+                        | "BAD_REQUEST"
                         | "BAD_REQUEST_ERROR"
                         | "INVALID_ACCOUNT_SEQ"
                         | "INVALID_TOKEN"
@@ -199,7 +208,7 @@ impl Log {
 
 // 병렬 요청 중에는 선별한 기록만 모으고, 두 그룹이 끝난 뒤 시작 순서대로 저장한다.
 #[derive(Default)]
-pub(super) struct Batch {
+pub(crate) struct Batch {
     screen: Screen,
     entries: Mutex<Vec<(Entry, Option<u64>, Value)>>,
 }
@@ -225,18 +234,69 @@ impl Batch {
         if let Some(sequence) = sequence {
             headers["account-sequence"] = sequence.to_string().into();
         }
+        let payload = result
+            .as_ref()
+            .map_err(|e| *e)
+            .and_then(|bytes| payload(query, bytes).ok_or(super::INVALID_RESPONSE));
+        self.push(
+            url,
+            sequence,
+            json!({"headers":headers}),
+            receipt,
+            (started_at, ms),
+            payload,
+        );
+    }
+
+    pub(crate) fn market(watch: bool) -> Self {
+        Self {
+            screen: if watch { Screen::Watch } else { Screen::Stock },
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.lock().is_ok_and(|entries| entries.is_empty())
+    }
+
+    pub(in crate::broker) fn instrument(
+        &self,
+        request: &reqwest::blocking::Request,
+        receipt: Receipt,
+        result: Result<&Value>,
+    ) {
+        let Some(timing) = receipt.timing else { return };
+        let path = request.url().as_str();
+        let mut input = json!({"headers":{"Accept":"application/json"}});
+        if request.method() == reqwest::Method::POST {
+            input["headers"]["Content-Type"] = json!("application/json");
+            // 요청 객체나 인증 헤더를 직렬화하지 않는다.
+            let ids = request
+                .body()
+                .and_then(|v| v.as_bytes())
+                .and_then(|b| serde_json::from_slice::<Value>(b).ok());
+            if let Some(items) = ids.as_ref().and_then(|v| v["instruments"].as_array()) {
+                input["body"] = json!({"instruments":items.iter().map(|v|fields(v,&["market","symbol"])).collect::<Vec<_>>()});
+            }
+        }
+        let payload = result.and_then(|v| {
+            instrument_payload(request.url().path(), v).ok_or(super::INVALID_RESPONSE)
+        });
+        self.push(path, None, input, receipt, timing, payload);
+    }
+
+    fn push(
+        &self,
+        url: &str,
+        sequence: Option<u64>,
+        request: Value,
+        receipt: Receipt,
+        (started_at, ms): (u64, u64),
+        result: Result<Value>,
+    ) {
         // 앱의 진단 코드를 서버가 보낸 응답 본문에 합성하지 않는다.
         let (body, diagnostic) = match result {
-            Ok(bytes) => match payload(query, bytes) {
-                Some(body) => (body, None),
-                None => (
-                    Value::Null,
-                    Some(Diagnostic {
-                        source: Source::App,
-                        code: "INVALID_RESPONSE".into(),
-                    }),
-                ),
-            },
+            Ok(body) => (body, None),
             Err(failure) => {
                 let mut body = Value::Null;
                 let source = if failure.code == "TRANSPORT" {
@@ -276,7 +336,7 @@ impl Batch {
             account_number: None,
             status: receipt.status,
             diagnostic,
-            request: json!({"headers": headers}),
+            request,
         };
         let response = json!({"headers":receipt.headers, "body":body});
         self.entries
@@ -295,6 +355,103 @@ fn fields(value: &Value, names: &[&str]) -> Map<String, Value> {
             (!v.is_array() && !v.is_object()).then(|| (name.to_owned(), v.clone()))
         })
         .collect()
+}
+
+fn instrument_payload(path: &str, v: &Value) -> Option<Value> {
+    let mut body = fields(v, &["data_at"]);
+    let rows = |parent: &Value, key: &str, keys: &[&str]| -> Option<Value> {
+        Some(Value::Array(
+            parent[key]
+                .as_array()?
+                .iter()
+                .map(|item| Value::Object(fields(item, keys)))
+                .collect(),
+        ))
+    };
+    match path.strip_prefix("/api/v1/instruments")? {
+        "" => {
+            body.extend(fields(v, &["list_date"]));
+            body.insert(
+                "stocks".into(),
+                rows(
+                    v,
+                    "stocks",
+                    &["market", "symbol", "stock_id", "name", "security_type"],
+                )?,
+            );
+        }
+        "/detail" => {
+            body.insert(
+                "stock".into(),
+                Value::Object(fields(
+                    &v["stock"],
+                    &[
+                        "market",
+                        "symbol",
+                        "name",
+                        "security_type",
+                        "status",
+                        "currency",
+                        "leverage_factor",
+                        "upper_limit_price",
+                        "lower_limit_price",
+                        "open_price",
+                        "high_price",
+                        "low_price",
+                        "close_price",
+                        "trade_volume",
+                        "trade_value",
+                    ],
+                )),
+            );
+        }
+        "/prices" => {
+            body.insert(
+                "prices".into(),
+                rows(
+                    v,
+                    "prices",
+                    &[
+                        "market",
+                        "symbol",
+                        "instrument_status",
+                        "currency",
+                        "trade_price",
+                        "change_price",
+                        "change_rate",
+                    ],
+                )?,
+            );
+        }
+        "/orderbook" => {
+            let book = &v["orderbook"];
+            let mut result = fields(book, &["market", "symbol", "currency"]);
+            for side in ["asks", "bids"] {
+                result.insert(side.into(), rows(book, side, &["price", "quantity"])?);
+            }
+            body.insert("orderbook".into(), Value::Object(result));
+        }
+        "/charts" => {
+            body.extend(fields(v, &["market", "symbol", "currency", "next_key"]));
+            body.insert(
+                "candles".into(),
+                rows(
+                    v,
+                    "candles",
+                    &[
+                        "timestamp",
+                        "open_price",
+                        "high_price",
+                        "low_price",
+                        "close_price",
+                        "trade_volume",
+                    ],
+                )?,
+            );
+        }
+        _ => return None,
+    }
+    Some(json!({"result":body}))
 }
 
 fn payload(query: Query, bytes: &[u8]) -> Option<Value> {
@@ -409,6 +566,82 @@ mod tests {
     use std::fs;
     use uuid::Uuid;
     use zeroize::Zeroizing;
+
+    #[test]
+    fn actual_market_path_is_saved_without_credentials_or_unlisted_fields() {
+        let url = "https://openapi.kakaopaysec.com/api/v1/instruments";
+        let client = reqwest::blocking::Client::new();
+        let post = client
+            .post(format!("{url}/prices"))
+            .bearer_auth("omitted")
+            .body(
+                json!({"instruments":[{"market":"NASDAQ","symbol":"AAA","other":"omitted"}]})
+                    .to_string(),
+            )
+            .build()
+            .unwrap();
+        let batch = Batch::market(true);
+        let prices = json!({"prices":[{"symbol":"AAA","market":"NASDAQ","trade_price":"2.51","other":"omitted"}]});
+        batch.instrument(&post, Receipt::default(), Ok(&prices));
+        assert!(batch.is_empty());
+        let sent = || Receipt {
+            status: Some(200),
+            timing: Some((1, 23)),
+            ..Receipt::default()
+        };
+        batch.instrument(&post, sent(), Ok(&prices));
+        let entries = batch.entries.into_inner().unwrap();
+        let (entry, _, response) = &entries[0];
+        assert!(matches!(entry.screen, Screen::Watch));
+        assert_eq!(entry.request["body"]["instruments"][0]["symbol"], "AAA");
+        assert_eq!(entry.ms, 23);
+        assert_eq!(
+            response["body"]["result"]["prices"][0]["trade_price"],
+            "2.51"
+        );
+        assert!(!json!([entry, response]).to_string().contains("omitted"));
+        let batch = Batch::market(false);
+        for (action, data) in [
+            (
+                "orderbook",
+                json!({"orderbook":{"asks":[{"price":"1","quantity":"2","ignored":"omitted"}],"bids":[]}}),
+            ),
+            (
+                "charts",
+                json!({"candles":[{"timestamp":"sample","close_price":"3.01","other":"omitted"}]}),
+            ),
+            (
+                "detail",
+                json!({"stock":{"leverage_factor":"-2","hidden":"omitted"}}),
+            ),
+        ] {
+            let request = client
+                .get(format!("{url}/{action}?symbol=AAA&market=NASDAQ"))
+                .build()
+                .unwrap();
+            batch.instrument(&request, sent(), Ok(&data));
+        }
+        let entries = batch.entries.into_inner().unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(
+            entries[0].0.path,
+            "/api/v1/instruments/orderbook?symbol=AAA&market=NASDAQ"
+        );
+        assert!(matches!(entries[0].0.screen, Screen::Stock));
+        assert_eq!(
+            entries[0].2["body"]["result"]["orderbook"]["asks"][0]["quantity"],
+            "2"
+        );
+        assert_eq!(
+            entries[1].2["body"]["result"]["candles"][0]["close_price"],
+            "3.01"
+        );
+        assert_eq!(
+            entries[2].2["body"]["result"]["stock"]["leverage_factor"],
+            "-2"
+        );
+        assert!(!json!(entries).to_string().contains("omitted"));
+    }
 
     #[test]
     fn older_summaries_keep_their_sequence_without_inventing_a_number_or_a_cause() {

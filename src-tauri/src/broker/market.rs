@@ -1,4 +1,5 @@
 // 계좌 순번을 쓰지 않는 조회 전용 API. 앱에는 검증한 필드만 반환한다.
+use super::accounts::{trace::Receipt, TraceBatch};
 use super::{now_ms, send_observed, RetryAfter, Session, INVALID_RESPONSE as INVALID, LIMITED};
 use crate::domain::{valid_symbol, Failure, Result};
 use reqwest::{
@@ -299,8 +300,8 @@ impl Query {
                     "high": optional(s, "high_price")?,
                     "low": optional(s, "low_price")?,
                     "volume": optional(s, "trade_volume")?,
-                    "upper": optional(s, "upper_limit_price")?,
-                    "lower": optional(s, "lower_limit_price")?,
+                    "securityType": s["security_type"].as_str(),
+                    "leverage": if s["leverage_factor"].is_null(){None}else{Some(decimal(s,"leverage_factor")?)},
                     "value": optional(s, "trade_value")?
                 }))
             }
@@ -507,6 +508,7 @@ impl Access {
         requested: Instant,
         since: u64,
         directory: &Path,
+        trace: &TraceBatch,
     ) -> Result<Value> {
         let mut group = match query {
             Query::List { .. } | Query::Detail { .. } => &INSTRUMENTS,
@@ -516,17 +518,46 @@ impl Access {
         .map_err(|_| INVALID)?;
         self.check()?;
         let send = |group: &mut Group, query: &Query| {
-            let request = query
-                .request(&self.client)?
-                .bearer_auth(self.bearer.as_str());
+            let request = query.request(&self.client)?;
+            let public = request.try_clone().ok_or(BAD)?.build().map_err(|_| BAD)?;
             group.pace()?;
             self.check()?;
-            let body = send_observed(request, &mut group.retry, None)?;
+            let mut receipt = Receipt::default();
+            let body = receipt.measure(|receipt| {
+                send_observed(
+                    request.bearer_auth(self.bearer.as_str()),
+                    &mut group.retry,
+                    Some(receipt),
+                )
+            });
             self.check()?;
-            let mut envelope: Value = serde_json::from_slice(&body).map_err(|_| INVALID)?;
-            let result = envelope["result"].take();
-            OffsetDateTime::parse(string(&result, "data_at")?, &Rfc3339).map_err(|_| INVALID)?;
-            Ok(result)
+            let result = body.and_then(|body| {
+                let mut envelope: Value = serde_json::from_slice(&body).map_err(|_| INVALID)?;
+                let result = envelope["result"].take();
+                OffsetDateTime::parse(string(&result, "data_at")?, &Rfc3339)
+                    .map_err(|_| INVALID)?;
+                Ok(result)
+            });
+            let parsed = result
+                .as_ref()
+                .map_err(|e| *e)
+                .and_then(|data| match query {
+                    Query::List { .. } => Ok(Value::Null),
+                    _ => query.parse(data),
+                });
+            trace.instrument(
+                &public,
+                receipt,
+                parsed
+                    .as_ref()
+                    .map_err(|e| *e)
+                    .and(result.as_ref().map_err(|e| *e)),
+            );
+            if matches!(query, Query::List { .. }) {
+                result
+            } else {
+                parsed
+            }
         };
         if let Query::List { market, force } = &query {
             return sync_list(&open(directory)?, market, *force, since, || {
@@ -542,7 +573,7 @@ impl Access {
                     Ok(json!({"levels":[],"closing":true}))
                 }
                 Err(error) => Err(error),
-                Ok(data) => q.parse(&data),
+                Ok(data) => Ok(data),
             }
         })
     }

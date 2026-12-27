@@ -36,18 +36,12 @@ export interface AccountTrace {
   id: number
   startedAt: number
   ms: number
-  screen: 'accounts' | 'auth'
+  screen: keyof typeof import('./trading/traceScreens').screens
   accountNumber?: string
-  path:
-    | '/api/v1/positions'
-    | '/api/v1/cash-balance'
-    | '/api/v1/accounts'
-    | '/api/v1/exchange-rate/base?base_currency=USD'
-    | '/api/v1/exchange-rate/applied?sell_currency=USD&buy_currency=KRW'
-    | '/api/v1/exchange-rate/applied?sell_currency=KRW&buy_currency=USD'
+  path: string
   diagnostic?: { source: 'SERVER' | 'TRANSPORT' | 'APP'; code: string }
   status: number | null
-  request: { headers: Record<string, string> }
+  request: { headers: Record<string, string>; body?: { instruments: { market: string; symbol: string }[] } }
 }
 export interface TraceResponse {
   headers: Record<string, string>
@@ -116,8 +110,12 @@ export async function chart(item: Instrument, range: RangeCode, signal: AbortSig
 
 type Reads = import('./trading/quotes').Reads
 export const instrumentCatalog = () => invoke<import('./trading/quotes').Listing[]>('instrument_catalog')
-export const marketRead = <K extends keyof Reads>(issuedAt: number, kind: K, params: Reads[K][0]) =>
-  invoke<Reads[K][1]>('market_read', { issuedAt, query: { kind, ...params } })
+export const marketRead = <K extends keyof Reads>(
+  issuedAt: number,
+  kind: K,
+  params: Reads[K][0],
+  watch = false,
+) => invoke<Reads[K][1]>('market_read', { issuedAt, watch, query: { kind, ...params } })
 
 export const marketRates = (issuedAt: number) =>
   invoke<import('./trading/quotes').MarketRates>('market_rates', { issuedAt })

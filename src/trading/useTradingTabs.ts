@@ -19,6 +19,7 @@ import { terms } from './terms'
 const limit = 12
 export type StockTab = {
   id: string
+  info: NamedStock['info']
   market: string
   symbol: string
   range: Range
@@ -30,6 +31,7 @@ export type StockTab = {
 function makeTab(s: NamedStock, catalog: Catalog, index = 0, range: Range = '3개월'): StockTab {
   return {
     id: s.id,
+    info: s.info,
     market: s.info.market,
     symbol: s.info.symbol,
     index,
@@ -40,6 +42,15 @@ function makeTab(s: NamedStock, catalog: Catalog, index = 0, range: Range = '3�
   }
 }
 function initial(view: ViewLocation | undefined, first: boolean, catalog: Catalog) {
+  if (!view && first && !catalog['005930'])
+    view = {
+      page: 'stock',
+      selected: 'KOSPI:005930',
+      stocks: [
+        { market: 'KOSPI', symbol: '005930', range: '3m' },
+        { market: 'NASDAQ', symbol: 'QQQ', range: '3m' },
+      ],
+    }
   if (!view)
     return {
       page: first ? '005930' : 'home',
@@ -59,17 +70,16 @@ function initial(view: ViewLocation | undefined, first: boolean, catalog: Catalo
 }
 
 type Props = Pick<WorkspaceProps, 'workspaceId' | 'initialView' | 'first' | 'onNavigate' | 'onStatus'>
+const emptyCatalog: Catalog = Object.create(null)
 export function useTradingTabs(
-  catalog: Catalog,
   directory: Directory,
   { workspaceId, initialView, first, onNavigate, onStatus }: Props,
+  catalog: Catalog = emptyCatalog,
 ) {
   const [cache] = useState<ChartCache>(() => new Map())
   const [{ tabs, page }, set] = useState(() => initial(initialView, first, catalog))
   const labels: Directory = Object.create(null)
-  for (const t of tabs)
-    labels[t.id] = directory[t.id] ??
-      catalog[t.id] ?? { id: t.id, info: instrumentInfo({ ...t, name: t.symbol }) }
+  for (const t of tabs) labels[t.id] = directory[t.id] ?? catalog[t.id] ?? { id: t.id, info: t.info }
   const manager = useManager()
   const tab = tabs.find((t) => t.id === page)
   const item = tab ? labels[tab.id] : undefined
@@ -93,14 +103,14 @@ export function useTradingTabs(
     })
   }, [workspaceId, tabs, page, onNavigate, tab])
 
-  function go(id: string, index?: number) {
-    if (!directory[id] && !labels[id]) {
+  function go(id: string, index?: number, fallback?: NamedStock) {
+    const s = directory[id] ?? labels[id] ?? fallback
+    if (!s) {
       set({ tabs, page: id })
       return
     }
     const existing = tabs.find((t) => t.id === id)
     if (!existing && tabs.length >= limit) return manager.show('full')
-    const s = directory[id] ?? labels[id]
     const next = existing
       ? tabs.map((t) =>
           t !== existing || index === undefined || index === t.index

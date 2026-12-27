@@ -36,12 +36,8 @@ export interface LiveSnapshot {
   accounts: Portfolio[]
 }
 
-export function availableDay(view: LiveSnapshot, day: number) {
-  return day === 3 && !view.accounts.some((a) => a.usd[3]) ? 2 : day
-}
-
 // 응답에서 가장 긴 소수부에 맞춰 정수로 계산한다. 환산 직전까지 원본 정밀도를 유지한다.
-export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
+export function evaluate(view: LiveSnapshot, converted: boolean) {
   let digits = 4
   function measure(...values: (string | null)[]) {
     for (const value of values) digits = Math.max(digits, value?.split('.')[1]?.length ?? 0)
@@ -76,19 +72,30 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
   const usd = (n: bigint, cash = false) =>
     (n < 0n ? '−' : '') + '$' + format(n < 0n ? -n : n, cash && n % (scale / 100n) ? 4 : 2)
   const base = read(view.baseRate)
-  const funds = (cash: bigint, dollars: bigint, deposit: bigint | null, dates: string[] = []) => ({
-    krwCash: format(cash) + '원',
-    dollarValue: converted ? money(dollars) : usd(dollars, true),
-    deposit: deposit === null ? '—' : money(round(deposit, scale)),
-    depositTitle: deposit === null ? '해당 결제일 없음' : [...dates, format(deposit) + '원'].join(' · '),
-    converted,
-  })
-  let domestic = 0n,
-    overseas = 0n,
-    foreign = 0n,
-    totalCash = 0n,
-    totalDollars = 0n,
-    totalDeposit = 0n
+  type Day = { value: bigint; korea: Set<string>; usa: Set<string> }
+  const days = (size: number): Day[] =>
+    Array.from({ length: size }, () => ({ value: 0n, korea: new Set<string>(), usa: new Set<string>() }))
+  const combined = days(Math.max(0, ...view.accounts.map((a) => Math.max(a.krw.length, a.usd.length))))
+  const empty = () => ({ domestic: 0n, overseas: 0n, foreign: 0n, cash: 0n, dollars: 0n })
+  const total = empty()
+  function summary(values: ReturnType<typeof empty>, daily: Day[]) {
+    const { domestic, overseas, foreign, cash, dollars } = values
+    const minimum = daily.reduce((best, d, i) => (d.value < daily[best].value ? i : best), 0)
+    return {
+      valuation: money(round(domestic, scale) + foreign),
+      domestic: money(round(domestic, scale)),
+      overseas: converted ? money(foreign) : usd(overseas),
+      krwCash: format(cash) + '원',
+      dollarValue: converted ? money(dollars) : usd(dollars, true),
+      deposit: daily.length ? money(round(daily[minimum].value, scale)) : '—',
+      daily: daily.map((day, i) => ({
+        lowest: i === minimum,
+        korea: [...day.korea].join(', ') || '—',
+        usa: [...day.usa].join(', ') || '—',
+        amount: money(round(day.value, scale)),
+      })),
+    }
+  }
   let unpriced = 0
   const identify = instrumentDirectory()
   const accounts = view.accounts.map((account) => {
@@ -97,15 +104,20 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
     const cash = read(account.krw[0].deposit)
     const dollars = read(account.usd[0].deposit)
     const dollarValue = converted ? convert(dollars) : dollars
-    totalCash += cash
-    totalDollars += dollarValue
-    const local = account.krw[day],
-      us = account.usd[day]
-    const deposit = us ? read(us.krwDeposit) + (local ? read(local.krwDeposit) : 0n) : null
-    totalDeposit += deposit ?? 0n
-    const dates = []
-    if (local) dates.push('한국 ' + local.bizDate)
-    if (us) dates.push('미국 ' + us.bizDate)
+    const values = { ...empty(), cash, dollars: dollarValue }
+    const daily = days(Math.max(account.krw.length, account.usd.length))
+    // D+3가 일부 미국 잔고에만 있어도 결제가 끝난 통화와 계좌의 잔액은 그대로 남는다.
+    combined.forEach((all, i) => {
+      const kr = account.krw[i],
+        us = account.usd[i]
+      const value =
+        read((kr ?? account.krw.at(-1)!).krwDeposit) + read((us ?? account.usd.at(-1)!).krwDeposit)
+      for (const day of daily[i] ? [daily[i], all] : [all]) {
+        day.value += value
+        if (kr) day.korea.add(kr.bizDate)
+        if (us) day.usa.add(us.bizDate)
+      }
+    })
     const rows = account.positions.map((p) => {
       const info = identify(p)
       const dollars = p.currency === 'USD'
@@ -117,9 +129,9 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
       }
       if (p.marketValue === null) unpriced++
       else if (dollars) {
-        overseas += read(p.marketValue)
-        foreign += convert(read(p.marketValue))
-      } else domestic += read(p.marketValue)
+        values.overseas += read(p.marketValue)
+        values.foreign += convert(read(p.marketValue))
+      } else values.domestic += read(p.marketValue)
       const priceKey = (v: string | null) => (v === null ? null : read(v) * (dollars ? fx : scale))
       const change = p.profitLoss.rate === null ? null : read(p.profitLoss.rate)
       const keys: Record<string, bigint | string | null> = {
@@ -146,9 +158,10 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
         percent: change === null ? '—' : (change > 0n ? '+' : '') + format(change * 100n, 2) + '%',
       }
     })
+    for (const key of Object.keys(values) as (keyof typeof values)[]) total[key] += values[key]
     return {
       account,
-      funds: funds(cash, dollarValue, deposit, dates),
+      funds: summary(values, daily),
       sorted(sort: Sort) {
         if (!sort.key) return rows
         return rows.slice().sort((a, b) => {
@@ -163,12 +176,7 @@ export function evaluate(view: LiveSnapshot, day: number, converted: boolean) {
   return {
     base: round(base * 100n, scale),
     unpriced,
-    values: [
-      money(round(domestic, scale) + foreign),
-      money(round(domestic, scale)),
-      converted ? money(foreign) : usd(overseas),
-    ] as [string, string, string],
-    funds: funds(totalCash, totalDollars, totalDeposit),
+    funds: summary(total, combined),
     accounts,
   }
 }

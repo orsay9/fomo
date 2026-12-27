@@ -17,7 +17,10 @@ export type Quote = { price: string; change: string; rate: string }
 export type Level = { side: 'ASK' | 'BID'; price: string; quantity: string }
 export type Depth = { levels: Level[]; closing: boolean }
 export type DailyPage = { candles: Candle[]; nextKey: string | null }
-export type Stats = Record<'open' | 'high' | 'low' | 'volume' | 'upper' | 'lower' | 'value', string | null>
+export type Stats = Record<'open' | 'high' | 'low' | 'volume' | 'value', string | null> & {
+  securityType?: string
+  leverage?: string | null
+}
 export interface Reads {
   list: [{ market: string; force: boolean }, Listing]
   prices: [{ instruments: Id[] }, (Quote | null)[]]
@@ -27,13 +30,18 @@ export interface Reads {
 }
 
 export const pairOf = ({ market, symbol }: Id) => ({ market, symbol })
-export async function prices(issuedAt: number, names: InstrumentInfo[], stopped: () => boolean) {
+export async function prices(
+  issuedAt: number,
+  names: InstrumentInfo[],
+  stopped: () => boolean,
+  watch = false,
+) {
   const quotes = new Map<string, Quote | null>()
   const unique = [...new Map(names.map((s) => [s.key, s])).values()]
   for (let i = 0; i < unique.length; i += 100) {
     if (stopped()) break
     const batch = unique.slice(i, i + 100)
-    const data = await marketRead(issuedAt, 'prices', { instruments: batch.map(pairOf) })
+    const data = await marketRead(issuedAt, 'prices', { instruments: batch.map(pairOf) }, watch)
     batch.forEach((s, j) => quotes.set(s.key, data[j]))
   }
   return quotes

@@ -32,7 +32,7 @@ test('UI-01~04 두 단계 탭과 종목·계좌별 조건, 시세 공유', async
   await p.goto('/tests/')
   await expect(p.locator('.stock-tab.chosen')).toContainText('삼성전자')
   await expect(p.locator('.space')).toHaveCount(1)
-  await expect(p.locator('.mock')).toHaveText('모의투자')
+  await expect(p.locator('.mock')).toHaveCount(0)
   for (let i = 0; i < 2; i++)
     for (const name of ['홈', '보유 자산', '관심 종목', '삼성전자', 'QQQ']) {
       await button(p, name).click()
@@ -887,14 +887,14 @@ test('UI-15 창에서 조회와 재시도를 공유하고 다른 모듈의 상�
   await button(p, '주식 거래 2 닫기').click()
   await button(p, '새 작업 공간').click()
   await button(p, '주식 거래 열기').click()
-  await expect(p.locator('.mock')).toBeVisible()
+  await expect(p.locator('.search')).toBeVisible()
   expect(await snapshotCount(p)).toBe(2)
 })
 
 test('UI-15 모드 조회 실패 시 저장된 선택 또는 시스템 자동 모드로 시작한다', async ({ page: p }) => {
   await p.emulateMedia({ colorScheme: 'dark' })
   await p.goto('/tests/?mode-error')
-  await expect(p.locator('.mock')).toBeVisible()
+  await expect(p.locator('.search')).toBeVisible()
   await expect(p.locator('.mode')).toHaveAttribute('title', /^시스템 자동/)
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark')
   await p.locator('.mode').click()
@@ -1078,7 +1078,7 @@ async function accountTick(p: Page) {
 
 test('UI-07 탭별 수요 해제와 남은 탭의 종목·계좌 갱신', async ({ page: p }) => {
   await p.goto('/tests/')
-  await expect(p.locator('.mock')).toBeVisible()
+  await expect(p.locator('.search')).toBeVisible()
   const first = (await calls(p, 'market_watch'))[0].workspaceId
   await button(p, '새 작업 공간').click()
   await stock(p)
@@ -1790,6 +1790,8 @@ test('UI-13 호가 잔량은 매도·매수 막대와 같은 색 계열이고 �
 
 async function openAuthentication(p: Page, query = '') {
   await p.goto('/tests/' + query)
+  if (['?token-error', '?token-client', '?token-password'].includes(query))
+    return p.getByRole('dialog', { name: '카카오페이증권 인증' })
   await expect(p.locator('.stock-tab.chosen')).toBeVisible()
   await expect(button(p, '인증')).toBeVisible()
   await button(p, '홈').click()
@@ -1862,7 +1864,7 @@ test('UI-26 홈 인증에서 두 키를 가려서 등록하고 재설정·삭제
   await button(p, '키체인에 저장').click()
   await expect(dialog.getByText('등록됨')).toBeVisible()
   await expect(dialog.locator('input')).toHaveCount(0)
-  await expect(p.locator('.mock')).toHaveText('미연결')
+  await expect(p.locator('.mock')).toHaveCount(0)
   await p.mouse.click(8, 8)
   await expect(dialog).toHaveCount(0)
   await button(p, '인증').click()
@@ -2028,14 +2030,13 @@ test.describe('한국 시간과 조회 연결', () => {
   })
 })
 
-test('UI-27 시작 연결은 셸을 막지 않고 탭 추가·포커스 복귀로 중복되지 않는다', async ({ page: p }) => {
+test('UI-43 시작 연결 확인 후 셸을 열고 탭 추가·포커스 복귀로 중복되지 않는다', async ({ page: p }) => {
   await p.goto('/tests/?token-delay')
-  await button(p, '보유 자산').click()
-  await expect(p.getByText('조회 연결 확인 중', { exact: true })).toBeVisible()
-  await expect(p.locator('.balance-placeholder').first()).toBeVisible()
-  await expect(p.locator('main')).not.toContainText('모의 계좌')
-  await expect(p.locator('.auth-button')).toBeDisabled()
+  await expect(p.locator('.connection-start')).toBeVisible()
+  await expect(p.locator('nav')).toHaveCount(0)
+  expect(await snapshotCount(p)).toBe(0)
   await p.evaluate(() => window.dispatchEvent(new Event('finish-startup')))
+  await button(p, '보유 자산').click()
   await expect(p.locator('.live-positions')).toHaveCount(2)
   await action(p, 'new-tab')
   await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
@@ -2101,13 +2102,13 @@ test('UI-28 Mac 암호 확인을 취소하면 키를 유지하고 직접 재시�
   await expect(dialog.getByRole('alert')).toContainText('Mac 암호 확인')
   await expect(dialog.getByText('등록됨')).toBeVisible()
   await expect(dialog.getByText('액세스 토큰 미발급')).toBeVisible()
-  await expectAuthColor(p, 'muted')
   await p.keyboard.press('Escape')
-  await button(p, '인증').click()
+  await expect(dialog).toBeVisible()
   await expect(button(p, '조회 연결')).toBeEnabled()
   expect(await connections(p)).toBe(1)
   await button(p, '조회 연결').click()
-  await expect(dialog.locator('.token-details')).toContainText('조회 전용')
+  await expect(dialog).toHaveCount(0)
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
 })
 
 test('UI-27 키 확인 거절은 허용 IP 오류와 구분하고 등록 상태를 유지한다', async ({ page: p }) => {
@@ -2116,7 +2117,7 @@ test('UI-27 키 확인 거절은 허용 IP 오류와 구분하고 등록 상태�
   await expect(dialog.getByRole('alert')).not.toContainText('IP')
   await expect(dialog.getByText('등록됨')).toBeVisible()
   await expect(dialog.locator('.token-details')).toHaveCount(0)
-  await expectAuthColor(p, 'muted')
+  await expect(p.locator('nav')).toHaveCount(0)
   await button(p, '재설정').click()
   await expect(dialog.getByLabel('Client ID', { exact: true })).toHaveValue('')
   await expect(dialog.getByLabel('Client Secret', { exact: true })).toHaveValue('')
@@ -2128,7 +2129,7 @@ test('UI-27 키 확인 거절은 허용 IP 오류와 구분하고 등록 상태�
 test('UI-27 허용 IP 오류는 수동으로 재시도할 수 있다', async ({ page: p }) => {
   const dialog = await openAuthentication(p, '?token-error')
   await expect(dialog.getByRole('alert')).toContainText('허용되지 않은 IP')
-  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
+  await expect(p.locator('nav')).toHaveCount(0)
   await button(p, '조회 연결').click()
   await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
   await expect(dialog.getByRole('alert')).toHaveCount(0)
@@ -2151,7 +2152,7 @@ async function openLive(p: Page, query = '?token-read') {
   await p.keyboard.press('Escape')
   expect(await liveCount(p)).toBe(0)
   await button(p, '보유 자산').click()
-  await expect(p.locator('.mock')).toHaveText('실계좌 조회')
+  await expect(p.locator('.mock')).toHaveCount(0)
 }
 
 async function checkBalanceLayout(p: Page) {
@@ -2304,15 +2305,18 @@ async function captureLiveBalances(p: Page, name: string) {
   await p.setViewportSize(viewport)
 }
 
-test('UI-29 보유 자산은 실잔고와 모의 매매를 구분하고 결제일별 환산액을 표시한다', async ({ page: p }) => {
+test('UI-47 보유 자산은 전체와 계좌별 최저 추정예수금과 평가액을 표시한다', async ({ page: p }) => {
   await p.setViewportSize({ width: 1180, height: 740 })
   await openLive(p)
   const top = p.locator('.account-overview')
   const stock = p.locator('.live-positions').last()
   const rows = stock.locator('.holding-row:not(.labels)')
-  await expect(top.locator('.deposit b')).toHaveText('5,998,271원')
+  await expect(top.locator('.estimate > strong')).toHaveText('5,998,271원')
   await expect(top.locator('.dollars b')).toHaveText('$24.1234')
-  await expect(top.locator('.valuation strong')).toHaveText(['1,956,403원', '1,800,000원', '$112.50'])
+  await expect(top.locator('.valuation strong')).toHaveText('1,956,403원')
+  await expect(top.locator('.countries b')).toHaveText(['1,800,000원', '$112.50'])
+  await expect(p.locator('.positions .valuation strong')).toHaveText(['1,800,000원', '156,403원'])
+  await expect(p.locator('.positions .estimate > strong')).toHaveText(['3,000,000원', '2,998,271원'])
   const numbers = p.locator('.live-positions h2 .account-number')
   await expect(stock.getByRole('heading')).toContainText('주식계좌')
   await expect(numbers).toHaveText(['000-00-000001', '000-00-000002'])
@@ -2340,19 +2344,25 @@ test('UI-29 보유 자산은 실잔고와 모의 매매를 구분하고 결제�
     await quantityCell.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).fontSize) * 1.7),
   ).toBe(true)
   await expect(rows.nth(2)).toContainText('마지막 종가')
-  await expect(p.locator('.live-positions button[data-action=holding]')).toHaveCount(0)
+  await expect(p.locator('.live-positions button[data-action=holding]')).toHaveCount(4)
   await expect(p.locator('.log-toggle')).toBeVisible()
   await captureLiveBalances(p, 'live-accounts')
   await stock.getByRole('button', { name: '평가 금액 정렬' }).click()
   await expect(rows.first()).toContainText('BRK.B')
   await expect(rows.last()).toContainText('평가 불가')
-  await button(p, '미국 D+3').click()
-  await expect(top.locator('.deposit b')).toHaveText('70,025원')
-  await expect(p.locator('.positions .deposit b').first()).toHaveText('—')
   await button(p, '원화환산').click()
   await expect(top.locator('.dollars b')).toHaveText('33,538원')
-  await expect(top.locator('.valuation strong').last()).toHaveText('156,403원')
+  await expect(top.locator('.countries b').last()).toHaveText('156,403원')
   await expect(p.locator('.accounts-page')).not.toContainText('$')
+  await top.getByRole('button', { name: '일자별 추정예수금' }).hover()
+  await expect(top.locator('.daily-deposit b')).toHaveText([
+    '6,033,785원',
+    '6,000,000원',
+    '5,998,271원',
+    '6,070,025원',
+  ])
+  await expect(top.locator('.minimum')).toContainText('D+2')
+  await expect(top.getByRole('tooltip')).toContainText('출금 가능 금액')
   await captureLiveBalances(p, 'live-us-day3')
   expect(await liveCount(p)).toBe(1)
   const before = await snapshotCount(p)
@@ -2360,9 +2370,9 @@ test('UI-29 보유 자산은 실잔고와 모의 매매를 구분하고 결제�
   await expect.poll(() => liveCount(p)).toBe(2)
   expect(await snapshotCount(p)).toBe(before)
   await expect(rows.first()).toContainText('BRK.B')
-  await expect(button(p, '미국 D+3')).toHaveAttribute('aria-pressed', 'true')
+  await expect(top.locator('.estimate > strong')).toHaveText('5,998,271원')
   await button(p, '삼성전자').click()
-  await expect(p.locator('.mock')).toHaveText('시세 조회')
+  await expect(p.locator('.mock')).toHaveCount(0)
   await expect(p.locator('main')).not.toContainText(/000-0000-0002|000-00-000002/)
   expect(await connections(p)).toBe(1)
 })
@@ -2372,26 +2382,21 @@ test('UI-29 환율과 D+3 누락 후 자동 복구, 다른 탭에서는 갱신 �
   await p.emulateMedia({ colorScheme: 'dark' })
   await openLive(p, '?token-rate')
   await expect(p.locator('.exchange-rates')).toContainText('조회 불가')
-  await expect(button(p, '미국 D+3')).toHaveCount(0)
   const cash = p.locator('.account-overview .dollars b')
-  const deposit = p.locator('.account-overview .deposit b')
+  const deposit = p.locator('.account-overview .estimate > strong')
   await expect(deposit).toHaveText('5,998,271원')
-  await expect(p.locator('.live-positions .deposit b').last()).toHaveAttribute(
-    'title',
-    /한국 2026-12-23 · 미국 2026-12-22/,
-  )
-  await button(p, '오늘').click()
-  await expect(deposit).toHaveText('6,033,785원')
-  await button(p, 'D+1').click()
-  await expect(deposit).toHaveText('6,000,000원')
+  const days = p.locator('.account-overview .daily-deposit')
+  await expect(days).toHaveCount(3)
+  await expect(days.last().locator('small')).toHaveText(['2026-12-23', '2026-12-22'])
+  await expect(days.locator('b')).toHaveText(['6,033,785원', '6,000,000원', '5,998,271원'])
   await expect(cash).toHaveText('$24.1234')
   await p.clock.fastForward(17000)
   await captureLiveBalances(p, 'live-regular-dark')
   await button(p, '원화환산').click()
-  await expect(p.locator('.totals .valuation strong').last()).toHaveText('157,556원')
+  await expect(p.locator('.account-overview .countries b').last()).toHaveText('157,556원')
   await p.clock.fastForward(43500)
   await expect(p.locator('.exchange-rates')).toContainText('1,390.25원')
-  await expect(button(p, '미국 D+3')).toBeVisible()
+  await expect(days).toHaveCount(4)
   await button(p, '홈').click()
   await expect(p.locator('.refresh-countdown')).toBeVisible()
   await expect(p.locator('.refresh-countdown')).not.toHaveText('60s')
@@ -2423,7 +2428,8 @@ test('UI-29 만료된 실계좌는 즉시 가리고 재발급하지 않는다', 
   await button(p, '홈').click()
   await button(p, '보유 자산').click()
   await expect(p.locator('.positions')).toHaveCount(0)
-  await expect(button(p, '새로고침')).toBeDisabled()
+  await button(p, '새로고침').click()
+  await expect(p.locator('.query-toast')).toContainText('인증')
   await expect(p.getByRole('timer')).toHaveText('—')
   await expect(p.locator('.refresh button svg')).toHaveCSS('animation-name', 'none')
   expect(await connections(p)).toBe(1)
@@ -2472,12 +2478,11 @@ test('UI-29 탭 전환 직후 늦은 실잔고 응답을 폐기한다', async ({
   await expect(p.locator('main')).not.toContainText('모의 계좌')
   await captureLiveBalances(p, 'live-loading')
   await button(p, '원화환산').click()
-  await button(p, 'D+1').click()
   await expect(button(p, '원화환산')).toHaveAttribute('aria-pressed', 'true')
   await button(p, '홈').click()
   expect(Math.abs((await auth.boundingBox())!.x - waiting.x)).toBeLessThan(1)
   await p.evaluate(() => window.dispatchEvent(new Event('finish-live')))
-  await expect(p.locator('.mock')).toHaveText('시세 조회')
+  await expect(p.locator('.mock')).toHaveCount(0)
   await expect(p.locator('main')).not.toContainText(/000-0000-0002|000-00-000002/)
 })
 
@@ -2557,9 +2562,8 @@ test('UI-30 하단 실계좌 기록의 경로와 밀리초, 자동 갱신 중 �
   })
   await button(p, '비우기').click()
   await expect(rows).toHaveCount(0)
-  await button(p, '모의투자').click()
-  await expect(rows.first()).toBeVisible()
-  await expect(rows.first().locator('time')).toHaveText(/\d{2}:\d{2}:\d{2}\.\d{3}$/)
+  await expect(button(p, '모의투자')).toHaveCount(0)
+  await expect(button(p, '실계좌 조회')).toHaveCount(0)
   await p.keyboard.press('Escape')
   await button(p, 'API 트레이스').click()
   await expect(p.locator('.trace-drawer')).toContainText('기록이 없습니다')
@@ -2765,8 +2769,13 @@ test('UI-32 화면 태그와 필터, 계좌 목록 원문 복사와 양방향 �
   await filter.selectOption('all')
   await expect(rows).toHaveCount(15)
   await expect(button(p, '비우기')).toBeEnabled()
-  await button(p, '모의투자').click()
-  await expect(rows.first().locator('.trace-screen')).toHaveText('종목')
+  await expect(filter.locator('option')).toHaveText([
+    '전체 화면',
+    '인증',
+    '보유 자산',
+    '관심 종목',
+    '종목 정보',
+  ])
 })
 
 test('UI-33 트레이스 목록을 간결하게 유지하고 필터 결과가 없어도 하단바를 고정한다', async ({ page: p }) => {
@@ -2861,4 +2870,19 @@ test('UI-33 응답 제목에 HTTP 코드와 표준 명칭을 표시하고 양쪽
     }
     expect(new Set(colors.values()).size).toBe(3)
   }
+})
+
+test('UI-47 일자별 계좌 합계에서 최솟값을 구하고 결제 완료 잔액은 D+3까지 유지한다', async () => {
+  const { evaluate } = await import('../src/trading/live')
+  const { liveFixture } = await import('./accounts')
+  const data = liveFixture()
+  const [a, b] = data.accounts
+  a.krw = a.krw.map((d, i) => ({ ...d, krwDeposit: ['10', '30', '40'][i] }))
+  b.krw = b.krw.map((d, i) => ({ ...d, krwDeposit: ['50', '21', '35'][i] }))
+  b.usd = b.usd.map((d, i) => ({ ...d, krwDeposit: i === 3 ? '-15.499' : '0' }))
+  const { accounts, funds } = evaluate(data, false)
+  expect(accounts.map((a) => a.funds.deposit)).toEqual(['10원', '20원'])
+  expect(funds.deposit).toBe('51원')
+  expect(funds.daily.map((d) => d.amount)).toEqual(['60원', '51원', '75원', '60원'])
+  expect(funds.daily[1].lowest).toBe(true)
 })

@@ -40,17 +40,17 @@ export function useLiveMarket(
       : []
   const key =
     active && issuedAt !== undefined && names.length
-      ? JSON.stringify([issuedAt, page, ...names.map((n) => n.key)])
+      ? JSON.stringify([issuedAt, page, ...names.map((n) => n.key).sort()])
       : undefined
   const timer = usePolling(key, quoteInterval, async (stopped) => {
     if (issuedAt === undefined) return
     const previous = cache.get(page)
     const id = item && pairOf(item.info)
     const [quote, stats, book, rates] = await Promise.allSettled([
-      prices(issuedAt, names, stopped),
+      prices(issuedAt, names, stopped, page === 'watch'),
       id ? marketRead(issuedAt, 'detail', { id }) : undefined,
       id ? marketRead(issuedAt, 'book', { id }) : undefined,
-      page === 'watch' || item?.info.region === 'US' ? marketRates(issuedAt) : undefined,
+      item?.info.region === 'US' ? marketRates(issuedAt) : undefined,
     ])
     if (stopped()) return
     const failed = [

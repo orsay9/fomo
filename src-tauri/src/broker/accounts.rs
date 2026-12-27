@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+pub(crate) use trace::Batch as TraceBatch;
 pub use trace::{erase as erase_traces, Index as TraceIndex, Key as TraceKey};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -261,13 +262,6 @@ fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
         .map_err(|_| INVALID_RESPONSE)
 }
 
-fn invalid_token(error: Failure) -> bool {
-    matches!(
-        error.reason,
-        "EXPIRED_TOKEN" | "REVOKED_TOKEN" | "INVALID_TOKEN"
-    )
-}
-
 fn rates(
     get: &mut impl FnMut(Query, &mut trace::Receipt) -> Result<Body>,
     log: &trace::Batch,
@@ -285,7 +279,7 @@ fn rates(
         })
     };
     match pair() {
-        Err(e) if e != UNAVAILABLE && !invalid_token(e) => Ok(None),
+        Err(e) if e != UNAVAILABLE && !super::connection_lost(e) => Ok(None),
         result => result,
     }
 }
@@ -406,7 +400,7 @@ fn collect(
     });
     let errors = [positions.as_ref().err(), exchange.as_ref().err()];
     if let Some(error) = errors.iter().copied().flatten().max_by_key(|e| {
-        if invalid_token(**e) {
+        if super::connection_lost(**e) {
             3
         } else if **e == UNAVAILABLE {
             2
@@ -547,6 +541,12 @@ impl Session {
         }
     }
 
+    pub fn record_market(&mut self, issued_at: u64, batch: TraceBatch) {
+        if self.info().is_some_and(|info| info.issued_at == issued_at) {
+            self.assets.traces.flush(batch, &[]);
+        }
+    }
+
     pub fn trace_version(&self) -> u64 {
         self.assets.traces.version
     }
@@ -668,7 +668,7 @@ impl Session {
     fn read_with<T>(
         &mut self,
         expires_at: u64,
-        record: bool,
+        record_assets: bool,
         fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
             + Sync,
         read: impl FnOnce(
@@ -683,7 +683,11 @@ impl Session {
         let token = self.token.as_ref().ok_or(EXPIRED)?;
         let start = Instant::now();
         let reader = &mut self.assets;
-        let batch = trace::Batch::default();
+        let batch = if record_assets {
+            trace::Batch::default()
+        } else {
+            trace::Batch::market(false)
+        };
         let mut result = (|| {
             let stopped = AtomicBool::new(false);
             let limited =
@@ -714,7 +718,7 @@ impl Session {
                     .timeout(left.min(Duration::from_secs(10)));
                 let response = receipt.measure(|info| fetch(request, retry, Some(info)));
                 if response.as_ref().is_err_and(|e| {
-                    invalid_token(*e)
+                    super::connection_lost(*e)
                         || *e == UNAVAILABLE
                         || !matches!(q, Query::Buy(_) | Query::Sell(_))
                 }) {
@@ -755,9 +759,7 @@ impl Session {
             .as_ref()
             .map(|(_, list)| list.as_slice())
             .unwrap_or_default();
-        if record {
-            reader.traces.flush(batch, accounts);
-        }
+        reader.traces.flush(batch, accounts);
         if now_ms() >= expires_at {
             result = Err(EXPIRED);
         }
@@ -766,7 +768,7 @@ impl Session {
                 reader.listing = None;
                 reader.market_rates = None;
             }
-            if invalid_token(*error) {
+            if super::connection_lost(*error) {
                 self.invalidate(*error);
                 return result;
             }

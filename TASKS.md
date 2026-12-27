@@ -13,5 +13,6 @@ M2-6까지 구현과 분리 환경 검증을 마쳤다. [종목·시세 실응�
 | M2-4 | [보유 자산과 공통 탭](docs/tasks/m2-assets.md) | 완료 |
 | M2-5 | [종목 데이터와 시세](docs/tasks/m2-market.md) | 실응답 확인 남음 |
 | M2-6 | [다중 창과 조회 병합](docs/tasks/m2-polling.md) | 완료 |
+| M2 후속 | [조회 화면과 인증](docs/tasks/m2-review.md) | 분리 환경 검증 완료 |
 | M3 | [모의 주문과 복구](docs/tasks/m3.md) | 예정 |
 | M4 | [실거래 준비](docs/tasks/m4.md) | 별도 요청 시 검토 |

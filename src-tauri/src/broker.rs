@@ -180,10 +180,7 @@ impl Session {
             Err(error) => {
                 token.info.account_count = None;
                 token.info.stock_count = None;
-                if matches!(
-                    error.reason,
-                    "REVOKED_TOKEN" | "EXPIRED_TOKEN" | "INVALID_TOKEN"
-                ) {
+                if connection_lost(error) {
                     self.invalidate(error);
                 }
                 Err(error)
@@ -292,10 +289,22 @@ fn server_code(body: &serde_json::Value) -> Option<&str> {
         .or_else(|| body["error_code"].as_str())
 }
 
+pub(crate) fn connection_lost(error: Failure) -> bool {
+    matches!(
+        error.reason,
+        "EXPIRED_TOKEN"
+            | "REVOKED_TOKEN"
+            | "INVALID_TOKEN"
+            | "INVALID_CLIENT"
+            | "INVALID_SCOPE"
+            | "IP_NOT_ALLOWED"
+    )
+}
+
 fn broker_error(status: u16, body: &serde_json::Value) -> Failure {
     let reason = match server_code(body) {
         Some("unauthorized_client" | "IP_NOT_ALLOWED") => "IP_NOT_ALLOWED",
-        Some("invalid_client") => "INVALID_CLIENT",
+        Some("invalid_client" | "INVALID_CLIENT") => "INVALID_CLIENT",
         Some("invalid_scope" | "NOT_ALLOWED_SCOPE") => "INVALID_SCOPE",
         Some("INVALID_ACCOUNT_SEQ") if status == 400 => "ACCOUNT_UNAVAILABLE",
         Some("ACCOUNT_NOT_ALLOWED") if status == 403 => "ACCOUNT_UNAVAILABLE",

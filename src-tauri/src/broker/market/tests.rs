@@ -273,8 +273,14 @@ fn webview_contract_rejects_extra_headers_and_preserves_nullable_details() {
     "trade_volume":"0","trade_value":"0"}});
     assert_eq!(
         query.parse(&data).unwrap(),
-        json!({"open":null,"high":null,"low":null,"upper":null,"lower":null,"volume":"0","value":"0"})
+        json!({"open":null,"high":null,"low":null,"securityType":null,"leverage":null,"volume":"0","value":"0"})
     );
+    let mut inverse = data.clone();
+    inverse["stock"]["leverage_factor"] = json!("-2");
+    inverse["stock"]["security_type"] = json!("ETF");
+    assert_eq!(query.parse(&inverse).unwrap()["leverage"], "-2");
+    inverse["stock"]["leverage_factor"] = json!("NaN");
+    assert!(query.parse(&inverse).is_err());
     assert!(serde_json::from_value::<Query>(
         json!({"kind":"chart","id":id("AAA"),"nextKey":"test"})
     )

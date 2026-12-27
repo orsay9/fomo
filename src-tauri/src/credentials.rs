@@ -245,6 +245,17 @@ pub struct Connection {
 }
 
 impl Auth {
+    // 포커스 복귀 시 외부에서 삭제한 키도 감지한다. 암호 데이터는 읽지 않는다.
+    fn check_registration(&mut self, store: &impl Store) -> Result<()> {
+        if self.registered == Some(true) && !store.registered()? {
+            self.registered = Some(false);
+            self.revision += 1;
+            self.session = Session::default();
+            self.session.failure = Some(CHANGED);
+        }
+        Ok(())
+    }
+
     fn state(&mut self) -> Connection {
         Connection {
             registered: self.registered,
@@ -348,7 +359,13 @@ pub async fn credential_startup(window: WebviewWindow) -> Result<()> {
 
 #[tauri::command]
 pub async fn credential_session(window: WebviewWindow) -> Result<Connection> {
-    auth_task(window, |auth| Ok(auth.state())).await
+    auth_task(window, |auth| {
+        if auth.registered == Some(true) {
+            auth.check_registration(&SecKeychain::default().map_err(failure)?)?;
+        }
+        Ok(auth.state())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -400,6 +417,7 @@ pub async fn market_read(
     window: WebviewWindow,
     issued_at: u64,
     query: broker::market::Query,
+    watch: Option<bool>,
 ) -> Result<serde_json::Value> {
     let requested = std::time::Instant::now();
     let since = broker::now_ms();
@@ -410,22 +428,29 @@ pub async fn market_read(
         ))
     })
     .await?;
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        access.read(query, requested, since, &directory)
+    let (result, batch) = tauri::async_runtime::spawn_blocking(move || {
+        let batch = broker::accounts::TraceBatch::market(
+            watch == Some(true) && matches!(query, broker::market::Query::Prices { .. }),
+        );
+        let response = access.read(query, requested, since, &directory, &batch);
+        (response, batch)
     })
     .await
     .map_err(|_| UNAVAILABLE)?;
-    if let Err(error) = result {
-        if matches!(
-            error.reason,
-            "INVALID_TOKEN" | "REVOKED_TOKEN" | "EXPIRED_TOKEN"
-        ) {
-            auth_task(window, move |auth| {
+    let rejected = result
+        .as_ref()
+        .err()
+        .copied()
+        .filter(|e| broker::connection_lost(*e));
+    if !batch.is_empty() || rejected.is_some() {
+        auth_task(window, move |auth| {
+            auth.session.record_market(issued_at, batch);
+            if let Some(error) = rejected {
                 auth.session.market_rejected(issued_at, error);
-                Ok(())
-            })
-            .await?;
-        }
+            }
+            Ok(())
+        })
+        .await?;
     }
     result
 }
@@ -563,6 +588,26 @@ mod tests {
             self.value = None;
             Ok(())
         }
+    }
+
+    #[test]
+    fn external_removal_invalidates_the_revision_but_a_locked_store_does_not() {
+        let mut auth = Auth {
+            registered: Some(true),
+            ..Auth::default()
+        };
+        let mut store = Memory {
+            locked: true,
+            ..Memory::default()
+        };
+        assert_eq!(auth.check_registration(&store), Err(UNAVAILABLE));
+        assert_eq!(auth.revision, 0);
+        store.locked = false;
+        auth.check_registration(&store).unwrap();
+        auth.check_registration(&store).unwrap();
+        assert_eq!(auth.registered, Some(false));
+        assert_eq!(auth.revision, 1);
+        assert_eq!(auth.state().error, Some(CHANGED));
     }
 
     fn synthetic() -> Zeroizing<String> {

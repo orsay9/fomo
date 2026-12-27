@@ -3,7 +3,7 @@ import { CandlestickSeries, createChart, HistogramSeries } from 'lightweight-cha
 import { amount, fixed, quoteText } from './quotes'
 import { chart } from '../desktop'
 import { Modal, Icon } from '../shell/Controls'
-import { tint, rangeCodes, units, type Security, type Range, type Candle } from './model'
+import { rate, tint, rangeCodes, units, type Security, type Range, type Candle } from './model'
 import notice from '../../reference/hts/vendor/NOTICE?raw'
 import license from '../../reference/hts/vendor/LICENSE?raw'
 import canvasLicense from '../../reference/hts/vendor/fancy-canvas.LICENSE?raw'
@@ -126,7 +126,13 @@ function mountPlot(
             : Math.round(n).toLocaleString('ko-KR'),
     },
     grid: { vertLines: { visible: false } },
-    timeScale: { rightOffset: 2, minBarSpacing: 0.5, lockVisibleTimeRangeOnResize: true },
+    timeScale: {
+      rightOffset: onEdge ? 0 : 2,
+      fixRightEdge: !!onEdge,
+      fixLeftEdge: !!onEdge,
+      minBarSpacing: 0.5,
+      lockVisibleTimeRangeOnResize: true,
+    },
     rightPriceScale: {
       borderVisible: false,
       entireTextOnly: true,
@@ -171,6 +177,7 @@ function mountPlot(
     // 일봉 축이 짝수 픽셀로 정렬될 때 소수점 높이의 패널을 넘어가지 않도록 한다.
     const height = node.getBoundingClientRect().height
     plot.resize(node.clientWidth, 2 * Math.floor(height / 2))
+    schedule()
     if (fit && data.length) {
       if (!onEdge) plot.timeScale().fitContent()
       fit = false
@@ -180,24 +187,96 @@ function mountPlot(
   observer.observe(node)
   plot.subscribeCrosshairMove((e) => point(e.logical === undefined ? undefined : Number(e.logical)))
   const scale = plot.timeScale()
+  let reference: bigint | undefined
+  let rows: Candle[] = []
+  let frame = 0
+  function marker(kind: 'high' | 'low') {
+    const tag = document.createElement('div')
+    tag.className = 'extreme ' + kind
+    tag.hidden = true
+    node.appendChild(tag)
+    return (index: number) => {
+      const day = rows[index]
+      const x = day ? scale.timeToCoordinate(day.date) : null
+      const y = day ? prices.priceToCoordinate(Number(day[kind])) : null
+      tag.hidden =
+        x === null || y === null || x < 0 || x > scale.width() || y < 0 || y > plot.paneSize().height
+      if (tag.hidden || x === null || y === null) return
+      const n = fixed(day[kind])
+      const diff = reference && reference > 0n ? rate(n - reference, reference) + ', ' : ''
+      const date = day.date.slice(2).replaceAll('-', '.') + '.'
+      const text = (kind === 'high' ? '최고 ' : '최저 ') + quoteText(n, usd) + ' (' + diff + date + ')'
+      if (tag.textContent !== text) tag.textContent = text
+      const left = Math.max(0, Math.min(scale.width() - tag.offsetWidth, x - tag.offsetWidth / 2))
+      tag.style.left = left + 'px'
+      tag.style.setProperty('--stem', x - left + 'px')
+      tag.style.top = (kind === 'high' ? y - tag.offsetHeight - 9 : y + 9) + 'px'
+    }
+  }
+  const high = onEdge && marker('high'),
+    low = onEdge && marker('low')
+  function draw() {
+    frame = 0
+    const range = scale.getVisibleLogicalRange()
+    if (!range || !high || !low) return
+    const first = Math.max(0, Math.ceil(range.from)),
+      last = Math.min(data.length - 1, Math.floor(range.to))
+    let max = first,
+      min = first
+    for (let i = first + 1; i <= last; i++) {
+      if (data[i].high >= data[max].high) max = i
+      if (data[i].low <= data[min].low) min = i
+    }
+    high(max)
+    low(min)
+  }
+  function schedule() {
+    if (onEdge && !frame) frame = requestAnimationFrame(draw)
+  }
+
   // 라이브러리의 초기 맞춤·리사이즈도 범위 변경 이벤트를 보낸다.
   // 사용자가 확대하거나 이동해서 경계에 도달할 때만 과거 페이지를 요청한다.
   let exploring = false
-  const explore = () => {
+  let startX = 0
+  function checkEdge() {
+    const range = scale.getVisibleLogicalRange()
+    if (exploring && range && range.from < 4 && !fit) {
+      exploring = false
+      onEdge?.()
+    }
+  }
+  const explore = (event: PointerEvent) => {
+    startX = event.clientX
     exploring = true
+  }
+  const finish = (event: PointerEvent) => {
+    // 모든 봉이 이미 보이면 축이 고정돼 범위 이벤트가 발생하지 않는다.
+    if (event.clientX > startX + 5) checkEdge()
+    exploring = false
+  }
+  const zoom = (event: WheelEvent) => {
+    exploring = true
+    if (event.deltaY > 0 || event.deltaX < 0) checkEdge()
   }
   if (onEdge) {
     node.addEventListener('pointerdown', explore, true)
-    node.addEventListener('wheel', explore, true)
-    scale.subscribeVisibleLogicalRangeChange((range) => {
-      if (exploring && range && range.from < 4 && !fit) {
-        exploring = false
-        onEdge()
-      }
+    node.addEventListener('pointerup', finish, true)
+    node.addEventListener('pointermove', schedule)
+    node.addEventListener('dblclick', schedule)
+    scale.subscribeSizeChange(schedule)
+    node.addEventListener('wheel', zoom, true)
+    scale.subscribeVisibleLogicalRangeChange(() => {
+      schedule()
+      checkEdge()
     })
   }
   return {
-    set(rows: Candle[], start = 0) {
+    quote(value?: bigint) {
+      reference = value
+      schedule()
+    },
+    set(candles: Candle[], start = 0) {
+      rows = candles
       const previous = onEdge && data.length ? scale.getVisibleLogicalRange() : null
       const offset = rows.length - data.length
       data = rows.map(bar)
@@ -205,7 +284,7 @@ function mountPlot(
       volume.setData(data.map(hist))
       resize()
       if (previous) scale.setVisibleLogicalRange({ from: previous.from + offset, to: previous.to + offset })
-      else if (onEdge) scale.setVisibleLogicalRange({ from: start - 0.5, to: rows.length + 1.5 })
+      else if (onEdge) scale.setVisibleLogicalRange({ from: start - 0.5, to: rows.length - 0.5 })
     },
     last(day: Bar) {
       data[data.length - 1] = day
@@ -214,7 +293,12 @@ function mountPlot(
     },
     dispose() {
       node.removeEventListener('pointerdown', explore, true)
-      node.removeEventListener('wheel', explore, true)
+      node.removeEventListener('pointerup', finish, true)
+      node.removeEventListener('wheel', zoom, true)
+      node.removeEventListener('pointermove', schedule)
+      node.removeEventListener('dblclick', schedule)
+      node.querySelectorAll('.extreme').forEach((el) => el.remove())
+      cancelAnimationFrame(frame)
       theme.disconnect()
       observer.disconnect()
       plot.remove()
@@ -228,6 +312,7 @@ export function DailyPlot({
   candles,
   onDay,
   onEdge,
+  currentPrice,
   start = 0,
 }: {
   item: Pick<Security, 'info' | 'us'> & { raw: { currency: string; tick: string; price?: string } }
@@ -235,6 +320,7 @@ export function DailyPlot({
   onDay?: (day: Candle) => void
   candles: Candle[]
   onEdge?: () => void
+  currentPrice?: bigint
   start?: number
 }) {
   const node = useRef<HTMLDivElement>(null)
@@ -262,6 +348,9 @@ export function DailyPlot({
     onDay?.(latest)
   }, [latest, candles, currency, tick, onDay])
 
+  useLayoutEffect(() => {
+    api.current?.quote(currentPrice)
+  }, [currentPrice, currency, tick, onEdge])
   const current =
     hover !== undefined && candles[hover] && hover !== candles.length - 1 ? candles[hover] : latest
   const format = (price: string) => quoteText(fixed(price), item.us, false, false)

@@ -60,8 +60,7 @@ export async function marketFixture(q: {
       low: us(q.id) ? '537.84' : '81300',
       volume: us(q.id) ? '4784768.75' : '18432100',
       value: us(q.id) ? '2642415151.1234' : '1520320000000',
-      upper: us(q.id) ? null : '105900',
-      lower: us(q.id) ? null : '57000',
+      leverage: q.id.symbol === 'QQQ' && location.search === '?token-inverse' ? '-2' : null,
     }
   if (q.kind === 'book') {
     if (location.search === '?token-depth-error' && n === 2) throw { reason: 'NETWORK' }

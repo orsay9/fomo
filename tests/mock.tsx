@@ -2,8 +2,9 @@ import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Icon } from '../src/shell/Controls'
 import { AppShell } from '../src/shell/AppShell'
-import { TradingWorkspace } from '../src/trading/TradingWorkspace'
+import { TradingWorkspace } from './SimulatedWorkspace'
 import { TradingAuthentication } from '../src/trading/Authentication'
 import { marketRules } from '../src/trading/ticket'
 import { reload } from '../src/trading/account'
@@ -157,7 +158,21 @@ mockIPC(
       if (!session || session.issuedAt !== args.issuedAt || session.expiresAt <= Date.now())
         throw { reason: 'EXPIRED_TOKEN' }
       calls.push({ command, args: { query: args.query } })
-      return marketFixture(args.query as Parameters<typeof marketFixture>[0])
+      const query = args.query as Parameters<typeof marketFixture>[0]
+      const data = await marketFixture(query)
+      if (location.search === '?token-traces') {
+        const q = query.id && '?symbol=' + query.id.symbol + '&market=' + query.id.market
+        const path: Record<string, string> = {
+          prices: '/prices',
+          list: '?market=' + query.market,
+          book: '/orderbook' + q,
+          detail: '/detail' + q,
+          chart: '/charts' + q + '&interval=1d&size=300',
+        }
+        accountLog.market(path[query.kind], data, !!args.watch, query.instruments)
+        await emit('account-traces-changed')
+      }
+      return data
     }
     if (command === 'account_snapshot') {
       if (!session || args.issuedAt !== session.issuedAt || session.expiresAt <= Date.now())
@@ -338,14 +353,45 @@ function Counter() {
   return <button onClick={() => set(n + 1)}>값 {n}</button>
 }
 
-if (['?counter', '?recover', '?modules'].includes(location.search)) {
+const production =
+  (location.search.startsWith('?token-') && location.search !== '?token-trade') || location.search === '?gate'
+const demoFavorites = production
+  ? ['KOSPI:005930', 'NASDAQ:QQQ', 'KOSPI:069500']
+  : ['005930', 'QQQ', '069500', 'AAPL', '000660', 'NVDA']
+if (!localStorage.getItem('fomo.watch.v1') && location.search !== '?gate') {
+  localStorage.setItem(
+    'fomo.watch.v1',
+    JSON.stringify({
+      favorites: demoFavorites,
+      groups: production
+        ? []
+        : [
+            { id: 'g1', name: '반도체', members: ['005930', '000660', 'NVDA'] },
+            { id: 'g2', name: '장기 투자', members: ['005930', 'QQQ', '069500'] },
+            { id: 'g3', name: '미국 기술주', members: ['AAPL', 'NVDA'] },
+          ],
+    }),
+  )
+}
+if (production) {
+  void import('../src/main')
+} else {
   const counter = { id: 'counter', title: '카운터', icon: '#', View: Counter }
-  const trading = { id: 'trading', persistent: true, title: '주식 거래', icon: '$', View: TradingWorkspace }
-  const modules = location.search === '?counter' ? [counter] : [trading, counter]
+  const trading = {
+    id: 'trading',
+    persistent: true,
+    title: '주식 거래',
+    icon: <Icon name="chart" size={16} />,
+    View: TradingWorkspace,
+  }
+  const modules =
+    location.search === '?counter'
+      ? [counter]
+      : ['?recover', '?modules'].includes(location.search)
+        ? [trading, counter]
+        : [trading]
   const shell = <AppShell modules={modules} />
   createRoot(document.getElementById('root')!).render(
-    modules.includes(trading) ? <TradingAuthentication>{shell}</TradingAuthentication> : shell,
+    modules.includes(trading) ? <TradingAuthentication simulation>{shell}</TradingAuthentication> : shell,
   )
-} else {
-  void import('../src/main')
 }

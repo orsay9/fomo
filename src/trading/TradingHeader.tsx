@@ -97,9 +97,7 @@ interface Props {
   navigation: ReturnType<typeof useTradingTabs>
   catalog: Directory
   items: NamedStock[]
-  realAccounts: boolean
   busy: boolean
-  locked: boolean
   failed: boolean
   received?: number
   intervalMs: number
@@ -112,9 +110,7 @@ export function TradingHeader({
   navigation,
   catalog,
   items,
-  realAccounts,
   busy,
-  locked,
   failed,
   received,
   intervalMs,
@@ -125,29 +121,22 @@ export function TradingHeader({
   const { tabs, page, go, manager, remove, move, limit } = navigation
   return (
     <>
-      {toolbar &&
-        createPortal(
-          <>
-            <span className="mock">
-              {realAccounts
-                ? '실계좌 조회'
-                : auth.registered
-                  ? auth.session?.scope === 'openapi:read'
-                    ? '시세 조회'
-                    : '미연결'
-                  : '모의투자'}
-            </span>
-            <Search items={items} go={go} />
-          </>,
-          toolbar,
-        )}
+      {toolbar && createPortal(<Search items={items} go={go} />, toolbar)}
       <nav aria-label="주식 거래 화면">
-        {Object.entries(fixedPages).map(([key, { title, icon }]) => (
-          <button className="tab" key={key} data-id={key} aria-pressed={page === key} onClick={() => go(key)}>
-            <Icon name={icon} />
-            {title}
-          </button>
-        ))}
+        <div className="fixed-tabs">
+          {Object.entries(fixedPages).map(([key, { title, icon }]) => (
+            <button
+              className="tab"
+              key={key}
+              data-id={key}
+              aria-pressed={page === key}
+              onClick={() => go(key)}
+            >
+              <Icon name={icon} />
+              {title}
+            </button>
+          ))}
+        </div>
 
         <StockTabs
           tabs={tabs}
@@ -165,7 +154,7 @@ export function TradingHeader({
             open={() => manager.show('list')}
           />
           <span className="tool-divider" aria-hidden="true" />
-          <InstrumentsButton data={auth.instruments} />
+          <InstrumentsButton data={auth.instruments} disconnected={auth.disconnected} />
           <Authentication />
           <span className="tool-divider" aria-hidden="true" />
           <div className={'refresh' + (failed ? ' retry' : '')}>
@@ -178,7 +167,7 @@ export function TradingHeader({
               aria-label={failed ? '다시 시도' : '새로고침'}
               title="현재 탭 새로고침 (⌘R)"
               aria-busy={busy}
-              disabled={busy || locked}
+              disabled={busy}
               onClick={reload}
             >
               <Icon name="refresh" />

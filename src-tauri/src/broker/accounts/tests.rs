@@ -570,5 +570,6 @@ fn market_rates_skip_balances_share_quotes_and_keep_precision() {
     session
         .market_rates_with(issued, Instant::now(), |_, _, _| unreachable!())
         .unwrap();
+    assert_eq!(session.trace_version(), 3);
     assert!(session.assets.previous.is_none());
 }

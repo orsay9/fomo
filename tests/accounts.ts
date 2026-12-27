@@ -132,6 +132,15 @@ export function traceFixture() {
     if (records.length > 1000) records.pop()
   }
   return {
+    market: (
+      path: string,
+      result: unknown,
+      watch: boolean,
+      instruments?: { market: string; symbol: string }[],
+    ) => {
+      add('/api/v1/instruments' + path, null, 3, result, watch ? 'watch' : 'stock')
+      if (instruments) records[0].summary.request.body = { instruments }
+    },
     read: () => records.map((r) => r.summary),
     response: (id: unknown) => records.find((r) => r.summary.id === id)?.response,
     clear: () => {

@@ -77,7 +77,9 @@ export function useInstruments(issuedAt?: number) {
       timers.forEach((id) => clearTimeout(id))
     }
   }, [issuedAt, loaded])
+  const directory = useDirectory(lists)
   return {
+    directory,
     lists,
     loaded,
     status,
@@ -87,22 +89,19 @@ export function useInstruments(issuedAt?: number) {
 }
 type Instruments = ReturnType<typeof useInstruments>
 
-export function useDirectory(lists: Lists, samples: Directory) {
-  // 기존 모의 탭 ID는 같은 거래소에 한해 유지한다. 다른 종목은 시장과 코드를 함께 사용한다.
-  const [sampleMarkets] = useState(() => new Map(Object.values(samples).map((s) => [s.info.key, s.alias])))
+function useDirectory(lists: Lists) {
   return useMemo(() => {
     const directory: Directory = Object.create(null)
     for (const list of Object.values(lists))
       for (const entry of list.stocks) {
         const info = instrumentInfo({ ...entry, securityType: entry.security_type })
-        const id = sampleMarkets.has(info.key) ? info.symbol : info.key
-        directory[id] = { id, info, alias: sampleMarkets.get(info.key) }
+        directory[info.key] = { id: info.key, info }
       }
     return directory
-  }, [lists, sampleMarkets])
+  }, [lists])
 }
 
-export function InstrumentsButton({ data }: { data: Instruments }) {
+export function InstrumentsButton({ data, disconnected }: { data: Instruments; disconnected: () => void }) {
   const [open, show] = useState(false)
   const { lists, loaded, status, enabled, refresh } = data
   return (
@@ -133,8 +132,14 @@ export function InstrumentsButton({ data }: { data: Instruments }) {
                 <div className="row">
                   <h3>{region}</h3>
                   <button
-                    disabled={!enabled || busy || !loaded}
-                    onClick={() => refresh(group)}
+                    disabled={busy || !loaded}
+                    onClick={() => {
+                      if (enabled) refresh(group)
+                      else {
+                        show(false)
+                        disconnected()
+                      }
+                    }}
                     aria-label={region + ' 종목 갱신'}
                   >
                     <Icon name="refresh" size={14} />

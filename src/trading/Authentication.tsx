@@ -70,7 +70,14 @@ function useConnection() {
     }
   }, [sync])
 
-  const session = state?.session ?? null
+  const session = state?.registered ? state.session : null
+  const [toast, notify] = useState(0)
+  const disconnected = useCallback(() => notify((n) => n + 1), [])
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => notify(0), 3200)
+    return () => clearTimeout(timer)
+  }, [toast])
   useEffect(() => {
     if (!session) return
     let timer: number
@@ -93,6 +100,8 @@ function useConnection() {
   const instruments = useInstruments(session?.scope === 'openapi:read' ? session.issuedAt : undefined)
   return {
     instruments,
+    toast,
+    disconnected,
     session,
     registered: state?.registered,
     problem: state?.error,
@@ -110,9 +119,21 @@ export function useAuthentication() {
   return connection
 }
 
-export function TradingAuthentication({ children }: { children: ReactNode }) {
+export function TradingAuthentication({
+  children,
+  simulation = false,
+}: {
+  children: ReactNode
+  simulation?: boolean
+}) {
   const auth = useConnection()
   const { session, problem, warning, open, show, sync } = auth
+  const connected = session?.scope === 'openapi:read'
+  const [entered, allow] = useState(simulation)
+  useEffect(() => {
+    if (connected) allow(true)
+  }, [connected])
+  const required = !entered && !connected
   const [dismissed, dismiss] = useState('')
   const alert = problem ? connectionMessage(problem) : ''
   const upcoming =
@@ -124,9 +145,27 @@ export function TradingAuthentication({ children }: { children: ReactNode }) {
   }, [message])
   return (
     <AuthenticationContext value={auth}>
-      {children}
-      {open ? (
-        <KeyDialog close={() => show(false)} session={session} sync={sync} alert={message} />
+      {required ? (
+        <div className="connection-start">
+          <Icon name="chart" size={28} /> fomo
+        </div>
+      ) : (
+        children
+      )}
+      {auth.toast > 0 && !connected && !open && (
+        <aside role="alert" key={auth.toast} className="query-toast">
+          <Icon name="key" size={16} />
+          조회할 수 없습니다. 인증에서 다시 연결해 주세요.
+        </aside>
+      )}
+      {open || (required && auth.registered !== undefined) ? (
+        <KeyDialog
+          required={required}
+          close={() => show(false)}
+          session={session}
+          sync={sync}
+          alert={message}
+        />
       ) : (
         message &&
         dismissed !== id && (
@@ -239,11 +278,13 @@ function connectionMessage(error: unknown) {
 }
 
 function KeyDialog({
+  required,
   close,
   session,
   sync,
   alert,
 }: {
+  required: boolean
   alert: string
   close: () => void
   session: TokenSession | null
@@ -288,6 +329,7 @@ function KeyDialog({
   const state = status ? (registered ? '등록됨' : '미등록') : error ? '확인 실패' : '확인 중'
   return (
     <Modal
+      required={required}
       className="auth"
       title="카카오페이증권 인증"
       close={() => {
@@ -316,7 +358,7 @@ function KeyDialog({
         <KeyForm
           status={status}
           pending={pending}
-          cancel={registered ? () => show('overview') : close}
+          cancel={registered ? () => show('overview') : required ? undefined : close}
           submit={(request) => run(request, registered ? '키를 재설정했습니다.' : '키를 등록했습니다.')}
         />
       ) : mode === 'delete' ? (
@@ -386,7 +428,7 @@ function KeyForm({
 }: {
   status: CredentialStatus
   pending: boolean
-  cancel: () => void
+  cancel?: () => void
   submit: (request: Promise<CredentialStatus>) => void
 }) {
   const id = useRef<HTMLInputElement>(null)
@@ -450,9 +492,11 @@ function KeyForm({
       })}
       {invalid && <p role="alert">공백과 제어 문자를 제거해 주세요.</p>}
       <div className="actions">
-        <button type="button" className="keep-tab" disabled={pending} onClick={cancel}>
-          취소
-        </button>
+        {cancel && (
+          <button type="button" className="keep-tab" disabled={pending} onClick={cancel}>
+            취소
+          </button>
+        )}
         <button type="submit" className="return" disabled={!ready || pending}>
           {pending ? '저장 중' : status.registered ? '새 키 저장' : '키체인에 저장'}
         </button>

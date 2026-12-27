@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { accountTraces, accountTraceResponse, listenToAccountTraces, type TraceResponse } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
 import { formatAccountNumber, money, round, units, type Account, type Order, type Security } from './model'
-import { fixedPages, terms } from './terms'
+import { terms } from './terms'
+import { screens } from './traceScreens'
 import { statusGroup, statusLabel } from './httpStatus'
 import { entries, restoreTraces, clear, accountEntry, type DisplayTrace } from './trace'
 import { cancelable, confirmCancel } from './simulation'
@@ -57,7 +58,6 @@ function Copy({ text, trace = false }: { text: string; trace?: boolean }) {
     </>
   )
 }
-const screens = { accounts: fixedPages.accounts.title, auth: '인증', stock: '종목' }
 const sources = { SERVER: '서버', TRANSPORT: '통신', APP: '앱' }
 
 function Payload({ entry: t, issuedAt }: { entry: DisplayTrace; issuedAt?: number }) {
@@ -145,6 +145,10 @@ function traceLabel(entry: DisplayTrace) {
   if (!entry.mock) {
     if (entry.accountNumber) return formatAccountNumber(entry.accountNumber)
     if (sequence) return '실계좌 · 순번 ' + sequence
+    const batch = entry.request.body?.instruments
+    if (batch?.length) return batch[0].symbol + (batch.length > 1 ? ' 외 ' + (batch.length - 1) + '개' : '')
+    const params = new URLSearchParams(entry.path.split('?')[1])
+    if (params.has('market')) return [params.get('market'), params.get('symbol')].filter(Boolean).join(' · ')
     return null
   }
   const detail =
@@ -220,7 +224,7 @@ export function Traces({
   initialLive?: boolean
   issuedAt?: number
 }) {
-  const [live, switchSource] = useState(initialLive)
+  const live = initialLive
   const [mockList, setMock] = useState<ReturnType<typeof entries>>()
   const [mockFailed, setMockFailed] = useState(false)
   const mockRevision = useRef(0)
@@ -259,7 +263,7 @@ export function Traces({
     if (screen !== 'all') return '선택한 화면의 기록이 없습니다.'
     if (id) return '이 주문과 연결된 신규·취소 기록이 없습니다.'
     return live
-      ? '기록이 없습니다. ' + screens.accounts + ' 화면을 새로고침하면 조회 기록이 표시됩니다.'
+      ? '기록이 없습니다. 시세나 보유 자산을 조회하면 기록이 표시됩니다.'
       : '기록이 없습니다. 종목이나 주문 계좌를 선택하면 주문 가능 금액·매도 가능 수량 조회가 표시됩니다.'
   }
   const clearRecords = () => {
@@ -280,23 +284,6 @@ export function Traces({
   return (
     <Modal title={id ? '주문 트레이스' : 'API 트레이스'} className="trace-drawer" close={close}>
       <div className="trace-tools">
-        {!id && issuedAt !== undefined && (
-          <div className="switches trace-source" role="group" aria-label="트레이스 구분">
-            {['실계좌 조회', '모의투자'].map((name, i) => (
-              <button
-                key={name}
-                aria-pressed={live === (i === 0)}
-                onClick={() => {
-                  switchSource(i === 0)
-                  filter('all')
-                  choose(undefined)
-                }}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-        )}
         {live && issuedAt !== undefined && (
           <label className="account-select trace-filter">
             <select
@@ -308,8 +295,11 @@ export function Traces({
               }}
             >
               <option value="all">전체 화면</option>
-              <option value="accounts">{screens.accounts}</option>
-              <option value="auth">{screens.auth}</option>
+              {Object.entries(screens).map(([key, title]) => (
+                <option key={key} value={key}>
+                  {title}
+                </option>
+              ))}
             </select>
             <Icon name="down" size={14} />
           </label>

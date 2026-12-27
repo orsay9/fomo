@@ -38,15 +38,13 @@ export function LiveStockPage({
     ['저가', money(stats?.low), 'down'],
     ['거래량', stats?.volume ? amount(fixed(stats.volume)) + '주' : '—', ''],
   ]
+  const security = stats?.securityType ?? info.securityType
+  const multiplier = stats?.leverage ? fixed(stats.leverage) : 0n
+  const leveraged = (security === 'ETF' || security === 'ETN') && multiplier !== 0n && multiplier !== 10000n
   const facts = [
-    ['종목 유형', info.securityType === 'STOCK' ? '주식' : (info.securityType ?? '—')],
-    ['기준가', price !== undefined && change !== undefined ? quoteText(price - change, us) : '—'],
-    ...(!us
-      ? [
-          ['상한가', money(stats?.upper)],
-          ['하한가', money(stats?.lower)],
-        ]
-      : []),
+    ['시장', info.market],
+    ['종목 유형', security === 'STOCK' ? '주식' : (security ?? '—')],
+    ...(leveraged ? [[multiplier < 0n ? '인버스' : '레버리지', amount(multiplier) + '배']] : []),
     ['거래대금', money(stats?.value)],
   ]
   return (
@@ -88,6 +86,7 @@ export function LiveStockPage({
           <ChartPanel range={tab.range} change={(range) => update({ range })}>
             <LiveChart
               key={issuedAt + ':' + s.id + ':' + tab.range}
+              currentPrice={price}
               cache={charts}
               issuedAt={issuedAt}
               item={s}

@@ -64,7 +64,9 @@ export function Modal({
   close,
   children,
   className = '',
+  required = false,
 }: {
+  required?: boolean
   title: string
   close: () => void
   children: ReactNode
@@ -82,12 +84,19 @@ export function Modal({
       ref={ref}
       aria-label={title}
       className={className}
+      onKeyDown={(event) => {
+        if (required && event.key === 'Escape') event.preventDefault()
+      }}
+      onClose={(event) => {
+        const node = event.currentTarget
+        if (required && node.isConnected && !node.open) node.showModal()
+      }}
       onCancel={(e) => {
         e.preventDefault()
-        close()
+        if (!required) close()
       }}
       onClick={(e) => {
-        if (e.target !== e.currentTarget) return
+        if (required || e.target !== e.currentTarget) return
         const rect = e.currentTarget.getBoundingClientRect()
         if (
           e.clientX < rect.left ||
@@ -100,9 +109,11 @@ export function Modal({
     >
       <div className="row">
         <h2>{title}</h2>
-        <button className="icon" aria-label="닫기" onClick={close}>
-          <Icon name="close" />
-        </button>
+        {!required && (
+          <button className="icon" aria-label="닫기" onClick={close}>
+            <Icon name="close" />
+          </button>
+        )}
       </div>
       {children}
     </dialog>,
