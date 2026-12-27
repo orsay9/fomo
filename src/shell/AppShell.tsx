@@ -11,7 +11,15 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import { listenToMenu, restore, save, type Action, type ViewLocation, type SavedTab } from '../desktop'
+import {
+  closeWorkspaceWindow,
+  listenToMenu,
+  restore,
+  save,
+  type Action,
+  type ViewLocation,
+  type SavedTab,
+} from '../desktop'
 import { backupPreferences, preparePreferences, syncPreferences, theme } from '../preferences'
 import { Icon, Modal, TabManager, ManagerButton, useManager, dot } from './Controls'
 
@@ -259,7 +267,9 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
       setTabs([...tabs, tab])
       select(tab.id)
     } else if (action === 'settings' || action === 'about') setSheet(action)
-    else if (spaces.length && !toolbar?.querySelector('[role="combobox"][aria-expanded="true"]')) {
+    else if (action === 'close-tab' && ready && !spaces.length) {
+      void closeWorkspaceWindow().catch(() => setStorageError('창을 닫을 수 없습니다.'))
+    } else if (spaces.length && !toolbar?.querySelector('[role="combobox"][aria-expanded="true"]')) {
       const menu = moduleMenu.current
       if (action === 'refresh') menu?.refresh?.()
       else if (action === 'close-tab') {

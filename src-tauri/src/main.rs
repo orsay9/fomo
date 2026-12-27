@@ -7,16 +7,13 @@ mod domain;
 mod links;
 mod storage;
 
-use domain::market::{Chart, InstrumentId, Market, Subscription, Workspace};
+mod windows;
 use domain::{Failure, Result};
-use std::sync::{mpsc, Mutex};
-use std::time::Instant;
 use storage::{Storage, Tab};
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{
     menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
-    AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, EventTarget, Manager, WebviewWindow,
 };
 
 fn check_window(window: &WebviewWindow) -> Result<()> {
@@ -34,7 +31,11 @@ fn check_window(window: &WebviewWindow) -> Result<()> {
 
 #[cfg(target_os = "macos")]
 fn trusted_page(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool {
-    if !matches!(url.path(), "/" | "/index.html") {
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || !matches!(url.path(), "/" | "/index.html")
+    {
         return false;
     }
     // 번들에도 devUrl 설정이 남는다. 화면을 실제로 제공하는 Tauri의 판정을 따른다.
@@ -46,81 +47,23 @@ fn trusted_page(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn check_app_page(window: &WebviewWindow) -> Result<()> {
     check_window(window)?;
+    #[cfg(target_os = "macos")]
     let dev_url = window.config().build.dev_url.as_ref();
+    #[cfg(target_os = "macos")]
     if !window.url().is_ok_and(|url| trusted_page(&url, dev_url)) {
         return Err(Failure::new("FORBIDDEN", "INVALID_WINDOW"));
     }
     Ok(())
 }
 
-struct Core(Mutex<Result<Market>>);
-
-impl Core {
-    fn access<T>(&self, read: impl FnOnce(&mut Market) -> Result<T>) -> Result<T> {
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| Failure::new("UNAVAILABLE", "CORE"))?;
-        read(state.as_mut().map_err(|e| *e)?)
-    }
-
-    fn remove_window(&self, label: &str) {
-        let _ = self.access(|market| {
-            market.remove_window(label);
-            Ok(())
-        });
-    }
-}
-
 #[tauri::command]
-fn workspace_snapshot(
-    window: WebviewWindow,
-    workspace_id: String,
-    account_ref: String,
-) -> Result<Workspace> {
-    check_window(&window)?;
+async fn close_workspace_window(window: WebviewWindow) -> Result<()> {
+    check_app_page(&window)?;
     window
-        .state::<Core>()
-        .access(|market| market.snapshot(workspace_id, &account_ref, Instant::now()))
-}
-
-#[tauri::command]
-fn market_watch(
-    window: WebviewWindow,
-    workspace_id: String,
-    instruments: Vec<InstrumentId>,
-    active_book: Option<InstrumentId>,
-) -> Result<Subscription> {
-    check_window(&window)?;
-    window
-        .state::<Core>()
-        .access(|market| market.watch(window.label(), workspace_id, instruments, active_book))
-}
-
-#[tauri::command]
-fn market_unwatch(window: WebviewWindow, workspace_id: String) -> Result<Subscription> {
-    check_window(&window)?;
-    window
-        .state::<Core>()
-        .access(|market| market.unwatch(window.label(), workspace_id))
-}
-
-#[tauri::command]
-fn market_chart(
-    window: WebviewWindow,
-    market: String,
-    symbol: String,
-    interval: String,
-    range: String,
-    next_key: Option<String>,
-) -> Result<Chart> {
-    check_window(&window)?;
-    window
-        .state::<Core>()
-        .access(|core| core.chart(InstrumentId { market, symbol }, &interval, &range, next_key))
+        .close()
+        .map_err(|_| Failure::new("UNAVAILABLE", "WINDOW_CLOSE"))
 }
 
 async fn storage_task<T: Send + 'static>(
@@ -141,7 +84,7 @@ async fn storage_task<T: Send + 'static>(
 
 #[tauri::command]
 async fn workspace_restore(window: WebviewWindow) -> Result<Vec<Tab>> {
-    check_window(&window)?;
+    check_app_page(&window)?;
     if window.label() != "main" {
         return Ok(vec![]);
     }
@@ -150,7 +93,7 @@ async fn workspace_restore(window: WebviewWindow) -> Result<Vec<Tab>> {
 
 #[tauri::command]
 async fn workspace_save(window: WebviewWindow, tabs: Vec<Tab>) -> Result<()> {
-    check_window(&window)?;
+    check_app_page(&window)?;
     if window.label() != "main" {
         return Ok(());
     }
@@ -159,7 +102,7 @@ async fn workspace_save(window: WebviewWindow, tabs: Vec<Tab>) -> Result<()> {
 
 #[tauri::command]
 async fn settings_read(window: WebviewWindow) -> Result<storage::settings::Settings> {
-    check_window(&window)?;
+    check_app_page(&window)?;
     storage_task(window, |storage| storage.settings()).await
 }
 
@@ -169,7 +112,7 @@ async fn settings_save(
     setting: storage::settings::Setting,
     revision: u64,
 ) -> Result<u64> {
-    check_window(&window)?;
+    check_app_page(&window)?;
     let next = storage_task(window.clone(), move |mut storage| {
         storage.save_setting(setting, revision)
     })
@@ -180,55 +123,13 @@ async fn settings_save(
 
 #[tauri::command]
 async fn settings_backup(window: WebviewWindow) -> Result<String> {
-    check_window(&window)?;
+    check_app_page(&window)?;
     storage_task(window, |storage| storage.backup()).await
 }
 
 #[tauri::command]
-async fn mock_traces(
-    window: WebviewWindow,
-    action: storage::mock_trace::Action,
-    samples: Vec<storage::mock_trace::Sample>,
-) -> Result<Vec<storage::mock_trace::Sample>> {
-    check_window(&window)?;
-    storage_task(window, move |mut storage| {
-        storage.mock_traces(action, samples)
-    })
-    .await
-}
-
-fn start_updates(app: AppHandle, stop: mpsc::Receiver<()>) {
-    std::thread::spawn(move || {
-        let remaining = || {
-            app.state::<Core>()
-                .access(|market| Ok(market.poll_remaining(Instant::now())))
-                .unwrap_or(domain::market::POLL_INTERVAL)
-        };
-        while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(remaining()) {
-            let Ok(Some(updates)) = app.state::<Core>().access(Market::tick) else {
-                continue;
-            };
-            // 창에 알리는 동안 공유 조회 잠금을 유지하지 않는다.
-            for (quote, windows) in updates.markets {
-                for label in windows {
-                    let _ =
-                        app.emit_to(EventTarget::webview_window(label), "market-updated", &quote);
-                }
-            }
-            for label in updates.windows {
-                let _ = app.emit_to(
-                    EventTarget::webview_window(label),
-                    "account-updated",
-                    &updates.account,
-                );
-            }
-        }
-    });
-}
-
-#[tauri::command]
 fn initial_display_mode(window: WebviewWindow) -> Result<String> {
-    check_window(&window)?;
+    check_app_page(&window)?;
     #[cfg(target_os = "macos")]
     {
         use objc2_foundation::{NSString, NSUserDefaults};
@@ -287,39 +188,14 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()
 }
 
-fn new_window(app: &AppHandle) -> tauri::Result<()> {
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-    let mut config = app.config().app.windows[0].clone();
-    config.label = format!("workspace-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    WebviewWindowBuilder::from_config(app, &config)?.build()?;
-    Ok(())
-}
-
 fn main() {
-    let (shutdown, stop) = mpsc::channel();
     tauri::Builder::default()
-        .manage(Core(Mutex::new(Market::new(
-            uuid::Uuid::new_v4().to_string(),
-        ))))
-        .setup(move |app| {
-            start_updates(app.handle().clone(), stop);
-            Ok(())
-        })
-        .on_page_load(|webview, payload| {
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-                webview.state::<Core>().remove_window(webview.label());
-            }
-        })
-        .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                window.state::<Core>().remove_window(window.label());
-            }
-        })
+        .on_window_event(windows::on_event)
         .menu(menu)
         .on_menu_event(|app, event| {
             let action = event.id().as_ref();
             if action == "new-window" {
-                if new_window(app).is_err() {
+                if windows::open(app, false).is_err() {
                     eprintln!("새 창을 열 수 없습니다.");
                 }
             } else if matches!(
@@ -366,32 +242,25 @@ fn main() {
             credentials::credential_set,
             #[cfg(target_os = "macos")]
             credentials::credential_delete,
-            workspace_snapshot,
+            close_workspace_window,
             workspace_restore,
             workspace_save,
             settings_read,
             settings_save,
             settings_backup,
-            mock_traces,
-            market_watch,
-            market_unwatch,
-            market_chart,
             initial_display_mode
         ])
         .build(tauri::generate_context!())
         .expect("앱을 시작할 수 없습니다.")
-        .run(move |_app, _event| {
-            if matches!(_event, tauri::RunEvent::Exit) {
-                let _ = shutdown.send(());
-            }
+        .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows: false,
                 ..
             } = _event
             {
-                if _app.webview_windows().is_empty() {
-                    let _ = new_window(_app);
+                if windows::open(_app, true).is_err() {
+                    eprintln!("창을 다시 열 수 없습니다.");
                 }
             }
         });

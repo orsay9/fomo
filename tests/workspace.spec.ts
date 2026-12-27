@@ -11,7 +11,7 @@ import {
 } from '../src/trading/model'
 import { parse, validate, marketRules, marketPrice } from '../src/trading/ticket'
 import { entries, clear, traceCapacity, traceOrder } from '../src/trading/trace'
-import demo from '../fixtures/workspace.json' with { type: 'json' }
+import demo from './fixtures/workspace.json' with { type: 'json' }
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const stock = async (p: Page, name = '069500') => {
   const query = p.getByRole('combobox', { name: '종목 검색' })
@@ -731,8 +731,17 @@ test('UI-25 현재 종목부터 한 번에 하나만 확인 후 닫고 마지막
   await action(p, 'close-tab')
   await expect(dialog).toContainText('주식 거래 작업 공간')
   await button(p, '작업 공간 닫기').click()
-  await action(p, 'close-tab')
   await expect(button(p, '주식 거래 열기')).toBeVisible()
+  const closes = () =>
+    p.evaluate(() => Reflect.get(window, 'commands').filter((c: string) => c === 'close_workspace_window'))
+  expect(await closes()).toHaveLength(0)
+  await action(p, 'settings')
+  await expect(dialog).toBeVisible()
+  await action(p, 'close-tab')
+  expect(await closes()).toHaveLength(0)
+  await p.keyboard.press('Escape')
+  await action(p, 'close-tab')
+  await expect.poll(closes).toHaveLength(1)
   await expect(dialog).toHaveCount(0)
 })
 
@@ -1812,6 +1821,28 @@ async function fillPair(p: Page) {
   }
 }
 
+test('UI-54 마지막 창을 숨기면 노출 중인 미저장 키를 비운다', async ({ page: p }) => {
+  const dialog = await openAuthentication(p)
+  await fillPair(p)
+  await button(p, 'Client Secret 보기').click()
+  // 다른 앱으로 이동하는 동안에는 키를 복사해 올 수 있도록 입력을 유지한다.
+  await p.evaluate(() => {
+    for (const hidden of [true, false]) {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+  await expect(button(p, '키체인에 저장')).toBeEnabled()
+  await p.evaluate(() => Reflect.get(window, 'emit')('workspace-hidden', true))
+  await p.evaluate(() => Reflect.get(window, 'emit')('workspace-hidden', false))
+  for (const label of ['Client ID', 'Client Secret']) {
+    const input = dialog.getByLabel(label, { exact: true })
+    await expect(input).toHaveAttribute('type', 'password')
+    await expect(input).toHaveValue('')
+  }
+  await expect(button(p, '키체인에 저장')).toBeDisabled()
+})
+
 test('UI-26 입력 중인 두 키를 개별적으로 확인하고 다시 가린다', async ({ page: p }) => {
   const dialog = await openAuthentication(p)
   const id = dialog.getByLabel('Client ID', { exact: true })
@@ -2332,7 +2363,14 @@ test('UI-47 보유 자산은 전체와 계좌별 최저 추정예수금과 평�
   ).toBe(true)
   await expect(rows.first()).toContainText('0.125주')
   await expect(stock.locator('.holding-row.labels button')).toHaveText([
-    '보유 종목', '보유 수량', '평균 단가', '현재가', '투자 금액', '평가 금액', '평가손익', '수익률',
+    '보유 종목',
+    '보유 수량',
+    '평균 단가',
+    '현재가',
+    '투자 금액',
+    '평가 금액',
+    '평가손익',
+    '수익률',
   ])
   const investment = '.holding-row:not(.labels) > :nth-child(5)'
   await expect(p.locator('.live-positions').first().locator(investment)).toHaveText('1,650,002원')

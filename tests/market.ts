@@ -1,5 +1,5 @@
-import daily from '../fixtures/daily.json'
-import demo from '../fixtures/workspace.json'
+import daily from './fixtures/daily.json'
+import demo from './fixtures/workspace.json'
 import type { Id, Listing } from '../src/trading/quotes'
 
 const other = [

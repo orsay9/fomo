@@ -1,3 +1,4 @@
+import { monitorWindow, onVisibilityChange, onWindowClose, windowHidden } from '../visibility'
 import {
   createContext,
   useCallback,
@@ -37,6 +38,7 @@ const expired = { reason: 'EXPIRED_TOKEN' }
 const unavailable = { registered: null, session: null, error: { reason: 'KEYCHAIN' } }
 
 function useConnection() {
+  useEffect(monitorWindow, [])
   const [state, set] = useState<Connection>()
   const [warning, warn] = useState(false)
   const [open, show] = useState(false)
@@ -55,14 +57,14 @@ function useConnection() {
     // 렌더링과 별개로 시작한다. 새 창과 WebView 재생성은 Rust에서 중복을 막는다.
     void startConnection().then(sync, () => set(unavailable))
     const resume = () => {
-      if (!document.hidden) void sync()
+      if (!windowHidden()) void sync()
     }
     window.addEventListener('focus', resume)
-    document.addEventListener('visibilitychange', resume)
+    const unwatch = onVisibilityChange(resume)
     return () => {
       ++sequence.current
       window.removeEventListener('focus', resume)
-      document.removeEventListener('visibilitychange', resume)
+      unwatch()
       void stop.then(
         (unlisten) => unlisten(),
         () => {},
@@ -436,6 +438,17 @@ function KeyForm({
   const [visible, setVisible] = useState<Record<string, boolean>>({})
   const [ready, setReady] = useState(false)
   const [invalid, setInvalid] = useState(false)
+
+  useEffect(
+    () =>
+      onWindowClose(() => {
+        id.current?.form?.reset()
+        setVisible({})
+        setInvalid(false)
+        setReady(false)
+      }),
+    [],
+  )
 
   function validate() {
     const values = [id.current!.value, secret.current!.value]

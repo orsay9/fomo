@@ -2,13 +2,13 @@ import { test, expect, type Page } from '@playwright/test'
 import { copyFile, mkdir, readdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
-const url = pathToFileURL('reference/home/index.html').href
+const url = pathToFileURL('tests/fixtures/home/index.html').href
 
 test('상위 폴더를 읽을 수 없는 오프라인 환경에서도 공통 스타일이 적용된다', async ({ page }, info) => {
   const folder = info.outputPath('home')
   await mkdir(folder, { recursive: true })
-  for (const file of await readdir('reference/home', { withFileTypes: true })) {
-    if (file.isFile()) await copyFile('reference/home/' + file.name, folder + '/' + file.name)
+  for (const file of await readdir('tests/fixtures/home', { withFileTypes: true })) {
+    if (file.isFile()) await copyFile('tests/fixtures/home/' + file.name, folder + '/' + file.name)
   }
   await page.setViewportSize({ width: 2155, height: 1043 })
   await page.goto(pathToFileURL(folder + '/index.html').href)

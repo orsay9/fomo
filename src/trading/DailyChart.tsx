@@ -4,7 +4,7 @@ import { amount, fixed, quoteText } from './quotes'
 import { chart } from '../desktop'
 import { ExternalLink, Modal, Icon } from '../shell/Controls'
 import { rate, tint, rangeCodes, units, type Security, type Range, type Candle } from './model'
-import notice from '../../reference/hts/vendor/NOTICE?raw'
+import notice from '../../docs/licenses/lightweight-charts/NOTICE?raw'
 
 // NOTICE 앞 두 줄은 공식 출처 표기이며 뒤의 배포 정보는 번들에 함께 보관한다.
 const [chartName, attribution] = notice.split(/\r?\n/)

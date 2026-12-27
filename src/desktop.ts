@@ -34,6 +34,8 @@ function listen<T>(name: string, handle: (value: T) => void) {
   return getCurrentWebviewWindow().listen<T>(name, (event) => handle(event.payload))
 }
 
+export const closeWorkspaceWindow = () => invoke<void>('close_workspace_window')
+export const listenToWindowHidden = (handle: (hidden: boolean) => void) => listen('workspace-hidden', handle)
 export const initialMode = () => invoke<Mode>('initial_display_mode')
 export const listenToMenu = (handle: (action: Action) => void) => listen('shell-action', handle)
 export const restore = () => invoke<SavedTab[]>('workspace_restore')

@@ -1,10 +1,12 @@
 mod backup;
-pub mod mock_trace;
+#[cfg(test)]
+#[path = "../../tests/simulation/mock_trace.rs"]
+mod mock_trace;
 pub mod settings;
 #[cfg(test)]
 mod upgrades;
 use crate::domain::{Failure, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -78,6 +80,35 @@ const DATABASE: &str = "fomo.sqlite3";
 const SCHEMA: i64 = 4;
 pub struct Storage(Connection, PathBuf);
 
+pub(crate) fn ensure_directory(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(path)?;
+    if !path.symlink_metadata()?.is_dir() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(())
+}
+
+pub(crate) fn open_database(path: &Path, flags: OpenFlags) -> Result<Connection> {
+    // macOS의 /var 같은 상위 경로는 실제 위치로 풀고 DB 파일 자체에는 링크를 허용하지 않는다.
+    let directory = path.parent().ok_or(UNAVAILABLE)?;
+    if !directory.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err(UNAVAILABLE);
+    }
+    let path = directory
+        .canonicalize()
+        .map_err(|_| UNAVAILABLE)?
+        .join(path.file_name().ok_or(UNAVAILABLE)?);
+    let db = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON")?;
+    Ok(db)
+}
+
 impl Storage {
     #[cfg(test)]
     pub fn open(directory: &Path) -> Result<Self> {
@@ -85,7 +116,7 @@ impl Storage {
     }
 
     pub fn open_version(directory: &Path, release: &str) -> Result<Self> {
-        std::fs::create_dir_all(directory).map_err(|_| UNAVAILABLE)?;
+        ensure_directory(directory).map_err(|_| UNAVAILABLE)?;
         let path = directory.join(DATABASE);
         if !path.try_exists().map_err(|_| UNAVAILABLE)? {
             backup::initialize(directory, &path, |staging| {
@@ -97,9 +128,7 @@ impl Storage {
     }
 
     fn prepare(directory: &Path, path: &Path, release: &str, fresh: bool) -> Result<Connection> {
-        let mut db =
-            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA trusted_schema = OFF")?;
+        let mut db = open_database(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         // 다른 창이 먼저 이전했다면 잠금 획득 후 현재 버전을 그대로 사용한다.
         let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let version =

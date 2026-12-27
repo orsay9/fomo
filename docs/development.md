@@ -1,115 +1,38 @@
-# 개발 안내
+# 소스 구조와 테스트
 
-## 처음 설치
+[빌드 방법](../README.md#소스에서-빌드하기) · [인증과 데이터 보관](security.md)
 
-macOS 14 이상에서 Apple Command Line Tools, Rust stable과 Cargo, Node.js 22.12 이상이 필요하다. pnpm 10이 없으면 `npx`로 저장소에 지정된 버전을 사용한다.
+## 소스 구조
 
-```sh
-./scripts/dev.sh doctor   # 도구와 SDK 확인
-./scripts/dev.sh install  # 의존성과 테스트용 WebKit 설치
-```
+| 경로 | 역할 |
+| --- | --- |
+| [src/shell](../src/shell/) | 창 안의 작업 공간, 설정, 앱 정보 |
+| [src/trading](../src/trading/) | 홈, 보유 자산, 관심 종목, 시세와 차트 |
+| [src/desktop.ts](../src/desktop.ts) | 화면에서 사용하는 Tauri 명령과 이벤트 |
+| [src-tauri/src](../src-tauri/src/) | macOS 창, 키체인, 증권사 통신, SQLite와 백업 |
+| [tests](../tests/) | 합성 응답과 WebKit·macOS 회귀 테스트 |
 
-## 개발 인증서
+## 확인 방법
 
-[개발 서명](engine.md#개발-서명과-배포-인증)은 24시간 유효하며 직접 갱신한다. 설치와 테스트에는 필요 없다.
-
-**교체하거나 개발을 마칠 때**는 앱을 종료하고 **키체인 접근 → 로그인**에서 다음 두 항목을 정리한다.
-
-- `fomo_kakaopaysec_credentials`의 **접근 제어**에서 이전 개발 앱의 허용만 해제한다. 증권사 키는 삭제하지 않는다.
-- **나의 인증서**에서 `fomo Local Development`와 그 아래의 개인 키를 삭제한다.
-
-**발급할 때**는 신뢰할 수 있는 [가져오기 코드](../scripts/import-dev-identity.m)인지 확인한다. 저장소 루트에서 같은 터미널로 아래 두 블록을 순서대로 실행한다. 개인 키가 화면에 노출되지 않도록 OpenSSL 명령은 파이프까지 통째로 실행한다.
+[빌드 도구](../README.md#소스에서-빌드하기)를 설치한 뒤 저장소 루트에서 실행합니다.
 
 ```sh
-workdir=$(mktemp -d)
-xcrun clang -fobjc-arc -Wno-deprecated-declarations -framework Foundation \
-  -framework Security scripts/import-dev-identity.m -o "$workdir/import"
+pnpm exec playwright install webkit
+pnpm test
+./tests/scripts.sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
+
+기본 테스트는 실제 계좌와 로그인 키체인에 접근하지 않습니다. 창 동작은 아래 명령으로 별도 빈 창을 열어 확인할 수 있습니다. 다른 창이 있으면 현재 창만 닫히고, 마지막 창을 닫았다가 다시 열면 같은 창이 유지되어야 합니다.
 
 ```sh
-/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 1 -sha256 \
-  -subj '/CN=fomo Local Development/' -addext 'basicConstraints=critical,CA:FALSE' \
-  -addext 'keyUsage=critical,digitalSignature' -addext 'extendedKeyUsage=critical,codeSigning' \
-  -keyout /dev/stdout | "$workdir/import" "$HOME/Library/Keychains/login.keychain-db"
+cargo run --locked --manifest-path src-tauri/Cargo.toml --example window_lifecycle
 ```
 
-`./scripts/dev-sign.sh check`로 서명을 확인한 뒤 [앱을 실행한다](../README.md#실행). 같은 서명으로 빌드한 코드가 기존 키체인 권한을 사용할 수 있으므로 외부 변경 사항은 실행 전에 검토한다.
+## 스크립트 권한
 
-## 개발 명령
+- [release.sh](../scripts/release.sh)는 앱을 빌드하고 임시 서명합니다. 생성한 DMG를 읽기 전용으로 열어 앱, 서명, 라이선스와 응용 프로그램 링크를 확인합니다. 같은 버전의 로컬 배포 파일은 교체됩니다.
+- [restore.command](../scripts/restore.command)는 [설정 복구](update.md#백업과-복구)에만 사용합니다. 실행 중인 앱이나 지원하지 않는 백업을 감지하면 작업을 중단합니다.
+- [dev.sh](../scripts/dev.sh)의 개발 앱 실행과 서명은 선택 사항입니다. 개발 서명에는 유효기간이 24시간인 로컬 인증서와 개인 키가 필요합니다. [키 등록 도구](../scripts/import-dev-identity.m)는 수동으로 실행할 때만 표준 입력의 키를 지정한 키체인에 넣고 `/usr/bin/codesign`에 서명 권한을 줍니다. 소스에서 만든 앱도 같은 Mac 사용자의 설정과 키체인 항목을 사용할 수 있으므로 신뢰할 수 있는 소스만 실행하세요. `clean`은 DMG를 포함한 빌드 산출물과 테스트 결과를 지웁니다.
 
-| 명령 | 동작 |
-|---|---|
-| `./scripts/dev.sh dev` | Vite와 Tauri 개발 창 실행 |
-| `./scripts/dev.sh build` | 개발 앱 빌드와 서명 |
-| `./scripts/dev.sh test` | Rust, 타입 검사, WebKit 테스트 |
-| `./scripts/dev.sh clean` | 빌드·테스트 산출물 정리. 사용자 DB와 키체인은 유지 |
-
-테스트 화면을 저장하려면 `FOMO_CAPTURE_DIR`(앱), `FOMO_APP_CAPTURE_DIR`(앱 HTS), `FOMO_HTS_CAPTURE_DIR`(오프라인 시안)에 경로를 지정한다.
-
-[유휴 연결과 재전송](engine.md#실계좌-조회)은 로컬 HTTP 서버에서 별도로 검증한다.
-
-```sh
-cargo test --locked --manifest-path src-tauri/Cargo.toml idle_connection_expires_and_disconnect_is_not_retried -- --ignored
-```
-
-## 인증 테스트
-
-서명과 키체인 검사는 임시 키체인만 사용한다. 번들 검사는 개발 앱을 빌드한 뒤 실행한다.
-
-```sh
-# 개발 서명과 만료
-./tests/dev-signing.sh
-
-# 키체인 등록·재설정·삭제
-cargo test --locked --manifest-path src-tauri/Cargo.toml credentials::tests::isolated_keychain_lifecycle -- --ignored --exact
-
-# 번들 화면 출처
-cargo test --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol credentials::tests
-
-# 배포판의 암호 확인
-cargo test --locked --release --manifest-path src-tauri/Cargo.toml --features local-development,tauri/custom-protocol credentials::tests
-```
-
-## 배포 후보
-
-[배포판 암호 확인](#인증-테스트)과 [버전 교체](#버전-교체와-복구)를 먼저 검증한다. 현재 Mac의 아키텍처로 개발 서명 예외 없이 빌드한다.
-
-```sh
-pnpm tauri build --bundles app -- --locked
-```
-
-`src-tauri/target/release/bundle/macos/fomo.app`의 버전과 식별자를 확인한다. `Contents/Resources/licenses`에는 [차트 출처](UI.md#차트-출처와-외부-링크)와 [Apache 2.0 원문](https://www.apache.org/licenses/LICENSE-2.0#redistribution), fancy-canvas 라이선스를 동봉한다. 로컬 임시 서명 후 ZIP을 만들고 다시 풀어 서명·리소스와 SHA-256을 검증한다. 임시 서명은 Apple Developer ID 서명·공증과 구분하며, 공개 전 다운로드한 앱의 실행과 암호 확인을 검수한다.
-
-## 버전 교체와 복구
-
-앱을 완전히 종료하고 기존 앱만 교체한다. 설치 경로 밖의 [설정과 백업](engine.md#작업-공간-저장)은 유지한다. 기존 개발 서버에서만 관심 종목을 사용했다면 새 코드로 같은 개발 주소에서 한 번 실행해 설정을 먼저 이전한다. 이전이 끝나면 개발 앱과 배포 앱 모두 같은 사용자 DB를 쓴다.
-
-**가장 최근 백업으로 복구**하려면 fomo를 **⌘Q**로 완전히 종료하고 저장소 루트에서 다음 명령을 실행한다. 완료 후 앱을 다시 연다. 별도 빌드는 필요 없다.
-
-```sh
-./scripts/restore.command --latest
-```
-
-**시점을 직접 고르려면** [복구 명령](../scripts/restore.command)을 옵션 없이 실행한다. 한국 시각 기준 최신순이며 번호를 입력하면 복구한다. 입력 없이 Enter를 누르면 취소한다.
-
-```sh
-./scripts/restore.command
-```
-
-**직전 복구를 되돌리려면** 앱을 다시 종료하고 아래 명령을 실행한다. 복구 전 설정 DB가 있어야 한다.
-
-```sh
-./scripts/restore.command --undo
-```
-
-명령은 `~/Library/Application Support/local.fomo.macos/`의 `backups/`에서 선택한 복사본의 버전과 무결성을 확인한다. 탭만 저장하던 v1~3은 목록에서 직접 선택하고 한 번 더 확인해야 한다. 앱 실행 중이거나 선택한 백업이 손상됐으면 중단한다. 복구 전 `fomo.sqlite3`과 부속 파일은 `before-restore/`에 별도 보존하며 자동으로 지우지 않는다. 원본 백업, 키체인과 다른 DB는 변경하지 않는다.
-
-릴리스 설정의 [버전 교체 테스트](tasks/storage.md)는 임시 폴더에 만든 이전 DB를 사용한다.
-
-```sh
-cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol storage::
-```
-
-## 모듈 추가
-
-[셸](../src/shell/AppShell.tsx)의 모듈 형식에 맞춰 [진입점](../src/main.tsx)에 등록한다. 탭마다 별도로 실행되며 [조회 위치 복원](engine.md#작업-공간-저장)이 필요하면 Core에 저장할 항목을 정의하고 `persistent`를 켠다.
+빌드·서명·정리 스크립트는 지정된 출력 경로에 심볼릭 링크가 있으면 중단합니다. pnpm이 설치되지 않은 경우 `npx`로 저장소에 지정된 버전을 받습니다. 서명 키를 자동으로 발급하거나 갱신하지 않습니다. 변경 사항을 공유할 때 키, 토큰, 계좌번호, 실제 응답이나 개인 인증서를 포함하지 마세요.

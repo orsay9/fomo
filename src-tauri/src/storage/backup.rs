@@ -48,12 +48,12 @@ pub(super) fn check(db: &Connection) -> Result<()> {
 }
 
 fn copy(db: &Connection, path: &Path) -> Result<()> {
-    let mut out = Connection::open(path)?;
+    let mut out = super::open_database(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     if !matches!(Backup::new(db, &mut out)?.step(-1)?, StepResult::Done) {
         return Err(UNAVAILABLE);
     }
     // WAL에만 있던 커밋도 포함하며, 복구할 때 부속 파일이 필요 없는 단일 파일로 만든다.
-    out.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA trusted_schema=OFF")?;
+    out.execute_batch("PRAGMA journal_mode=DELETE")?;
     check(&out)
 }
 
@@ -70,7 +70,7 @@ pub(super) fn initialize(
     let stage = Staging::new(directory)?;
     let legacy = directory.join("mock.sqlite3");
     if legacy.try_exists().map_err(|_| UNAVAILABLE)? {
-        let db = Connection::open_with_flags(legacy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let db = super::open_database(&legacy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         if version > 3 {
             return Err(NEWER);
@@ -88,10 +88,9 @@ pub(super) fn initialize(
 
 pub(super) fn snapshot(path: &Path, directory: &Path, schema: i64) -> Result<String> {
     let backups = directory.join("backups");
-    fs::create_dir_all(&backups).map_err(|_| BACKUP)?;
+    super::ensure_directory(&backups).map_err(|_| BACKUP)?;
     let tmp = Staging::new(&backups).map_err(|_| BACKUP)?;
-    let db =
-        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| BACKUP)?;
+    let db = super::open_database(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| BACKUP)?;
     copy(&db, &tmp.0).map_err(|_| BACKUP)?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -7,7 +7,7 @@ import { useLiveMarket } from './useLiveMarket'
 import { LiveStockPage } from './LiveStockPage'
 import { useLiveAccounts } from './useLiveAccounts'
 import { Credits } from './DailyChart'
-import { Traces } from './History'
+import { AccountTraces } from './History'
 import { Watchlist, watchDefaults } from './Watch'
 import { homeDefaults } from './Home'
 import { useTradingTabs } from './useTradingTabs'
@@ -97,7 +97,7 @@ export function TradingWorkspace(props: WorkspaceProps) {
         </button>
         {tab && <Credits />}
       </footer>
-      {traces && <Traces key={issuedAt} issuedAt={issuedAt} initialLive close={() => showTraces(false)} />}
+      {traces && <AccountTraces key={issuedAt} issuedAt={issuedAt} close={() => showTraces(false)} />}
     </>
   )
 }

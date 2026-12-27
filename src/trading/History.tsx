@@ -213,23 +213,17 @@ export function Traces({
   back,
   sequence,
   orders,
-  initialLive = false,
-  issuedAt,
 }: {
   close: () => void
   id?: string
   back?: () => void
   sequence?: number
   orders?: Order[]
-  initialLive?: boolean
-  issuedAt?: number
 }) {
-  const live = initialLive
   const [mockList, setMock] = useState<ReturnType<typeof entries>>()
   const [mockFailed, setMockFailed] = useState(false)
   const mockRevision = useRef(0)
   useEffect(() => {
-    if (live) return
     const current = ++mockRevision.current
     void restoreTraces().then(
       () => {
@@ -244,10 +238,63 @@ export function Traces({
     return () => {
       ++mockRevision.current
     }
-  }, [live, id, sequence, orders])
-  const { records, failed, empty } = useAccountTraces(live ? issuedAt : undefined)
+  }, [id, sequence, orders])
+  function empty() {
+    ++mockRevision.current
+    clear()
+    void restoreTraces().then(
+      () => {
+        setMockFailed(false)
+        setMock([])
+      },
+      () => setMockFailed(true),
+    )
+  }
+  return (
+    <TraceDrawer
+      {...{ close, id, back, empty }}
+      records={mockList}
+      failed={mockFailed}
+      privacy="인증 정보 제외　·　모의 계좌 순번, 주문번호, 멱등키와 금액이 포함됩니다."
+    />
+  )
+}
+
+export function AccountTraces({ close, issuedAt }: { close: () => void; issuedAt?: number }) {
+  const traces = useAccountTraces(issuedAt)
+  return (
+    <TraceDrawer
+      live
+      {...traces}
+      {...{ close, issuedAt }}
+      privacy="이 Mac에 암호화해 저장　·　인증 정보 제외"
+    />
+  )
+}
+
+function TraceDrawer({
+  close,
+  id,
+  back,
+  live,
+  issuedAt,
+  records,
+  failed,
+  empty,
+  privacy,
+}: {
+  close: () => void
+  id?: string
+  back?: () => void
+  live?: boolean
+  issuedAt?: number
+  records?: DisplayTrace[]
+  failed: boolean
+  empty: () => void
+  privacy: string
+}) {
   const [screen, filter] = useState('all')
-  const all: DisplayTrace[] = (live ? records : mockList) ?? []
+  const all: DisplayTrace[] = records ?? []
   const list = screen === 'all' ? all : all.filter((entry) => entry.screen === screen)
   const [selected, choose] = useState<string>()
   const key = (t: DisplayTrace, i: number) => (t.mock ? 'mock-' + i : 'live-' + t.id)
@@ -259,7 +306,7 @@ export function Traces({
   function emptyText() {
     if (live && issuedAt === undefined) return '실계좌 연결 후 확인할 수 있습니다.'
     if (live && failed) return '기록을 읽을 수 없습니다.'
-    if (!(live ? records : mockList)) return '기록을 불러오고 있습니다.'
+    if (!records) return '기록을 불러오고 있습니다.'
     if (screen !== 'all') return '선택한 화면의 기록이 없습니다.'
     if (id) return '이 주문과 연결된 신규·취소 기록이 없습니다.'
     return live
@@ -267,18 +314,7 @@ export function Traces({
       : '기록이 없습니다. 종목이나 주문 계좌를 선택하면 주문 가능 금액·매도 가능 수량 조회가 표시됩니다.'
   }
   const clearRecords = () => {
-    if (live) void empty()
-    else {
-      ++mockRevision.current
-      clear()
-      void restoreTraces().then(
-        () => {
-          setMockFailed(false)
-          setMock([])
-        },
-        () => setMockFailed(true),
-      )
-    }
+    void empty()
     choose(undefined)
   }
   return (
@@ -324,7 +360,7 @@ export function Traces({
           </button>
         )}
       </div>
-      {(live ? failed : mockFailed) && (
+      {failed && (
         <p className="trace-error" role="alert">
           일부 기록을 저장하거나 읽지 못했습니다.
         </p>
@@ -358,11 +394,7 @@ export function Traces({
       ) : (
         <p className="empty">{emptyText()} </p>
       )}
-      <small className="privacy">
-        {live
-          ? '이 Mac에 암호화해 저장　·　인증 정보 제외'
-          : '인증 정보 제외　·　모의 계좌 순번, 주문번호, 멱등키와 금액이 포함됩니다.'}
-      </small>
+      <small className="privacy">{privacy}</small>
     </Modal>
   )
 }

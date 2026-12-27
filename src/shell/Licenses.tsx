@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Controls'
-import charts from '../../reference/hts/vendor/LICENSE?raw'
-import canvas from '../../reference/hts/vendor/fancy-canvas.LICENSE?raw'
+import charts from '../../docs/licenses/lightweight-charts/LICENSE?raw'
+import canvas from '../../docs/licenses/fancy-canvas/LICENSE?raw'
 import react from '../../node_modules/react/LICENSE?raw'
 import tauri from '../../node_modules/@tauri-apps/api/LICENSE-MIT?raw'
 

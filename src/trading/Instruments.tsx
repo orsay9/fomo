@@ -1,3 +1,4 @@
+import { onVisibilityChange, windowHidden } from '../visibility'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { instrumentCatalog, marketRead } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
@@ -38,7 +39,7 @@ export function useInstruments(issuedAt?: number) {
     for (const m of all) deadlines.set(m, lists[m] ? lists[m].fetched_at + listingInterval : 0)
     function schedule(market: string, force = false) {
       clearTimeout(timers.get(market))
-      if (disposed || pending.has(market) || document.hidden) return
+      if (disposed || pending.has(market) || windowHidden()) return
       const delay = deadlines.get(market)! - Date.now()
       if (!force && delay > 0) {
         timers.set(
@@ -68,12 +69,12 @@ export function useInstruments(issuedAt?: number) {
     }
     const resume = () => all.forEach((m) => schedule(m))
     manual.current = (group) => group.forEach((m) => schedule(m, true))
-    document.addEventListener('visibilitychange', resume)
+    const unwatch = onVisibilityChange(resume)
     resume()
     return () => {
       disposed = true
       manual.current = () => {}
-      document.removeEventListener('visibilitychange', resume)
+      unwatch()
       timers.forEach((id) => clearTimeout(id))
     }
   }, [issuedAt, loaded])

@@ -1,4 +1,4 @@
-import type demo from '../../fixtures/workspace.json'
+import type demo from '../../tests/fixtures/workspace.json'
 
 type Stamp = { sessionId: string; revision: number; dataAt: string }
 type Summary = { stocks: string; cash: string; total: string }

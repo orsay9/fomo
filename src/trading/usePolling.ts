@@ -1,3 +1,4 @@
+import { onVisibilityChange, windowHidden } from '../visibility'
 import { useLayoutEffect, useRef, useState, useEffectEvent } from 'react'
 
 // 활성 화면을 떠나면 타이머를 해제하고 아직 도착하지 않은 응답을 무시한다.
@@ -23,11 +24,11 @@ export function usePolling(
       pending = false
     }
     async function refresh() {
-      if (!key || pending || document.hidden) return
+      if (!key || pending || windowHidden()) return
       pending = true
       clearTimeout(timer)
       const id = generation
-      const stopped = () => id !== generation || document.hidden
+      const stopped = () => id !== generation || windowHidden()
       set({ key })
       try {
         await run(stopped)
@@ -40,15 +41,15 @@ export function usePolling(
       }
     }
     const visibility = () => {
-      if (document.hidden) cancel()
+      if (windowHidden()) cancel()
       else void refresh()
     }
     reload.current = () => void refresh()
-    document.addEventListener('visibilitychange', visibility)
+    const unwatch = onVisibilityChange(visibility)
     void refresh()
     return () => {
       cancel()
-      document.removeEventListener('visibilitychange', visibility)
+      unwatch()
       reload.current = () => {}
     }
   }, [key, interval])

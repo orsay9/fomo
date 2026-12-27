@@ -57,7 +57,7 @@ pub(super) struct Archive {
 pub fn erase(directory: &Path) -> Result<()> {
     let path = directory.join(FILE);
     if path.try_exists().map_err(|_| STORAGE)? {
-        let db = Connection::open(path)?;
+        let db = crate::storage::open_database(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         if db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? != 1 {
             return Err(STORAGE);
         }
@@ -68,8 +68,8 @@ pub fn erase(directory: &Path) -> Result<()> {
 
 impl Archive {
     pub(super) fn new(directory: &Path, key: Key) -> Result<Self> {
-        std::fs::create_dir_all(directory).map_err(|_| STORAGE)?;
-        let mut db = Connection::open(directory.join(FILE))?;
+        crate::storage::ensure_directory(directory).map_err(|_| STORAGE)?;
+        let mut db = crate::storage::open_database(&directory.join(FILE), Default::default())?;
         db.busy_timeout(std::time::Duration::from_millis(100))?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         match tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? {

@@ -1,29 +1,30 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/project.sh"
+cd "$root"
+export CARGO_TARGET_DIR="$root/src-tauri/target"
 
 manifest=src-tauri/Cargo.toml
-app=src-tauri/target/debug/bundle/macos/fomo.app
+debug=src-tauri/target/debug
+app="$debug/bundle/macos/fomo.app"
 if [[ "${1:-}" == clean ]]; then
-    for path in src-tauri/target src-tauri/gen dist test-results playwright-report; do
-        [[ ! -L src-tauri && ! -L "$path" ]] || { echo "심볼릭 링크는 정리하지 않습니다."; exit 1; }
-        rm -rf -- "$path"
-    done
+    outputs=(src-tauri/target src-tauri/gen dist test-results playwright-report)
+    require_local_paths "${outputs[@]}"
+    /bin/rm -rf -- "${outputs[@]}"
     exit 0
 fi
 
 case "${1:-}" in
-    dev|build|run) ./scripts/dev-sign.sh check ;;
+    dev|build|run)
+        require_local_paths dist src-tauri/gen "$debug/fomo" "$app"
+        ./scripts/dev-sign.sh check ;;
+    test) require_local_paths src-tauri/gen "$debug" test-results playwright-report ;;
 esac
 
 for tool in node cargo rustc xcrun; do
     command -v "$tool" >/dev/null || { echo "$tool 도구가 필요합니다." >&2; exit 1; }
 done
-if ! command -v pnpm >/dev/null; then
-    package=$(node -p "require('./package.json').packageManager")
-    path_to_pnpm=$(npx --yes --package="$package" -c 'command -v pnpm')
-    export PATH="${path_to_pnpm%/*}:$PATH"
-fi
+use_pnpm
 
 case "${1:-}" in
     doctor)
@@ -45,6 +46,7 @@ case "${1:-}" in
         ./scripts/dev-sign.sh bundle
         if [[ "$1" == run ]]; then open "$app"; fi ;;
     test)
+        ./tests/scripts.sh
         cargo test --locked --manifest-path "$manifest"
         pnpm test ;;
     *) echo "사용법: $0 {doctor|install|dev|build|run|test|clean}" >&2; exit 2 ;;

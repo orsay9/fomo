@@ -130,6 +130,28 @@ async function hidden(p: Page, hidden: boolean) {
     document.dispatchEvent(new Event('visibilitychange'))
   }, hidden)
 }
+test('UI-54 숨긴 창은 조회를 멈추고 복귀할 때 세션과 차트를 재사용한다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p)
+  const dock = (hidden: boolean) =>
+    p.evaluate((value) => Reflect.get(window, 'emit')('workspace-hidden', value), hidden)
+  await dock(true)
+  await p.clock.fastForward(30000)
+  expect(await queries(p, 'prices')).toHaveLength(1)
+  await hidden(p, true)
+  await dock(false)
+  await p.clock.fastForward(20000)
+  expect(await queries(p, 'prices')).toHaveLength(1)
+  await hidden(p, false)
+  await expect.poll(() => queries(p, 'prices')).toHaveLength(2)
+  await expect(p.getByRole('timer')).toHaveText('10s')
+  await dock(true)
+  await dock(false)
+  await expect.poll(() => queries(p, 'prices')).toHaveLength(3)
+  expect(await queries(p, 'chart')).toHaveLength(1)
+  expect(await p.evaluate(() => Reflect.get(window, 'connectionAttempts')())).toBe(1)
+})
+
 test('UI-42 활성 탭과 작업 공간만 갱신하고 완료된 시점부터 시간을 센다', async ({ page: p }) => {
   await clock(p)
   await connect(p, 'market-delay')
@@ -675,8 +697,8 @@ test('UI-53 앱 정보에서 라이선스 원문을 로컬로 읽고 전환하�
   const dialog = p.getByRole('dialog', { name: '오픈소스 라이선스' })
   const text = dialog.locator('pre')
   const entries = [
-    ['Lightweight Charts™', 'reference/hts/vendor/LICENSE'],
-    ['fancy-canvas', 'reference/hts/vendor/fancy-canvas.LICENSE'],
+    ['Lightweight Charts™', 'docs/licenses/lightweight-charts/LICENSE'],
+    ['fancy-canvas', 'docs/licenses/fancy-canvas/LICENSE'],
     ['React', 'node_modules/react/LICENSE'],
     ['Tauri API', 'node_modules/@tauri-apps/api/LICENSE-MIT'],
   ]

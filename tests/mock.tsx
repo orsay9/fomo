@@ -9,8 +9,8 @@ import { TradingWorkspace } from './SimulatedWorkspace'
 import { TradingAuthentication } from '../src/trading/Authentication'
 import { marketRules } from '../src/trading/ticket'
 import { reload } from '../src/trading/account'
-import daily from '../fixtures/daily.json'
-import examples from '../contracts/m1.jsonl?raw'
+import daily from './fixtures/daily.json'
+import examples from './fixtures/m1.jsonl?raw'
 import type { Snapshot } from '../src/trading/model'
 import type { TokenSession } from '../src/desktop'
 import { prices } from '../src/trading/quotes'
@@ -124,6 +124,7 @@ mockIPC(
       if (location.search === '?token-cleanup') return { ...keyStatus, traceCleanupFailed: true }
       return keyStatus
     }
+    if (command === 'close_workspace_window') return
     if (command === 'mock_traces') {
       const existing = sessionStorage.getItem('mock-traces')
       const data = JSON.parse(existing ?? '[]')

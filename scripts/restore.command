@@ -72,14 +72,16 @@ restore() {
     local -a files labels
     local file stamp version expected='' choice=1
     if [[ $action == --undo ]]; then
-        files=(before-restore/<->-*.saved(N/On))
+        files=(before-restore/<->-*.saved(NOn))
         (( $#files )) || fail '되돌릴 복구 기록이 없습니다.'
+        [[ -d $files[1] && ! -L $files[1] ]] || fail '복구 기록 경로를 확인해 주세요.'
         file=$files[1]/$db
         [[ -f $file ]] || fail '직전 복구 전에는 설정 DB가 없었습니다.'
     else
         local pattern='^fomo-([0-9]{20})-v([0-9]+)-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.sqlite3$'
-        for file in backups/fomo-*.sqlite3(N.On); do
+        for file in backups/fomo-*.sqlite3(NOn); do
             [[ $file:t =~ $pattern ]] || continue
+            [[ -f $file && ! -L $file ]] || fail '백업 경로에 일반 파일이 아닌 항목이 있어 중단했습니다.'
             stamp=$(TZ=Asia/Seoul date -r "$((10#${match[1][1,14]}))" '+%Y-%m-%d %H:%M:%S') || fail '백업 시각을 확인할 수 없습니다.'
             files+=("$file")
             labels+=("$stamp.${match[1][15,17]} KST  ·  v$match[2]")
@@ -103,7 +105,7 @@ restore() {
     tmp=$(mktemp -d .restore.XXXXXXXX)
     trap "rm -rf -- '$tmp'" EXIT
     copy_state "$file" "$tmp/$db"
-    version=$(sql "$tmp/$db" 'PRAGMA user_version' 2>/dev/null) || fail '손상된 백업입니다.'
+    version=$(sql "$tmp/$db" 'PRAGMA trusted_schema=OFF; PRAGMA user_version' 2>/dev/null) || fail '손상된 백업입니다.'
     [[ $version == [1-4] && ( -z $expected || $version == $expected ) ]] || fail '지원하지 않거나 이름과 일치하지 않는 백업 버전입니다.'
     validate "$tmp/$db" "$version" || fail '백업의 무결성 또는 설정 형식을 확인할 수 없습니다.'
     if [[ $version != 4 && $action != --undo ]]; then
@@ -117,20 +119,23 @@ restore() {
     if [[ -e $db ]]; then
         copy_state "$db" "$tmp/previous/$db"
         local current
-        current=$(sql -readonly "$tmp/previous/$db" 'PRAGMA user_version' 2>/dev/null) || current=''
+        current=$(sql -readonly "$tmp/previous/$db" 'PRAGMA trusted_schema=OFF; PRAGMA user_version' 2>/dev/null) || current=''
         [[ -z $current || $current == [0-4] ]] || fail '현재 DB 버전을 지원하는 복구 명령을 사용해 주세요.'
     elif [[ -L $db || -e $db-wal || -e $db-shm || -e $db-journal ]]; then
         fail '기존 설정 파일 구성을 확인해 주세요.'
     fi
 
     # 복구 실패로 직전 되돌리기 지점이 바뀌지 않게 성공한 사본만 목록에 넣는다.
+    require_stopped
+    [[ ! -L before-restore && ! -L $db && ! -L $db-wal && ! -L $db-shm && ! -L $db-journal ]] ||
+        fail '복구 경로에 심볼릭 링크가 있어 중단했습니다.'
     mkdir -p before-restore
     zmodload zsh/datetime
     local archive="before-restore/${EPOCHREALTIME/./}-${tmp:t:e}"
     mv "$tmp/previous" "$archive"
     if [[ -e $db-wal || -e $db-shm || -e $db-journal ]]; then
         # 부속 파일이 있으면 SQLite 트랜잭션으로 교체해 이전 WAL의 재적용을 막는다.
-        sql "$db" ".restore $tmp/$db" || fail 'SQLite 복구를 완료할 수 없습니다.'
+        sql "$db" 'PRAGMA trusted_schema=OFF;' ".restore $tmp/$db" || fail 'SQLite 복구를 완료할 수 없습니다.'
     else
         mv -f "$tmp/$db" "$db" || fail '설정 파일을 교체할 수 없습니다.'
     fi

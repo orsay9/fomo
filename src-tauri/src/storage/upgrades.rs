@@ -2,6 +2,11 @@ use super::*;
 use serde_json::{json, Value};
 use std::fs;
 
+#[test]
+fn sqlite_includes_wal_page_size_fix() {
+    assert!(rusqlite::version_number() >= 3_054_000);
+}
+
 struct Profile(PathBuf);
 
 impl Profile {
@@ -57,6 +62,29 @@ fn setting(v: Value) -> settings::Setting {
 
 fn state(db: &Storage) -> Value {
     json!({"tabs": db.load().unwrap(), "settings":db.settings().unwrap()})
+}
+
+#[cfg(unix)]
+#[test]
+fn new_storage_is_private_and_rejects_symlinks() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = Profile::new();
+    let dir = root.0.join("profile");
+    let db = Storage::open(&dir).unwrap();
+    db.backup().unwrap();
+    for path in [&dir, &dir.join("backups")] {
+        assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
+    }
+    assert!(!db
+        .0
+        .pragma_query_value(None, "trusted_schema", |r| r.get::<_, bool>(0))
+        .unwrap());
+    drop(db);
+    symlink(&dir, root.0.join("alias")).unwrap();
+    assert!(Storage::open(&root.0.join("alias")).is_err());
+    symlink(dir.join(DATABASE), root.0.join(DATABASE)).unwrap();
+    assert!(Storage::open(&root.0).is_err());
+    assert!(Storage::open(&dir).is_ok());
 }
 
 #[test]
@@ -342,6 +370,25 @@ mod restore_command {
         assert!(restored["settings"]["watch"].is_null());
         run(&home, "--undo", "", 1, true);
         assert_eq!(state(&Storage::open(&dir).unwrap()), current);
+    }
+
+    #[test]
+    fn latest_never_falls_back_to_an_older_backup_if_the_newest_is_a_link() {
+        let home = Profile::new();
+        let dir = profile(&home);
+        let mut db = Storage::open(&dir).unwrap();
+        db.backup().unwrap();
+        let newest = dir.join("backups").join(db.backup().unwrap());
+        db.save_setting(setting(watch()), 0).unwrap();
+        drop(db);
+        let live = dir.join(DATABASE);
+        let bytes = fs::read(&live).unwrap();
+        let outside = home.0.join("untouched");
+        fs::rename(&newest, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, newest).unwrap();
+        run(&home, "--latest", "", 1, false);
+        assert_eq!(fs::read(live).unwrap(), bytes);
+        assert!(!dir.join("before-restore").exists());
     }
 
     #[test]

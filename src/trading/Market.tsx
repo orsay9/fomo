@@ -14,7 +14,6 @@ import {
 } from './model'
 import { ExchangeRates } from './Exchange'
 import { terms } from './terms'
-import { reload } from './account'
 import { amount, quoteText } from './quotes'
 import { InstrumentLabel } from './InstrumentLabel'
 
@@ -206,11 +205,13 @@ export function Book({
   s,
   locked,
   choose,
+  reload,
   empty,
 }: {
   s: BookData
   locked?: boolean
   choose?: (n: bigint) => void
+  reload?: () => void
   empty?: ReactNode
 }) {
   const qty = (n: bigint) => (choose ? num(n) : amount(n))

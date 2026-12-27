@@ -696,6 +696,9 @@ mod tests {
         assert!(!trusted_page(&dev, None));
         for url in [
             "tauri://localhost/tests/",
+            "tauri://localhost/?preview",
+            "tauri://other@localhost/",
+            "http://127.0.0.1:1420/?preview",
             "tauri://elsewhere/",
             "http://127.0.0.1:1420/tests/",
             "http://127.0.0.1:1421/",

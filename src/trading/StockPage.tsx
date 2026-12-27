@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { reload } from './account'
 import { Book, Summary } from './Market'
 import { ChartPanel, DailyChart, type ChartCache } from './DailyChart'
 import { Order } from './Order'
@@ -69,7 +70,12 @@ export function StockPage({
           </ChartPanel>
           <History key={index} a={a} s={s} time={time} open={tab.open} scope={(open) => update({ open })} />
         </div>
-        <Book s={s} locked={draft.type === 'MARKET'} choose={(n) => edit({ price: priceText(n, s) })} />
+        <Book
+          reload={reload}
+          s={s}
+          locked={draft.type === 'MARKET'}
+          choose={(n) => edit({ price: priceText(n, s) })}
+        />
         <Order
           interrupted={interrupted}
           s={s}

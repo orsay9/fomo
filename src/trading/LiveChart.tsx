@@ -1,3 +1,4 @@
+import { onVisibilityChange, windowHidden } from '../visibility'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { marketRead } from '../desktop'
 import { DailyPlot } from './DailyChart'
@@ -50,7 +51,7 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range }: Props)
     let active = true
     let pending = false
     const load = async (fill: boolean) => {
-      if (!active || pending || document.hidden || history.page?.nextKey === null) return
+      if (!active || pending || windowHidden() || history.page?.nextKey === null) return
       pending = true
       loading(true)
       fail(false)
@@ -63,7 +64,7 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range }: Props)
             !fill ||
             !data.nextKey ||
             !data.candles.length ||
-            document.hidden ||
+            windowHidden() ||
             data.candles[0].date <= firstDay(data.candles.at(-1)!.date, range)
           )
             break
@@ -76,18 +77,18 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range }: Props)
       }
     }
     const initial = () => {
-      if (document.hidden) return
+      if (windowHidden()) return
       if (history.page) set(history.page)
       const days = history.page?.candles
       if (!days?.length || days[0].date > firstDay(days.at(-1)!.date, range)) void load(true)
     }
     get.current = () => void load(false)
     initial()
-    document.addEventListener('visibilitychange', initial)
+    const unwatch = onVisibilityChange(initial)
     return () => {
       active = false
       get.current = () => {}
-      document.removeEventListener('visibilitychange', initial)
+      unwatch()
     }
   }, [issuedAt, history, item.info.key, range])
   const candles = page?.candles

@@ -116,9 +116,10 @@ impl Listing {
 }
 
 fn open(directory: &Path) -> Result<Connection> {
-    std::fs::create_dir_all(directory)
+    crate::storage::ensure_directory(directory)
         .map_err(|_| Failure::new("STORAGE_UNAVAILABLE", "CATALOG"))?;
-    let db = Connection::open(directory.join("instruments.sqlite3"))?;
+    let db =
+        crate::storage::open_database(&directory.join("instruments.sqlite3"), Default::default())?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS listings(market TEXT PRIMARY KEY, snapshot BLOB NOT NULL)",
     )?;

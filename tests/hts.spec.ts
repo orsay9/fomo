@@ -9,7 +9,7 @@ function scenarios(app: boolean) {
   // 이전 오프라인 시안과 현재 앱이 함께 검증하는 동작은 같은 시나리오를 쓴다.
   const watchTitle = app ? '관심 종목' : '관심종목'
   const assetsTitle = app ? '보유 자산' : '내 계좌'
-  const url = pathToFileURL(path.resolve('reference/hts/index.html')).href
+  const url = pathToFileURL(path.resolve('tests/fixtures/hts/index.html')).href
   const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
   const search = async (p: Page, query: string) => {
     const field = p.getByRole('combobox', { name: '종목 검색' })
