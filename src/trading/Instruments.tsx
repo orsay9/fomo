@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { instrumentCatalog, marketRead } from '../desktop'
+import { Icon, Modal } from '../shell/Controls'
+import { koreaDateTime } from './clock'
+import { instrumentInfo, num, type Directory } from './model'
+import { listingInterval, markets, type Listing } from './quotes'
+
+const all = Object.values(markets).flat()
+type Lists = Record<string, Listing>
+type Progress = Record<string, 'loading' | 'failed' | 'ready'>
+
+// 창당 한 번 로드한다. 다른 창과의 중복 조회는 Rust가 DB의 성공 시각으로 걸러낸다.
+export function useInstruments(issuedAt?: number) {
+  const [lists, set] = useState<Lists>({})
+  const [status, change] = useState<Progress>({})
+  const [loaded, ready] = useState(false)
+  const manual = useRef<(group: readonly string[]) => void>(() => {})
+  useEffect(() => {
+    let disposed = false
+    void instrumentCatalog()
+      .then((rows) => {
+        if (!disposed) set(Object.fromEntries(rows.map((list) => [list.market, list])))
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!disposed) ready(true)
+      })
+    return () => {
+      disposed = true
+    }
+  }, [])
+  useEffect(() => {
+    if (!loaded || issuedAt === undefined) return
+    let disposed = false
+    const timers = new Map<string, number>()
+    const pending = new Set<string>()
+    const deadlines = new Map<string, number>()
+    for (const m of all) deadlines.set(m, lists[m] ? lists[m].fetched_at + listingInterval : 0)
+    function schedule(market: string, force = false) {
+      clearTimeout(timers.get(market))
+      if (disposed || pending.has(market) || document.hidden) return
+      const delay = deadlines.get(market)! - Date.now()
+      if (!force && delay > 0) {
+        timers.set(
+          market,
+          window.setTimeout(() => schedule(market), Math.min(delay, listingInterval)),
+        )
+        return
+      }
+      pending.add(market)
+      change((s) => ({ ...s, [market]: 'loading' }))
+      void marketRead(issuedAt!, 'list', { market, force })
+        .then((list) => {
+          if (disposed) return
+          deadlines.set(market, list.fetched_at + listingInterval)
+          set((s) => ({ ...s, [market]: list }))
+          change((s) => ({ ...s, [market]: 'ready' }))
+        })
+        .catch(() => {
+          if (disposed) return
+          deadlines.set(market, Date.now() + listingInterval)
+          change((s) => ({ ...s, [market]: 'failed' }))
+        })
+        .finally(() => {
+          pending.delete(market)
+          if (!disposed) schedule(market)
+        })
+    }
+    const resume = () => all.forEach((m) => schedule(m))
+    manual.current = (group) => group.forEach((m) => schedule(m, true))
+    document.addEventListener('visibilitychange', resume)
+    resume()
+    return () => {
+      disposed = true
+      manual.current = () => {}
+      document.removeEventListener('visibilitychange', resume)
+      timers.forEach((id) => clearTimeout(id))
+    }
+  }, [issuedAt, loaded])
+  return {
+    lists,
+    loaded,
+    status,
+    enabled: issuedAt !== undefined,
+    refresh: (group: readonly string[]) => manual.current(group),
+  }
+}
+type Instruments = ReturnType<typeof useInstruments>
+
+export function useDirectory(lists: Lists, samples: Directory) {
+  // 기존 모의 탭 ID는 같은 거래소에 한해 유지한다. 다른 종목은 시장과 코드를 함께 사용한다.
+  const [sampleMarkets] = useState(() => new Map(Object.values(samples).map((s) => [s.info.key, s.alias])))
+  return useMemo(() => {
+    const directory: Directory = Object.create(null)
+    for (const list of Object.values(lists))
+      for (const entry of list.stocks) {
+        const info = instrumentInfo({ ...entry, securityType: entry.security_type })
+        const id = sampleMarkets.has(info.key) ? info.symbol : info.key
+        directory[id] = { id, info, alias: sampleMarkets.get(info.key) }
+      }
+    return directory
+  }, [lists, sampleMarkets])
+}
+
+export function InstrumentsButton({ data }: { data: Instruments }) {
+  const [open, show] = useState(false)
+  const { lists, loaded, status, enabled, refresh } = data
+  return (
+    <>
+      <button
+        className="instruments-button"
+        aria-label="종목 데이터"
+        title="종목 데이터"
+        onClick={() => show(true)}
+      >
+        <Icon name="database" size={16} />
+        종목
+      </button>
+      {open && (
+        <Modal className="instruments-panel" title="종목 데이터" close={() => show(false)}>
+          <div className="catalog-summary">
+            <Icon name="database" size={21} />
+            <div>
+              <small>저장된 종목</small>
+              <strong>{num(Object.values(lists).reduce((n, l) => n + l.stocks.length, 0))}개</strong>
+            </div>
+            <span>24시간마다 자동 갱신</span>
+          </div>
+          {Object.entries(markets).map(([region, group]) => {
+            const busy = enabled && group.some((m) => status[m] === 'loading')
+            return (
+              <div key={region} className="market-group">
+                <div className="row">
+                  <h3>{region}</h3>
+                  <button
+                    disabled={!enabled || busy || !loaded}
+                    onClick={() => refresh(group)}
+                    aria-label={region + ' 종목 갱신'}
+                  >
+                    <Icon name="refresh" size={14} />
+                    {busy ? '갱신 중' : '지금 갱신'}
+                  </button>
+                </div>
+                <div className="market-line headings">
+                  <span>거래소</span>
+                  <span>종목 수</span>
+                  <span>기준일</span>
+                  <span>최근 갱신 (KST)</span>
+                </div>
+                {group.map((m) => {
+                  const row = lists[m]
+                  return (
+                    <div className="market-line" key={m}>
+                      <b>{m}</b>
+                      <span>{row ? num(row.stocks.length) : '—'}</span>
+                      <span>{row ? row.list_date.replaceAll('-', '.') : '—'}</span>
+                      <span>{row ? koreaDateTime(row.fetched_at).replace(' KST', '') : '—'}</span>
+                    </div>
+                  )
+                })}
+                {enabled && group.some((m) => status[m] === 'failed') && (
+                  <p role="alert">
+                    {group.filter((m) => status[m] === 'failed').join(' · ')} 갱신 실패 · 저장된 목록은
+                    유지됩니다.
+                  </p>
+                )}
+              </div>
+            )
+          })}
+          <small className="market-note">
+            <Icon name="info" size={15} />
+            {enabled
+              ? '기준일은 거래소 현지 영업일이에요. 휴장일에는 바뀌지 않을 수 있어요.'
+              : '조회 연결 후 종목 목록을 갱신할 수 있어요.'}
+          </small>
+        </Modal>
+      )}
+    </>
+  )
+}

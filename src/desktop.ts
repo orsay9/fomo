@@ -113,3 +113,11 @@ export async function chart(item: Instrument, range: RangeCode, signal: AbortSig
   } while (nextKey)
   return candles
 }
+
+type Reads = import('./trading/quotes').Reads
+export const instrumentCatalog = () => invoke<import('./trading/quotes').Listing[]>('instrument_catalog')
+export const marketRead = <K extends keyof Reads>(issuedAt: number, kind: K, params: Reads[K][0]) =>
+  invoke<Reads[K][1]>('market_read', { issuedAt, query: { kind, ...params } })
+
+export const marketRates = (issuedAt: number) =>
+  invoke<import('./trading/quotes').MarketRates>('market_rates', { issuedAt })

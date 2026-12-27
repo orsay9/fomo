@@ -11,6 +11,10 @@ import daily from '../fixtures/daily.json'
 import examples from '../contracts/m1.jsonl?raw'
 import type { Snapshot } from '../src/trading/model'
 import type { TokenSession } from '../src/desktop'
+import { prices } from '../src/trading/quotes'
+import { instrumentInfo } from '../src/trading/model'
+import { searchIndex } from '../src/trading/Market'
+import { marketFixture, savedLists } from './market'
 import { liveFixture, traceFixture } from './accounts'
 import '../src/style.css'
 
@@ -43,7 +47,13 @@ function connect(allowIssue: unknown) {
       session = {
         scope: location.search === '?token-trade' ? 'openapi:read openapi:trade' : 'openapi:read',
         issuedAt: Date.now(),
-        expiresAt: Date.now() + (location.search === '?token-expiry' ? 5000 : 86400000),
+        expiresAt:
+          Date.now() +
+          (location.search === '?token-expiry'
+            ? 5000
+            : location.search === '?token-daily'
+              ? 172800000
+              : 86400000),
         accountCount: 2,
         stockCount: 1,
       }
@@ -130,6 +140,25 @@ mockIPC(
       }
       return { entries: accountLog.read(), failed: location.search === '?token-storage' }
     }
+    if (command === 'instrument_catalog') return Object.values(savedLists())
+    if (command === 'market_rates') {
+      if (!session || session.issuedAt !== args.issuedAt) throw { reason: 'EXPIRED_TOKEN' }
+      const { accounts, baseRate, fetchedAt, receivedAt } = liveFixture()
+      const { buyRate, sellRate } = accounts[1]
+      return {
+        baseRate: location.search === '?token-fallback' ? '1400.50123' : baseRate,
+        fetchedAt,
+        receivedAt,
+        buyRate: location.search === '?token-fallback' ? null : buyRate,
+        sellRate: location.search === '?token-fallback' ? null : sellRate,
+      }
+    }
+    if (command === 'market_read') {
+      if (!session || session.issuedAt !== args.issuedAt || session.expiresAt <= Date.now())
+        throw { reason: 'EXPIRED_TOKEN' }
+      calls.push({ command, args: { query: args.query } })
+      return marketFixture(args.query as Parameters<typeof marketFixture>[0])
+    }
     if (command === 'account_snapshot') {
       if (!session || args.issuedAt !== session.issuedAt || session.expiresAt <= Date.now())
         throw { reason: 'EXPIRED_TOKEN' }
@@ -143,7 +172,7 @@ mockIPC(
       if (location.search === '?token-cache' && args.reuse && firstFetched !== undefined) {
         return { ...liveFixture(), fetchedAt: firstFetched }
       }
-      if ((location.search === '?token-late' && n === 1) || (location.search === '?token-cache' && n === 3))
+      if ((location.search === '?token-late' && n === 1) || (location.search === '?token-cache' && n === 2))
         await new Promise<void>((resolve) =>
           window.addEventListener('finish-live', () => resolve(), { once: true }),
         )
@@ -265,6 +294,20 @@ mockIPC(
   { shouldMockEvents: true },
 )
 Object.assign(window, {
+  testBatches: async () => {
+    const list = Array.from({ length: 15000 }, (_, i) =>
+      instrumentInfo({ name: '합성 종목 ' + i, market: 'NASDAQ', symbol: i === 5 ? 'SAMPLE' : 'S' + i }),
+    )
+    const search = searchIndex(list.map((info) => ({ id: info.key, info })))
+    const response = await prices(session!.issuedAt, [...list.slice(0, 101), list[0]], () => false)
+    return {
+      length: response.size,
+      missing: response.get(list[5].key),
+      last: response.get(list[100].key)?.price,
+      best: search('s14999')[0].info.symbol,
+      limit: search('합성종목').length,
+    }
+  },
   removeBids: () => {
     const s = demo.instruments.find((i) => i.symbol === 'QQQ')!
     s.book = s.book?.filter((l) => l.side === 'ASK')

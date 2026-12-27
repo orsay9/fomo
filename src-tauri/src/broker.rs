@@ -1,5 +1,6 @@
 // 앱 시작과 인증 창에서 공유하는 조회 전용 연결. 모의 계좌와 주문 경로는 사용하지 않는다.
 pub mod accounts;
+pub mod market;
 mod transport;
 use crate::domain::{Failure, Result};
 use reqwest::blocking::{Client, RequestBuilder};
@@ -19,7 +20,7 @@ const LIMITED: Failure = Failure::new("BROKER", "RATE_LIMITED");
 const MAX_RESPONSE: u64 = 4 * 1024 * 1024;
 type RetryAfter = Option<(Instant, Duration)>;
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -64,6 +65,7 @@ pub struct Session {
     retry_after: RetryAfter,
     last_check: Option<(Instant, Result<()>)>,
     assets: accounts::Reader,
+    market_session: std::sync::Arc<()>,
 }
 
 impl Session {
@@ -95,6 +97,7 @@ impl Session {
     fn invalidate(&mut self, reason: Failure) {
         self.failure = Some(reason);
         self.token = None;
+        self.market_session = Default::default();
         self.last_check = None;
         self.assets = accounts::Reader::default();
     }
@@ -299,6 +302,7 @@ fn broker_error(status: u16, body: &serde_json::Value) -> Failure {
         Some("ACCOUNT_UNAVAILABLE" | "ACCOUNT_NOT_OPENAPI_ORDERABLE") if status == 422 => {
             "ACCOUNT_UNAVAILABLE"
         }
+        Some("ORDERBOOK_UNAVAILABLE") if status == 422 => "ORDERBOOK_UNAVAILABLE",
         Some("REVOKED_TOKEN") => "REVOKED_TOKEN",
         Some("EXPIRED_TOKEN") => "EXPIRED_TOKEN",
         Some("INVALID_TOKEN") => "INVALID_TOKEN",

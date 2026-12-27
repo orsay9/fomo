@@ -431,8 +431,33 @@ fn collect(
     })
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketRates {
+    fetched_at: u64,
+    received_at: String,
+    base_rate: Decimal,
+    buy_rate: Option<String>,
+    sell_rate: Option<String>,
+}
+impl From<&Snapshot> for MarketRates {
+    fn from(view: &Snapshot) -> Self {
+        let account = view.accounts.iter().find(|a| a.is_openapi_orderable);
+        Self {
+            fetched_at: view.fetched_at,
+            received_at: view.received_at.clone(),
+            base_rate: view.base_rate.clone(),
+            buy_rate: account.and_then(|a| a.buy_rate.clone()),
+            sell_rate: account.and_then(|a| a.sell_rate.clone()),
+        }
+    }
+}
+
+type Get<'a> = dyn FnMut(Query, &mut trace::Receipt) -> Result<Body> + Send + 'a;
+
 #[derive(Default)]
 pub(super) struct Reader {
+    market_rates: Option<(Instant, Result<MarketRates>)>,
     traces: trace::Log,
     pending_auth: Option<trace::Batch>,
     listing: Option<(SystemTime, Vec<Account>)>,
@@ -494,6 +519,7 @@ impl Reader {
                 .filter(|a| a.account_type == "STOCK")
                 .count(),
         );
+        self.market_rates = None;
         self.listing = Some((SystemTime::now(), accounts));
         Ok(counts)
     }
@@ -561,11 +587,7 @@ impl Session {
             .filter(|s| s.issued_at == issued_at)
             .ok_or(EXPIRED)?;
         if let Some((finished, response)) = &self.assets.previous {
-            let max_age = if reuse {
-                REVISIT_TTL
-            } else {
-                Duration::from_secs(1)
-            };
+            let max_age = if reuse { REVISIT_TTL } else { Duration::ZERO };
             if requested <= *finished
                 || (self.assets.list_fresh()
                     && response.as_ref().is_ok_and(|s| {
@@ -577,8 +599,88 @@ impl Session {
                 return response.clone();
             }
         }
+        let result = self.read_with(
+            info.expires_at,
+            true,
+            fetch,
+            |list, refs, log, balances, exchange| collect(list, refs, log, balances, exchange),
+        );
+        if let Some(token) = self.token.as_mut() {
+            if let Ok(view) = &result {
+                token.info.account_count = Some(view.accounts.len());
+                token.info.stock_count = Some(view.accounts.iter().filter(|a| a.stock).count());
+                self.assets.market_rates = Some((Instant::now(), Ok(MarketRates::from(view))));
+            }
+            self.assets.previous = Some((Instant::now(), result.clone()));
+        }
+        result
+    }
+
+    pub fn market_rates(&mut self, issued_at: u64, requested: Instant) -> Result<MarketRates> {
+        self.market_rates_with(issued_at, requested, send_observed)
+    }
+
+    fn market_rates_with(
+        &mut self,
+        issued_at: u64,
+        requested: Instant,
+        fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
+            + Sync,
+    ) -> Result<MarketRates> {
+        let info = self
+            .info()
+            .filter(|s| s.issued_at == issued_at)
+            .ok_or(EXPIRED)?;
+        if let Some((finished, result)) = &self.assets.market_rates {
+            if requested <= *finished
+                || (result.is_ok() && finished.elapsed() < REVISIT_TTL && self.assets.list_fresh())
+            {
+                return result.clone();
+            }
+        }
+        let result = self.read_with(
+            info.expires_at,
+            false,
+            fetch,
+            |list, _, log, _, exchange| {
+                let account = list.iter().find(|a| a.orderable());
+                let selected = account.map(std::slice::from_ref).unwrap_or_default();
+                let (base, mut pairs) = load_rates(selected, exchange, log)?;
+                let (buy_rate, sell_rate) = account
+                    .and_then(|a| pairs.remove(&a.account_sequence))
+                    .unzip();
+                Ok(MarketRates {
+                    fetched_at: now_ms(),
+                    received_at: base.received_at,
+                    base_rate: base.exchange_rate,
+                    buy_rate,
+                    sell_rate,
+                })
+            },
+        );
+        if self.token.is_some() {
+            self.assets.market_rates = Some((Instant::now(), result.clone()));
+        }
+        result
+    }
+
+    // 계좌 목록·호출 간격·제한 응답은 화면에 관계없이 같은 세션이 관리한다.
+    fn read_with<T>(
+        &mut self,
+        expires_at: u64,
+        record: bool,
+        fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
+            + Sync,
+        read: impl FnOnce(
+            &[Account],
+            &mut HashMap<u64, String>,
+            &trace::Batch,
+            &mut Get<'_>,
+            &mut Get<'_>,
+        ) -> Result<T>,
+    ) -> Result<T> {
         let client = self.client()?;
-        let token = self.token.as_mut().ok_or(EXPIRED)?;
+        let token = self.token.as_ref().ok_or(EXPIRED)?;
         let start = Instant::now();
         let reader = &mut self.assets;
         let batch = trace::Batch::default();
@@ -603,7 +705,7 @@ impl Session {
                 if stopped.load(Ordering::Relaxed) {
                     return Err(CANCELLED);
                 }
-                if now_ms() >= info.expires_at {
+                if now_ms() >= expires_at {
                     return Err(EXPIRED);
                 }
                 let left = DEADLINE.checked_sub(start.elapsed()).ok_or(TIMEOUT)?;
@@ -633,12 +735,12 @@ impl Session {
                 })?;
             }
             let accounts = &reader.listing.as_ref().ok_or(INVALID_RESPONSE)?.1;
-            collect(
+            read(
                 accounts,
                 &mut reader.refs,
                 &batch,
-                |q, receipt| get(q, &mut reader.account_call, &mut self.retry_after, receipt),
-                |q, receipt| {
+                &mut |q, receipt| get(q, &mut reader.account_call, &mut self.retry_after, receipt),
+                &mut |q, receipt| {
                     get(
                         q,
                         &mut reader.exchange_call,
@@ -653,13 +755,16 @@ impl Session {
             .as_ref()
             .map(|(_, list)| list.as_slice())
             .unwrap_or_default();
-        reader.traces.flush(batch, accounts);
-        if now_ms() >= info.expires_at {
+        if record {
+            reader.traces.flush(batch, accounts);
+        }
+        if now_ms() >= expires_at {
             result = Err(EXPIRED);
         }
         if let Err(error) = &result {
             if *error == UNAVAILABLE {
                 reader.listing = None;
+                reader.market_rates = None;
             }
             if invalid_token(*error) {
                 self.invalidate(*error);
@@ -668,11 +773,6 @@ impl Session {
         } else {
             self.failure = None;
         }
-        if let Ok(view) = &result {
-            token.info.account_count = Some(view.accounts.len());
-            token.info.stock_count = Some(view.accounts.iter().filter(|a| a.stock).count());
-        }
-        reader.previous = Some((Instant::now(), result.clone()));
         result
     }
 }

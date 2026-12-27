@@ -21,7 +21,7 @@ import {
   type TokenSession,
 } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
-import { fixedPages } from './terms'
+import { useInstruments } from './Instruments'
 import { koreaDateTime, koreaTime } from './clock'
 
 function access(session: TokenSession | null) {
@@ -90,7 +90,17 @@ function useConnection() {
     return () => clearTimeout(timer)
   }, [session, sync])
 
-  return { session, registered: state?.registered, problem: state?.error, warning, open, show, sync }
+  const instruments = useInstruments(session?.scope === 'openapi:read' ? session.issuedAt : undefined)
+  return {
+    instruments,
+    session,
+    registered: state?.registered,
+    problem: state?.error,
+    warning,
+    open,
+    show,
+    sync,
+  }
 }
 
 const AuthenticationContext = createContext<ReturnType<typeof useConnection> | null>(null)
@@ -361,7 +371,7 @@ function KeyDialog({
       <small className="auth-note">
         <Icon name="info" size={15} />
         {session
-          ? fixedPages.accounts.title + '에서만 실계좌를 조회합니다. 시세와 주문은 모의 상태입니다.'
+          ? '보유 자산과 시세를 조회합니다. 실제 주문은 지원하지 않습니다.'
           : '키를 저장하면 다음 실행부터 조회 전용으로 자동 연결합니다. 새 토큰을 발급하면 기존 토큰은 만료됩니다.'}
       </small>
     </Modal>

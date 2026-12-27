@@ -41,6 +41,7 @@ struct Instrument {
     symbol: String,
     name: String,
     alias: String,
+    security_type: String,
     currency: String,
     price: String,
     change: String,
@@ -167,6 +168,21 @@ struct Level {
     side: String,
     price: String,
     quantity: String,
+}
+
+pub fn valid_symbol(market: &str, symbol: &str) -> bool {
+    let valid = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
+    match market {
+        "KOSPI" | "KOSDAQ" => matches!(symbol.len(), 6 | 9) && symbol.bytes().all(valid),
+        "NASDAQ" | "NYSE" | "AMEX" => {
+            !symbol.is_empty()
+                && symbol.len() <= 32
+                && symbol
+                    .bytes()
+                    .all(|b| valid(b) || matches!(b, b'.' | b'-' | b'/'))
+        }
+        _ => false,
+    }
 }
 
 pub fn known_instrument(market: &str, symbol: &str) -> bool {

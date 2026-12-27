@@ -46,15 +46,23 @@ impl Tab {
         self.module_id == "trading"
             && title
             && self.view.as_ref().is_none_or(|v| {
-                let mut symbols = std::collections::HashSet::new();
+                let mut keys = std::collections::HashSet::new();
                 v.stocks.len() <= 12
                     && v.stocks.iter().all(|s| {
-                        symbols.insert(s.symbol.as_str())
+                        keys.insert((&s.market, &s.symbol))
                             && matches!(s.range.as_str(), "1m" | "3m" | "6m" | "1y")
-                            && crate::domain::known_instrument(&s.market, &s.symbol)
+                            && crate::domain::valid_symbol(&s.market, &s.symbol)
                     })
                     && match v.page.as_str() {
-                        "stock" => v.selected.as_deref().is_some_and(|id| symbols.contains(id)),
+                        "stock" => v.selected.as_deref().is_some_and(|id| {
+                            v.stocks
+                                .iter()
+                                .filter(|s| {
+                                    id == s.symbol || id == format!("{}:{}", s.market, s.symbol)
+                                })
+                                .count()
+                                == 1
+                        }),
                         "home" | "watch" | "accounts" => v.selected.is_none(),
                         _ => false,
                     }
@@ -87,7 +95,7 @@ impl Storage {
                 );
                 PRAGMA user_version = 1;",
             )?,
-            1 | 2 => (),
+            1..=3 => (),
             _ => return Err(NEWER),
         }
         if transaction.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 1 {
@@ -106,6 +114,18 @@ impl Storage {
                CASE WHEN page='balance' THEN NULL ELSE symbol END FROM trading_views;
             DROP TABLE trading_views;
             PRAGMA user_version=2;")?;
+        }
+        if transaction.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))? == 2 {
+            transaction.execute_batch("
+            ALTER TABLE stock_tabs RENAME TO old_stocks;
+            CREATE TABLE stock_tabs (
+                position INTEGER NOT NULL REFERENCES tabs(position) ON DELETE CASCADE,
+                slot INTEGER NOT NULL, market TEXT NOT NULL, symbol TEXT NOT NULL, range TEXT NOT NULL,
+                PRIMARY KEY(position,slot), UNIQUE(position,market,symbol)
+            );
+            INSERT INTO stock_tabs SELECT * FROM old_stocks;
+            DROP TABLE old_stocks;
+            PRAGMA user_version=3;")?;
         }
         transaction.commit()?;
         Ok(Self(db))
@@ -229,6 +249,30 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn same_symbol_different_markets_and_extended_code_survive_restart() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut row = tab();
+        let view = row.view.as_mut().unwrap();
+        view.stocks = [
+            ("NASDAQ", "SAMPLE"),
+            ("AMEX", "SAMPLE"),
+            ("KOSPI", "AA1234567"),
+        ]
+        .map(|(m, s)| StockTab {
+            market: m.into(),
+            symbol: s.into(),
+            range: "3m".into(),
+        })
+        .into();
+        view.selected = Some("NASDAQ:SAMPLE".into());
+        Storage::open(&root)
+            .unwrap()
+            .save(std::slice::from_ref(&row))
+            .unwrap();
+        assert_eq!(Storage::open(&root).unwrap().load().unwrap(), vec![row]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn migration_mode_isolation_rollback_and_newer_version() {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut store = Storage::open(&root).unwrap();
@@ -253,7 +297,7 @@ mod tests {
                 .unwrap(),
             99
         );
-        store.0.execute_batch("PRAGMA user_version=3").unwrap();
+        store.0.execute_batch("PRAGMA user_version=4").unwrap();
         assert!(matches!(Storage::open(&root), Err(NEWER)));
         assert_eq!(store.load().unwrap(), vec![tab()]);
         drop((store, other));

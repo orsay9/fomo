@@ -549,3 +549,26 @@ fn rate_limit_is_local_to_the_affected_group() {
         )
         .unwrap();
 }
+
+#[test]
+fn market_rates_skip_balances_share_quotes_and_keep_precision() {
+    let (mut session, issued) = connected();
+    session
+        .assets
+        .install_list(example(Query::List).unwrap())
+        .unwrap();
+    let data = session
+        .market_rates_with(issued, Instant::now(), |b, _, _| {
+            let q = query(b);
+            assert!(matches!(q, Query::Base | Query::Buy(2) | Query::Sell(2)));
+            example(q)
+        })
+        .unwrap();
+    assert_eq!(data.base_rate.0, "1400.50123");
+    assert_eq!(data.sell_rate.as_deref(), Some("1398.23"));
+    assert!(data.buy_rate.is_some());
+    session
+        .market_rates_with(issued, Instant::now(), |_, _, _| unreachable!())
+        .unwrap();
+    assert!(session.assets.previous.is_none());
+}

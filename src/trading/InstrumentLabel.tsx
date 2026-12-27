@@ -11,12 +11,9 @@ export function InstrumentLabel(props: Props) {
   const { info } = props
   if (props.layout === 'tab')
     return (
-      <>
+      <span className="tab-title" title={info.listing}>
         {info.tabTitle}
-        <span className="region" aria-hidden="true">
-          {info.region}
-        </span>
-      </>
+      </span>
     )
   if (props.layout === 'inline')
     return (

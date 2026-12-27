@@ -376,6 +376,61 @@ pub async fn account_trace_response(
 }
 
 #[tauri::command]
+pub async fn instrument_catalog(window: WebviewWindow) -> Result<Vec<broker::market::Listing>> {
+    auth_task(window, |auth| {
+        broker::market::catalog(auth.directory.as_deref().ok_or(UNAVAILABLE)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn market_rates(
+    window: WebviewWindow,
+    issued_at: u64,
+) -> Result<broker::accounts::MarketRates> {
+    let requested = std::time::Instant::now();
+    auth_task(window, move |auth| {
+        auth.session.market_rates(issued_at, requested)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn market_read(
+    window: WebviewWindow,
+    issued_at: u64,
+    query: broker::market::Query,
+) -> Result<serde_json::Value> {
+    let requested = std::time::Instant::now();
+    let since = broker::now_ms();
+    let (access, directory) = auth_task(window.clone(), move |auth| {
+        Ok((
+            auth.session.market_access(issued_at)?,
+            auth.directory.clone().ok_or(UNAVAILABLE)?,
+        ))
+    })
+    .await?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        access.read(query, requested, since, &directory)
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)?;
+    if let Err(error) = result {
+        if matches!(
+            error.reason,
+            "INVALID_TOKEN" | "REVOKED_TOKEN" | "EXPIRED_TOKEN"
+        ) {
+            auth_task(window, move |auth| {
+                auth.session.market_rejected(issued_at, error);
+                Ok(())
+            })
+            .await?;
+        }
+    }
+    result
+}
+
+#[tauri::command]
 pub async fn account_snapshot(
     window: WebviewWindow,
     issued_at: u64,

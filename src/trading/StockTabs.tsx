@@ -1,14 +1,14 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { dot, Icon } from '../shell/Controls'
 import { InstrumentLabel } from './InstrumentLabel'
-import type { Catalog } from './model'
+import type { Directory } from './model'
 import type { StockTab } from './useTradingTabs'
 import { terms } from './terms'
 
 interface Props {
   tabs: StockTab[]
   page: string
-  catalog: Catalog
+  catalog: Directory
   select: (id: string) => void
   close: (tab: StockTab) => void
   move: (id: string, to: number) => void

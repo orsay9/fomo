@@ -1,0 +1,85 @@
+import daily from '../fixtures/daily.json'
+import demo from '../fixtures/workspace.json'
+import type { Id, Listing } from '../src/trading/quotes'
+
+const other = [
+  { market: 'NYSE', symbol: 'BRK.B', name: '버크셔 해서웨이 B', securityType: 'STOCK' },
+  { market: 'AMEX', symbol: 'SAMPLE', name: '미국 지수 펀드', securityType: 'ETF' },
+  { market: 'KOSDAQ', symbol: '777777', name: '테스트 반도체', securityType: 'STOCK' },
+  { market: 'NASDAQ', symbol: 'SAMPLE', name: '나스닥 예시', securityType: 'STOCK' },
+]
+const once = new Map<string, number>()
+export const savedLists = (): Record<string, Listing> =>
+  JSON.parse(sessionStorage.getItem('market-fixture') ?? '{}')
+export async function marketFixture(q: {
+  kind: string
+  market: string
+  force: boolean
+  id: Id
+  instruments: Id[]
+  nextKey: string | null
+}) {
+  const n = (once.get(q.kind) ?? 0) + 1
+  once.set(q.kind, n)
+  if (q.kind === 'list') {
+    if (location.search === '?token-list-error' && q.market === 'NASDAQ' && q.force)
+      throw { reason: 'NETWORK' }
+    const list = {
+      market: q.market,
+      list_date: '2026-12-23',
+      fetched_at: Date.now(),
+      stocks: [...demo.instruments, ...other]
+        .filter((s) => s.market === q.market)
+        .map(({ market, symbol, name, securityType }) => ({
+          market,
+          symbol,
+          name,
+          security_type: securityType,
+        })),
+    }
+    sessionStorage.setItem('market-fixture', JSON.stringify({ ...savedLists(), [q.market]: list }))
+    return list
+  }
+  const us = (id: Id) => !id.market.startsWith('KOS')
+  if (q.kind === 'prices') {
+    if (location.search === '?token-market-error' && n === 2) throw { reason: 'RATE_LIMITED' }
+    if (location.search === '?token-market-delay' && n === 2)
+      await new Promise((r) => window.addEventListener('finish-market', r, { once: true }))
+    return q.instruments.map((id) =>
+      id.symbol === 'SAMPLE'
+        ? null
+        : us(id)
+          ? { price: '540.1234', change: '-3.4000', rate: '-0.0063' }
+          : { price: '82600.0000', change: '1100.0000', rate: '0.0135' },
+    )
+  }
+  if (q.kind === 'detail')
+    return {
+      open: us(q.id) ? '542.86' : '81700',
+      high: us(q.id) ? '544.48' : '83200',
+      low: us(q.id) ? '537.84' : '81300',
+      volume: us(q.id) ? '4784768.75' : '18432100',
+      value: us(q.id) ? '2642415151.1234' : '1520320000000',
+      upper: us(q.id) ? null : '105900',
+      lower: us(q.id) ? null : '57000',
+    }
+  if (q.kind === 'book') {
+    if (location.search === '?token-depth-error' && n === 2) throw { reason: 'NETWORK' }
+    if (location.search === '?token-closed') return { levels: [], closing: true }
+    if (us(q.id)) return { levels: [], closing: false }
+    return {
+      levels: Array.from({ length: 20 }, (_, i) => ({
+        side: i < 10 ? 'ASK' : 'BID',
+        price: String(83600 - i * 100),
+        quantity: String(3000 + ((i * 7001) % 11500)),
+      })),
+      closing: false,
+    }
+  }
+  if (q.kind === 'chart') {
+    const data = us(q.id) ? daily['NASDAQ:QQQ'] : daily['KOSPI:005930']
+    if (q.nextKey) return { candles: data.slice(0, -100), nextKey: null }
+    return { candles: data.slice(-100), nextKey: 'past' }
+  }
+  throw new Error('invalid market command')
+}

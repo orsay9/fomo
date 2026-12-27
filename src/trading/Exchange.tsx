@@ -1,3 +1,5 @@
+import { exchange, type MarketRates } from './quotes'
+import { koreaDateTime } from './clock'
 import { InfoTip } from './InfoTip'
 import { money, signed, won, hundredths, rateLabel, type Account, type Security } from './model'
 import { terms } from './terms'
@@ -107,5 +109,21 @@ export function ExchangeRates({ base, account, accounts = [], receivedAt }: Rate
         )}
       </div>
     </div>
+  )
+}
+
+export function MarketExchange({ rates }: { rates: MarketRates }) {
+  const account = {
+    name: '대표 주식계좌',
+    isOpenapiOrderable: true,
+    buyRate: rates.buyRate,
+    sellRate: rates.sellRate,
+  }
+  return (
+    <ExchangeRates
+      base={exchange(rates.baseRate).display}
+      account={account}
+      receivedAt={koreaDateTime(Date.parse(rates.receivedAt))}
+    />
   )
 }

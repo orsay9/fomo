@@ -293,6 +293,12 @@ fn main() {
             #[cfg(target_os = "macos")]
             credentials::account_snapshot,
             #[cfg(target_os = "macos")]
+            credentials::instrument_catalog,
+            #[cfg(target_os = "macos")]
+            credentials::market_read,
+            #[cfg(target_os = "macos")]
+            credentials::market_rates,
+            #[cfg(target_os = "macos")]
             credentials::account_traces,
             #[cfg(target_os = "macos")]
             credentials::account_trace_response,

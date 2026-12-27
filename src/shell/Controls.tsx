@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 const paths = {
+  database: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0m0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5M12 7.5v.3',
   home: 'M3 10 12 3l9 7v10H15v-6H9v6H3Z',
   key: 'M13.5 13.5A6 6 0 1 0 10.5 10.5L3 18v3h4v-3h3v-1.5ZM17 7h.1',

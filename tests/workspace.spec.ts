@@ -379,6 +379,7 @@ test('UI-05·09·11 미리보기와 정보창 키보드, 초안, 전송 차단',
     'credential_session',
     'credential_startup',
     'initial_display_mode',
+    'instrument_catalog',
     'market_chart',
     'market_watch',
     'mock_traces',
@@ -676,7 +677,8 @@ test('UI-37 거래소와 코드가 일치하는 종목만 같은 조회 결과 �
 
 test('UI-37 종목 구분은 탭과 검색, 관심 종목, 모의 잔고에 공통으로 적용한다', async ({ page: p }) => {
   await p.goto('/tests/')
-  await expect(p.locator('.stock-tab .region')).toHaveText(['KR', 'US'])
+  await expect(p.locator('.stock-tab .region')).toHaveCount(0)
+  await expect(p.locator('.stock-tab .tab-title')).toHaveText(['삼성전자', 'QQQ'])
   await expect(p.locator('.identity')).toContainText('KOSPI · 005930')
   await p.locator('#query').fill('QQQ')
   await expect(p.getByRole('option').first()).toContainText('NASDAQ · QQQ')
@@ -1860,7 +1862,7 @@ test('UI-26 홈 인증에서 두 키를 가려서 등록하고 재설정·삭제
   await button(p, '키체인에 저장').click()
   await expect(dialog.getByText('등록됨')).toBeVisible()
   await expect(dialog.locator('input')).toHaveCount(0)
-  await expect(p.locator('.mock')).toHaveText('모의투자')
+  await expect(p.locator('.mock')).toHaveText('미연결')
   await p.mouse.click(8, 8)
   await expect(dialog).toHaveCount(0)
   await button(p, '인증').click()
@@ -2230,10 +2232,12 @@ test('UI-39 공통 도구는 구분선 양옆 간격이 같고 갱신 시각에 
     let right
     for (const tab of ['보유 자산', '관심 종목', '홈', '삼성전자']) {
       await button(p, tab).click()
-      await expect(p.locator('.refresh-countdown circle').last()).toHaveAttribute(
-        'pathLength',
-        tab === '보유 자산' ? '60' : '10',
-      )
+      if (tab === '홈') await expect(p.getByRole('timer')).toHaveText('—')
+      else
+        await expect(p.locator('.refresh-countdown circle').last()).toHaveAttribute(
+          'pathLength',
+          tab === '보유 자산' ? '60' : '10',
+        )
       const { gaps, lines, blank, inside, edge } = await p.locator('nav').evaluate((nav) => {
         const boxes = (selector: string) =>
           [...nav.querySelectorAll(selector)].map((el) => el.getBoundingClientRect())
@@ -2242,7 +2246,7 @@ test('UI-39 공통 도구는 구분선 양옆 간격이 같고 갱신 시각에 
         text.selectNodeContents(nav.querySelector('.refresh small')!)
         const refresh = boxes('.refresh > *')
         return {
-          gaps: spacing(boxes('.manager,.tool-divider,.auth-button,.refresh')),
+          gaps: spacing(boxes('.manager,.tool-divider,.instruments-button,.auth-button,.refresh')),
           lines: boxes('.tool-divider').map((b) => b.height),
           blank: refresh[0].width - text.getBoundingClientRect().width,
           inside: spacing(refresh),
@@ -2251,7 +2255,7 @@ test('UI-39 공통 도구는 구분선 양옆 간격이 같고 갱신 시각에 
       })
       expect(blank).toBeLessThan(1)
       expect(lines).toEqual([20, 20])
-      expect(gaps).toEqual([10, 10, 10, 10])
+      expect(gaps).toEqual([10, 10, 10, 10, 10])
       expect(inside).toEqual([6, 6])
       right ??= edge
       expect(edge).toBe(right)
@@ -2358,7 +2362,7 @@ test('UI-29 보유 자산은 실잔고와 모의 매매를 구분하고 결제�
   await expect(rows.first()).toContainText('BRK.B')
   await expect(button(p, '미국 D+3')).toHaveAttribute('aria-pressed', 'true')
   await button(p, '삼성전자').click()
-  await expect(p.locator('.mock')).toHaveText('모의투자')
+  await expect(p.locator('.mock')).toHaveText('시세 조회')
   await expect(p.locator('main')).not.toContainText(/000-0000-0002|000-00-000002/)
   expect(await connections(p)).toBe(1)
 })
@@ -2429,7 +2433,7 @@ test('UI-29 만료된 실계좌는 즉시 가리고 재발급하지 않는다', 
   expect(await connections(p)).toBe(2)
 })
 
-test('UI-29 재진입 시 원래 조회 시각을 유지하고 남은 시간만 기다린다', async ({ page: p }) => {
+test('UI-29 재진입 시 마지막 자료를 유지하고 즉시 조회한 뒤 다시 60초를 센다', async ({ page: p }) => {
   await p.clock.install({ time: new Date('2026-12-27T03:00:00Z') })
   await openLive(p, '?token-cache')
   await expect(p.locator('.account-number')).toHaveCount(2)
@@ -2439,13 +2443,10 @@ test('UI-29 재진입 시 원래 조회 시각을 유지하고 남은 시간만 
   await p.clock.fastForward(15000)
   await button(p, '보유 자산').click()
   await expect.poll(() => liveCount(p)).toBe(2)
-  await expect(p.locator('.refresh-countdown')).toHaveText(/^4[3-5]s$/)
   await button(p, 'API 트레이스').click()
   await expect(p.locator('.trace-index .trace-screen.auth')).toHaveCount(1)
   await expect(p.locator('.trace-index .trace-screen.accounts')).toHaveCount(7)
   await p.keyboard.press('Escape')
-  await p.clock.fastForward(46000)
-  await expect.poll(() => liveCount(p)).toBe(3)
   await expect(p.locator('.refresh-countdown')).toHaveText('갱신 중')
   await expect(p.locator('.refresh small')).toHaveText(original)
   await expect(button(p, '새로고침')).toBeDisabled()
@@ -2454,6 +2455,9 @@ test('UI-29 재진입 시 원래 조회 시각을 유지하고 남은 시간만 
   await p.evaluate(() => window.dispatchEvent(new Event('finish-live')))
   await expect(button(p, '새로고침')).toBeEnabled()
   await expect(p.locator('.refresh small')).not.toHaveText(original)
+  await expect(p.getByRole('timer')).toHaveText('60s')
+  await p.clock.fastForward(60000)
+  await expect.poll(() => liveCount(p)).toBe(3)
 })
 
 test('UI-29 탭 전환 직후 늦은 실잔고 응답을 폐기한다', async ({ page: p }) => {
@@ -2473,7 +2477,7 @@ test('UI-29 탭 전환 직후 늦은 실잔고 응답을 폐기한다', async ({
   await button(p, '홈').click()
   expect(Math.abs((await auth.boundingBox())!.x - waiting.x)).toBeLessThan(1)
   await p.evaluate(() => window.dispatchEvent(new Event('finish-live')))
-  await expect(p.locator('.mock')).toHaveText('모의투자')
+  await expect(p.locator('.mock')).toHaveText('시세 조회')
   await expect(p.locator('main')).not.toContainText(/000-0000-0002|000-00-000002/)
 })
 

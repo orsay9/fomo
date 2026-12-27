@@ -54,7 +54,7 @@ export function stepValue(value: bigint, increment: bigint, direction: 1n | -1n)
 
 export const stockKey = (stock: Pick<Stock, 'market' | 'symbol'>) => stock.market + ':' + stock.symbol
 
-export type Instrument = Pick<Stock, 'market' | 'symbol' | 'name'>
+export type Instrument = Pick<Stock, 'market' | 'symbol' | 'name'> & { securityType?: string }
 const regionByMarket = new Map([
   ['KOSPI', 'KR'],
   ['KOSDAQ', 'KR'],
@@ -62,7 +62,7 @@ const regionByMarket = new Map([
   ['NYSE', 'US'],
   ['AMEX', 'US'],
 ])
-function instrumentInfo({ market, symbol, name }: Instrument) {
+export function instrumentInfo({ market, symbol, name, securityType }: Instrument) {
   const region = regionByMarket.get(market) ?? market
   return {
     key: stockKey({ market, symbol }),
@@ -70,11 +70,14 @@ function instrumentInfo({ market, symbol, name }: Instrument) {
     symbol,
     name,
     region,
-    tabTitle: region === 'US' ? symbol : name,
+    securityType,
+    tabTitle: region === 'US' && securityType !== 'STOCK' ? symbol : name,
     listing: market + ' · ' + symbol,
   }
 }
 export type InstrumentInfo = ReturnType<typeof instrumentInfo>
+export type NamedStock = { id: string; info: InstrumentInfo; alias?: string }
+export type Directory = Record<string, NamedStock>
 
 // 한 스냅샷의 여러 계좌가 같은 종목 정보를 공유한다. 시세와 잔고는 보관하지 않는다.
 export function instrumentDirectory() {

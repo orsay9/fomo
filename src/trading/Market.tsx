@@ -1,19 +1,52 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMemo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from '../shell/Controls'
-import { money, num, pct, type Account, signed, tint, units, type Candle, type Security } from './model'
+import {
+  money,
+  num,
+  pct,
+  type Account,
+  signed,
+  tint,
+  units,
+  type Candle,
+  type NamedStock,
+  type Security,
+} from './model'
 import { ExchangeRates } from './Exchange'
 import { terms } from './terms'
 import { reload } from './account'
+import { amount, quoteText } from './quotes'
 import { InstrumentLabel } from './InstrumentLabel'
 
-export function Search({ items, go }: { items: Security[]; go: (id: string) => void }) {
+const normalized = (s: string) => s.replace(/\s+/g, '').toUpperCase()
+export function searchIndex(items: NamedStock[]) {
+  const index = items.map((item) => ({
+    item,
+    fields: [item.info.symbol, item.info.name, item.alias ?? ''].map(normalized),
+  }))
+  return (query: string) => {
+    const q = normalized(query)
+    if (!q) return items.slice(0, 12)
+    const ranked: NamedStock[][] = [[], [], []]
+    for (const { item, fields } of index) {
+      let rank = 3
+      for (const field of fields) {
+        const pos = field.indexOf(q)
+        if (pos === 0) rank = Math.min(rank, field.length === q.length ? 0 : 1)
+        else if (pos > 0) rank = Math.min(rank, 2)
+      }
+      if (rank < 3 && ranked[rank].length < 12) ranked[rank].push(item)
+    }
+    return ranked.flat().slice(0, 12)
+  }
+}
+export function Search({ items, go }: { items: NamedStock[]; go: (id: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [query, set] = useState('')
   const [open, show] = useState(false)
   const [cursor, point] = useState(0)
-  const matches = items.filter((s) =>
-    [s.info.name, s.info.symbol, s.alias].some((x) => x.toLowerCase().includes(query.trim().toLowerCase())),
-  )
+  const search = useMemo(() => searchIndex(items), [items])
+  const matches = useMemo(() => (open ? search(query) : []), [open, query, search])
   function hide() {
     show(false)
     set('')
@@ -106,7 +139,11 @@ export function Search({ items, go }: { items: Security[]; go: (id: string) => v
               onClick={() => choose(s.id)}
             >
               <InstrumentLabel info={s.info} layout="inline" />
-              <strong>{money(s.price, s)}</strong>
+              {'price' in s ? (
+                <strong>{money((s as Security).price, s as Security)}</strong>
+              ) : (
+                <small>{s.info.securityType === 'STOCK' ? '주식' : s.info.securityType}</small>
+              )}
             </button>
           ))}
         {!matches.length && <p className="empty">검색 결과가 없습니다</p>}
@@ -164,12 +201,28 @@ export function Summary({
   )
 }
 
-export function Book({ s, locked, choose }: { s: Security; locked: boolean; choose: (n: bigint) => void }) {
+type BookData = Pick<Security, 'book' | 'us'> & { price?: bigint; change?: bigint }
+export function Book({
+  s,
+  locked,
+  choose,
+  empty,
+}: {
+  s: BookData
+  locked?: boolean
+  choose?: (n: bigint) => void
+  empty?: ReactNode
+}) {
+  const qty = (n: bigint) => (choose ? num(n) : amount(n))
+  const format = (n: bigint, suffix = true) =>
+    choose ? money(n, s, suffix) : quoteText(n, s.us, false, suffix)
+  const base = s.price !== undefined && s.change !== undefined ? s.price - s.change : undefined
   const asks = s.book?.filter((l) => l.side === 'ASK').slice(-10) ?? []
   const bids = s.book?.filter((l) => l.side === 'BID').slice(0, 10) ?? []
   const levels = [...asks, ...bids]
   const max = levels.reduce((m, l) => (l.size > m ? l.size : m), 1n)
-  const sum = (rows: typeof asks) => num(rows.reduce((v, l) => v + l.size, 0n))
+  const sum = (rows: typeof asks) =>
+    !levels.length && !choose ? '—' : qty(rows.reduce((v, l) => v + l.size, 0n))
   return (
     <section className="book" aria-label="호가">
       <div className="row panel-head">
@@ -192,7 +245,7 @@ export function Book({ s, locked, choose }: { s: Security; locked: boolean; choo
               className="depth"
               style={{ '--fill': Number((l.size * 10000n) / max) / 100 + '%' } as CSSProperties}
             >
-              {num(l.size)}
+              {qty(l.size)}
             </span>
           )
           return (
@@ -200,31 +253,34 @@ export function Book({ s, locked, choose }: { s: Security; locked: boolean; choo
               key={l.side + l.price}
               className={'book-row level ' + (ask ? 'ask' : 'bid') + (s.price === l.price ? ' last' : '')}
               style={{ gridRowStart: 11 - asks.length + index }}
-              data-action="price"
-              disabled={locked}
+              data-action={choose ? 'price' : undefined}
+              disabled={!choose || locked}
               aria-label={
-                (ask ? '매도' : '매수') + ' 호가 ' + money(l.price, s) + ', 잔량 ' + num(l.size) + '주'
+                (ask ? '매도' : '매수') + ' 호가 ' + format(l.price) + ', 잔량 ' + qty(l.size) + '주'
               }
-              title={locked ? '시장가는 가격을 지정할 수 없습니다' : '지정가에 반영'}
-              onClick={() => choose(l.price)}
+              title={!choose ? undefined : locked ? '시장가는 가격을 지정할 수 없습니다' : '지정가에 반영'}
+              onClick={choose && (() => choose(l.price))}
             >
               {ask ? bar : <span />}
-              <strong className={tint(l.price - s.price + s.change)}>{money(l.price, s, false)}</strong>
+              <strong className={base === undefined ? '' : tint(l.price - base)}>
+                {format(l.price, false)}
+              </strong>
               {ask ? <span /> : bar}
             </button>
           )
         })}
-        {!levels.length && (
-          <p className="empty">
-            {s.book ? (
-              <>
-                호가가 없습니다. <button onClick={reload}>다시 조회</button>
-              </>
-            ) : (
-              '호가를 불러오는 중입니다.'
-            )}
-          </p>
-        )}
+        {!levels.length &&
+          (empty ?? (
+            <p className="empty">
+              {s.book ? (
+                <>
+                  <Icon name="moon" size={18} /> 호가가 없습니다. <button onClick={reload}>다시 조회</button>
+                </>
+              ) : (
+                '호가를 불러오는 중입니다.'
+              )}
+            </p>
+          ))}
       </div>
       <div className="book-row book-total">
         <b className="down">{sum(asks)}</b>

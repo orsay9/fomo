@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CandlestickSeries, createChart, HistogramSeries } from 'lightweight-charts'
+import { amount, fixed, quoteText } from './quotes'
 import { chart } from '../desktop'
 import { Modal, Icon } from '../shell/Controls'
-import { money, tint, num, rangeCodes, units, type Security, type Range, type Candle } from './model'
+import { tint, rangeCodes, units, type Security, type Range, type Candle } from './model'
 import notice from '../../reference/hts/vendor/NOTICE?raw'
 import license from '../../reference/hts/vendor/LICENSE?raw'
 import canvasLicense from '../../reference/hts/vendor/fancy-canvas.LICENSE?raw'
@@ -108,6 +109,7 @@ function mountPlot(
   currency: string,
   tick: string,
   point: (index: number | undefined) => void,
+  onEdge?: () => void,
 ) {
   const usd = currency === 'USD'
   const plot = createChart(node, {
@@ -116,7 +118,12 @@ function mountPlot(
     localization: {
       locale: 'ko-KR',
       dateFormat: 'yyyy.MM.dd',
-      priceFormatter: (n: number) => (usd ? '$' + n.toFixed(2) : Math.round(n).toLocaleString('ko-KR')),
+      priceFormatter: (n: number) =>
+        onEdge
+          ? quoteText(BigInt(Math.round(n * 10000)), usd, false, false)
+          : usd
+            ? '$' + n.toFixed(2)
+            : Math.round(n).toLocaleString('ko-KR'),
     },
     grid: { vertLines: { visible: false } },
     timeScale: { rightOffset: 2, minBarSpacing: 0.5, lockVisibleTimeRangeOnResize: true },
@@ -127,7 +134,7 @@ function mountPlot(
     },
   })
   const prices = plot.addSeries(CandlestickSeries, {
-    priceFormat: { type: 'price', precision: usd ? 2 : 0, minMove: Number(tick) },
+    priceFormat: { type: 'price', precision: onEdge ? 4 : usd ? 2 : 0, minMove: Number(tick) },
     borderVisible: false,
   })
   const volume = plot.addSeries(HistogramSeries, {
@@ -165,19 +172,40 @@ function mountPlot(
     const height = node.getBoundingClientRect().height
     plot.resize(node.clientWidth, 2 * Math.floor(height / 2))
     if (fit && data.length) {
-      plot.timeScale().fitContent()
+      if (!onEdge) plot.timeScale().fitContent()
       fit = false
     }
   }
   const observer = new ResizeObserver(resize)
   observer.observe(node)
   plot.subscribeCrosshairMove((e) => point(e.logical === undefined ? undefined : Number(e.logical)))
+  const scale = plot.timeScale()
+  // 라이브러리의 초기 맞춤·리사이즈도 범위 변경 이벤트를 보낸다.
+  // 사용자가 확대하거나 이동해서 경계에 도달할 때만 과거 페이지를 요청한다.
+  let exploring = false
+  const explore = () => {
+    exploring = true
+  }
+  if (onEdge) {
+    node.addEventListener('pointerdown', explore, true)
+    node.addEventListener('wheel', explore, true)
+    scale.subscribeVisibleLogicalRangeChange((range) => {
+      if (exploring && range && range.from < 4 && !fit) {
+        exploring = false
+        onEdge()
+      }
+    })
+  }
   return {
-    set(rows: Candle[]) {
+    set(rows: Candle[], start = 0) {
+      const previous = onEdge && data.length ? scale.getVisibleLogicalRange() : null
+      const offset = rows.length - data.length
       data = rows.map(bar)
       prices.setData(data)
       volume.setData(data.map(hist))
       resize()
+      if (previous) scale.setVisibleLogicalRange({ from: previous.from + offset, to: previous.to + offset })
+      else if (onEdge) scale.setVisibleLogicalRange({ from: start - 0.5, to: rows.length + 1.5 })
     },
     last(day: Bar) {
       data[data.length - 1] = day
@@ -185,6 +213,8 @@ function mountPlot(
       volume.update(hist(day))
     },
     dispose() {
+      node.removeEventListener('pointerdown', explore, true)
+      node.removeEventListener('wheel', explore, true)
       theme.disconnect()
       observer.disconnect()
       plot.remove()
@@ -192,37 +222,49 @@ function mountPlot(
   }
 }
 
-function DailyPlot({
+export function DailyPlot({
   item,
   range,
   candles,
   onDay,
-}: Pick<DailyChartProps, 'item' | 'range' | 'onDay'> & { candles: Candle[] }) {
+  onEdge,
+  start = 0,
+}: {
+  item: Pick<Security, 'info' | 'us'> & { raw: { currency: string; tick: string; price?: string } }
+  range: Range
+  onDay?: (day: Candle) => void
+  candles: Candle[]
+  onEdge?: () => void
+  start?: number
+}) {
   const node = useRef<HTMLDivElement>(null)
   const api = useRef<ReturnType<typeof mountPlot> | null>(null)
   const [hover, point] = useState<number>()
   const { currency, tick, price } = item.raw
   const last = candles[candles.length - 1]
-  const latest = useMemo(() => withQuote(last, price, currency), [last, price, currency])
+  const latest = useMemo(
+    () => (price === undefined ? last : withQuote(last, price, currency)),
+    [last, price, currency],
+  )
   useLayoutEffect(() => {
-    const instance = mountPlot(node.current!, currency, tick, point)
+    const instance = mountPlot(node.current!, currency, tick, point, onEdge)
     api.current = instance
     return () => {
       instance.dispose()
       api.current = null
     }
-  }, [currency, tick])
+  }, [currency, tick, onEdge])
   useLayoutEffect(() => {
-    api.current?.set(candles)
-  }, [candles, currency, tick])
+    api.current?.set(candles, start)
+  }, [candles, currency, tick, onEdge, start])
   useLayoutEffect(() => {
     api.current?.last(bar(latest))
-    onDay(latest)
+    onDay?.(latest)
   }, [latest, candles, currency, tick, onDay])
 
   const current =
     hover !== undefined && candles[hover] && hover !== candles.length - 1 ? candles[hover] : latest
-  const format = (price: string) => money(units(price, currency), { us: currency === 'USD' }, false)
+  const format = (price: string) => quoteText(fixed(price), item.us, false, false)
   const description = `${candles[0].date} ~ ${last.date} · ${candles.length}개 일봉`
   return (
     <>
@@ -237,21 +279,18 @@ function DailyPlot({
           ] as const
         ).map(([label, value]) => (
           <span key={label}>
-            {label}{' '}
-            <b className={tint(units(current.close, currency) - units(current.open, currency))}>
-              {format(value)}
-            </b>
+            {label} <b className={tint(fixed(current.close) - fixed(current.open))}>{format(value)}</b>
           </span>
         ))}
         <span>
-          거래량 <b>{num(BigInt(current.volume))}</b>
+          거래량 <b>{amount(fixed(current.volume))}</b>
         </span>
       </div>
       <div
         className="plot"
         ref={node}
         role="img"
-        aria-label={item.info.name + ' ' + range + ' 합성 일봉 차트'}
+        aria-label={item.info.name + ' ' + range + (onEdge ? ' 일봉 차트' : ' 합성 일봉 차트')}
         aria-description={description}
       />
     </>
