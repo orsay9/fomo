@@ -3683,3 +3683,18 @@ dialog.instruments-panel {
 .backup-panel p[role='alert'] {
   color: var(--rise);
 }
+
+.live-identity .read-failure {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--rise);
+  font-weight: 550;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.live-rates {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+}
