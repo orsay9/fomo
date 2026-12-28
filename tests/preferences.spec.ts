@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { workspaceWrites } from '../src/shell/workspaceWrites'
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const db = (p: Page) => p.evaluate(() => JSON.parse(localStorage.getItem('test-user-db')!))
@@ -83,4 +84,71 @@ test('UI-48 설정에서 백업을 실행하고 성공과 실패를 구분한다
   await backup.click()
   await expect(p.locator('.backup-panel [role=alert]')).toContainText('백업하지 못했어요')
   await expect(backup).toBeEnabled()
+})
+
+for (const secondary of [false, true]) {
+  test(`UI-48 ${secondary ? '보조' : '기본'} 창 백업은 대기 중인 기본 창 저장 실패를 확인하고 재시도한다`, async ({
+    page: p, context,
+  }) => {
+    await openWatch(p)
+    const target = secondary ? await context.newPage() : p
+    if (secondary) {
+      let request = 0
+      await target.exposeFunction('preparePeers', async () => {
+        const id = String(++request)
+        await p.evaluate(async (id) => {
+          await Reflect.get(window, 'emit')('settings-flush', id)
+          sessionStorage.setItem('flush-request', id)
+        }, id)
+        const reply = () => p.evaluate((id) => Reflect.get(window, 'calls').find(
+          (c: { command: string; args: { id?: string } }) => c.command === 'settings_flushed' && c.args.id === id,
+        )?.args.ok, id)
+        await expect.poll(reply).not.toBeUndefined()
+        return reply()
+      })
+      await openWatch(target)
+    }
+    const count = (page: Page, name: string) => page.evaluate((name) =>
+      Reflect.get(window, 'commands').filter((c: string) => c === name).length, name)
+    const initial = await count(target, 'settings_backup')
+    const saves = await count(p, 'workspace_save')
+    await p.evaluate(() => sessionStorage.setItem('delay-save', '1'))
+    await button(p, '홈').click()
+    await expect.poll(() => count(p, 'workspace_save')).toBe(saves + 1)
+    await target.evaluate(() => Reflect.get(window, 'menu')('settings'))
+    await button(target, '지금 백업').click()
+    await expect(button(target, '백업 중')).toBeDisabled()
+    if (secondary) await expect.poll(() => p.evaluate(() => sessionStorage.getItem('flush-request'))).toBe('1')
+    await p.evaluate(() => window.dispatchEvent(new Event('fail-save')))
+    await expect(target.locator('.backup-panel [role=alert]')).toBeVisible()
+    expect(await count(target, 'settings_backup')).toBe(initial)
+    await button(target, '지금 백업').click()
+    await expect(target.locator('.backup-panel [role=status]')).toContainText('완료')
+    expect(await count(target, 'settings_backup')).toBe(initial + 1)
+    expect(await count(p, 'workspace_save')).toBe(saves + 2)
+    expect(await p.evaluate(() => JSON.parse(sessionStorage.tabs)[0].view.page)).toBe('home')
+  })
+}
+
+test('UI-48 늦은 저장과 원래 상태로의 복귀가 최신 탭을 덮어쓰지 않는다', async () => {
+  const a = [{ moduleId: 'trading', title: '주식 거래' }]
+  const b = [{ moduleId: 'trading', title: '주식 거래 2' }]
+  const seen: string[] = []
+  let fail = false
+  const queue = workspaceWrites(async (tabs) => {
+    seen.push(tabs[0].title)
+    if (fail) throw Error('unavailable')
+  }, () => {})
+  queue.restore(a)
+  queue.enqueue(b)
+  const waiting = queue.flush()
+  queue.enqueue(a)
+  await waiting
+  expect(seen).toEqual([b[0].title, a[0].title])
+  fail = true
+  queue.enqueue(b)
+  await expect(queue.flush()).rejects.toThrow('UNSAVED_WORKSPACE')
+  queue.enqueue(a)
+  await queue.flush()
+  expect(seen).toHaveLength(3)
 })
