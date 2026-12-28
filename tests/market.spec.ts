@@ -193,14 +193,15 @@ test('UI-41 거래소별 시세와 호가·일봉, 탐색한 과거 페이지를
   const period = (name: string) => p.locator('.poll-help dt', { hasText: name }).locator('+ dd')
   await expect(period('현재가 · 호가 · 종목 상세')).toHaveText('10초')
   await expect(period('관심 종목 현재가')).toHaveText('60초')
+  await expect(p.locator('.poll-help')).toContainText('5분')
   await snap(p, 'poll-help')
   await p.keyboard.press('Escape')
   await button(p, '새로고침').click()
   await expect.poll(() => queries(p, 'book')).toHaveLength(2)
-  expect(await queries(p, 'chart')).toHaveLength(1)
+  expect(await queries(p, 'chart')).toHaveLength(2)
   await button(p, '1년').click()
-  await expect.poll(() => queries(p, 'chart')).toHaveLength(2)
-  expect((await queries(p, 'chart'))[1].nextKey).toBe('past')
+  await expect.poll(() => queries(p, 'chart')).toHaveLength(3)
+  expect((await queries(p, 'chart'))[2].nextKey).toBe('past')
   await button(p, 'QQQ').click()
   await expect(p.locator('.live-identity .price strong')).toHaveText('$540.12')
   await expect(p.locator('.live-identity .price')).toContainText('−0.63%')
@@ -209,12 +210,82 @@ test('UI-41 거래소별 시세와 호가·일봉, 탐색한 과거 페이지를
   await snap(p, 'live-no-book')
   await button(p, '삼성전자').click()
   await expect(p.locator('.plot')).toBeVisible()
-  expect(await queries(p, 'chart')).toHaveLength(3)
+  expect(await queries(p, 'chart')).toHaveLength(4)
   await button(p, '삼성전자 탭 닫기').click()
   await p.getByRole('combobox').fill('005930')
   await p.getByRole('combobox').press('Enter')
-  await expect.poll(() => queries(p, 'chart')).toHaveLength(4)
+  await expect.poll(() => queries(p, 'chart')).toHaveLength(5)
 })
+
+test('UI-41 수동 갱신은 같은 날의 가격과 거래량을 정정하고 다음 날은 추가한다', async ({ page: p }) => {
+  await connect(p, 'chart-update')
+  const info = p.locator('.candle-info')
+  await button(p, '새로고침').click()
+  await expect(info.locator('b')).toHaveText(['81,700', '85,000', '80,500', '83,900', '19,000,000'])
+  await expect(p.locator('.plot')).toHaveAttribute('aria-description', /12-23 · 100개/)
+  await p.evaluate(() => Reflect.get(window, 'menu')('refresh'))
+  await expect(p.locator('.plot')).toHaveAttribute('aria-description', /12-24 · 101개/)
+  expect((await queries(p, 'chart')).map((q: { nextKey: string | null }) => q.nextKey)).toEqual([null, null, null])
+})
+
+test('UI-41 빈 일봉 다음에도 최신 페이지를 다시 받는다', async ({ page: p }) => {
+  await p.goto('/tests/?token-chart-empty')
+  await expect(p.getByText('표시할 일봉이 없습니다.')).toBeVisible()
+  await button(p, '새로고침').click()
+  await expect(p.locator('.plot')).toBeVisible()
+  expect(await queries(p, 'chart')).toHaveLength(2)
+})
+
+test('UI-42 일봉의 중복 요청과 이전 세션의 지연 응답을 차단한다', async ({ page: p }) => {
+  await connect(p, 'chart-late')
+  await button(p, '새로고침').click()
+  await button(p, '새로고침').click()
+  expect(await queries(p, 'chart')).toHaveLength(2)
+  await p.evaluate(() => Reflect.get(window, 'renewSession')())
+  await expect(p.locator('.plot')).toHaveAttribute('aria-description', /12-24 · 101개/)
+  await p.evaluate(() => window.dispatchEvent(new Event('release-chart')))
+  await expect(p.locator('.candle-info')).toContainText('84,000')
+  expect(await queries(p, 'chart')).toHaveLength(3)
+})
+
+test('UI-54 복귀 시 5분 경계와 보이는 창의 긴 잠자기를 구분한다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p)
+  for (const ms of [299999, 300000]) {
+    await hidden(p, true)
+    await p.clock.fastForward(ms)
+    expect(await queries(p, 'chart')).toHaveLength(1)
+    await hidden(p, false)
+  }
+  await expect.poll(() => queries(p, 'chart')).toHaveLength(2)
+  await p.clock.fastForward(300001)
+  await expect.poll(() => queries(p, 'chart')).toHaveLength(3)
+  await p.clock.fastForward(10000)
+  expect(await queries(p, 'chart')).toHaveLength(3)
+})
+
+for (const [name, boundary] of [
+  ['삼성전자', '2026-12-27T15:00:00Z'],
+  ['QQQ', '2026-12-28T05:00:00Z'],
+  ['QQQ', '2027-07-06T13:30:00Z'],
+  ['삼성전자', '2026-12-28T00:00:00Z'],
+]) {
+  test('UI-42 거래소 현지 날짜와 개장 기준 시각에 한 번만 조회 ' + boundary, async ({ page: p }) => {
+    const at = Date.parse(boundary)
+    await p.clock.install({ time: at - 30000 })
+    await p.clock.pauseAt(at - 15000)
+    await connect(p)
+    await button(p, name).click()
+    await expect(p.locator('.plot')).toBeVisible()
+    const count = (await queries(p, 'chart')).length
+    await p.clock.fastForward(10000)
+    expect(await queries(p, 'chart')).toHaveLength(count)
+    await p.clock.fastForward(10000)
+    await expect.poll(() => queries(p, 'chart')).toHaveLength(count + 1)
+    await p.clock.fastForward(10000)
+    expect(await queries(p, 'chart')).toHaveLength(count + 1)
+  })
+}
 
 test('UI-41 시간외 종가는 일반 빈 호가와 안내를 구분한다', async ({ page: p }) => {
   await connect(p, 'closed')
@@ -385,7 +456,7 @@ test('UI-41 호가 전송 오류 시 지난 잔량을 지우고 수동 재조회
   await button(p, '다시 시도').click()
   await expect(p.locator('.level')).toHaveCount(20)
   await expect(p.locator('footer [role=alert]')).toHaveCount(0)
-  expect(await queries(p, 'chart')).toHaveLength(1)
+  expect(await queries(p, 'chart')).toHaveLength(3)
 })
 
 test('M2-6 토큰이 만료되면 시세와 일봉을 제거하고 재연결 시 다시 조회한다', async ({ page: p }) => {

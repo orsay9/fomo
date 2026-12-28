@@ -89,6 +89,7 @@ export function LiveStockPage({
               key={issuedAt + ':' + s.id + ':' + tab.range}
               currentPrice={price}
               cache={charts}
+              refresh={market.refreshChart}
               issuedAt={issuedAt}
               item={s}
               range={tab.range}

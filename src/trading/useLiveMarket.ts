@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { marketRead, marketRates } from '../desktop'
 import { type Directory, type NamedStock } from './model'
 import {
@@ -14,7 +14,7 @@ import {
 import { usePolling } from './usePolling'
 import type { StockTab } from './useTradingTabs'
 import { useWatch } from './Watch'
-import type { HistoryCache } from './LiveChart'
+import type { HistoryCache } from './dailyHistory'
 
 interface Data {
   quotes: Map<string, Quote | null>
@@ -35,6 +35,7 @@ export function useLiveMarket(
 ) {
   const { favorites } = useWatch()
   const cache = useMemo(() => new Map<string, Data>(), [issuedAt])
+  const refreshChart = useRef(() => {})
   const charts = useMemo<HistoryCache>(() => new Map(), [issuedAt])
   const [, redraw] = useState(0)
   useLayoutEffect(() => {
@@ -79,5 +80,10 @@ export function useLiveMarket(
     })
     redraw((n) => n + 1)
   })
-  return { ...timer, data: cache.get(page), charts, scheduled: !!key }
+  function refresh() {
+    if (!key || timer.busy) return
+    timer.refresh()
+    refreshChart.current()
+  }
+  return { ...timer, refresh, refreshChart, data: cache.get(page), charts, scheduled: !!key }
 }

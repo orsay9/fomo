@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon, ManagerButton, TabManager } from '../shell/Controls'
 import { Search } from './Market'
 import { Authentication, useAuthentication } from './Authentication'
+import { resumeMinutes } from './dailyHistory'
 import { koreaTime } from './clock'
 import { fixedPages, terms } from './terms'
 import type { useTradingTabs } from './useTradingTabs'
@@ -84,7 +85,8 @@ function RefreshCountdown({ nextAt, intervalMs, busy }: Pick<Props, 'nextAt' | '
             <dd>{listingInterval / 3600000}시간</dd>
           </dl>
           <p>
-            조회 연결 시 보고 있는 탭만 갱신해요. 탭으로 돌아오면 바로 조회하고, 완료 후 다시 시간을 셉니다.
+            보고 있는 탭만 갱신하고 조회가 끝나면 다시 시간을 셉니다. 일봉은 새로고침, {resumeMinutes}분 이상
+            지난 뒤 복귀, 현지 날짜 변경 때도 갱신해요. 당일 봉이 없으면 평일 개장 시각에 다시 확인해요.
           </p>
         </div>,
         document.body,
