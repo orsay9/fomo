@@ -392,6 +392,74 @@ mod restore_command {
     }
 
     #[test]
+    fn rejects_settings_and_tabs_the_app_cannot_read_before_replacing_files() {
+        let home = Profile::new();
+        let dir = profile(&home);
+        let mut db = Storage::open(&dir).unwrap();
+        db.save_setting(setting(watch()), 0).unwrap();
+        let file = dir.join("backups").join(db.backup().unwrap());
+        drop(db);
+        run(&home, "--latest", "", 1, true);
+        let original = fs::read(dir.join(DATABASE)).unwrap();
+        let previous = || {
+            fs::read_dir(dir.join("before-restore"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect::<Vec<_>>()
+        };
+        let undo = previous();
+        let rejected = || {
+            let candidate = fs::read(&file).unwrap();
+            run(&home, "--latest", "", 1, false);
+            assert_eq!(fs::read(dir.join(DATABASE)).unwrap(), original);
+            assert_eq!(fs::read(&file).unwrap(), candidate);
+            assert_eq!(previous(), undo);
+        };
+        let conn = Connection::open(&file).unwrap();
+        for (field, value) in [
+            ("sort", json!({})),
+            ("sort", json!({"key":"rate","dir":0})),
+            ("sort", json!({"key":"side","dir":1})),
+            (
+                "groups",
+                json!([{"id":"a","name":"그룹","members":[]},{"id":"b","name":" 그룹 ","members":[]}]),
+            ),
+            (
+                "groups",
+                json!([{"id":"a","name":"A","members":["NYSE:OTHER"]}]),
+            ),
+            ("favorites", json!(["NASDAQ:QQQ", "NASDAQ:QQQ"])),
+            ("extra", json!(null)),
+        ] {
+            let mut invalid = watch()["value"].clone();
+            invalid[field] = value;
+            conn.execute("UPDATE preferences SET data=?1", [invalid.to_string()])
+                .unwrap();
+            assert!(settings::read(&conn).is_err());
+            rejected();
+        }
+        conn.execute(
+            "UPDATE preferences SET data=?1",
+            [watch()["value"].to_string()],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO tabs VALUES(0,'trading','주식 거래');
+            INSERT INTO workspace_views VALUES(0,'stock','NASDAQ:OTHER');
+            INSERT INTO stock_tabs VALUES(0,0,'NASDAQ','QQQ','1y');",
+        )
+        .unwrap();
+        assert!(Storage::read_tabs(&conn).is_err());
+        rejected();
+        conn.execute_batch("UPDATE workspace_views SET selected='NASDAQ:QQQ'")
+            .unwrap();
+        let expected = Storage::read_tabs(&conn).unwrap();
+        drop(conn);
+        run(&home, "--latest", "", 1, true);
+        assert_eq!(Storage::open(&dir).unwrap().load().unwrap(), expected);
+    }
+
+    #[test]
     fn aborts_without_replacing_data_or_skipping_bad_backups() {
         let home = Profile::new();
         let dir = profile(&home);

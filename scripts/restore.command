@@ -34,22 +34,79 @@ copy_state() {
 
 validate() {
     local file=$1 version=$2 checks
-    checks='SELECT position,module_id,title FROM tabs LIMIT 0;'
+    # v1은 앱의 v2 이전과 같은 방식으로 읽기 전용 검사 대상 뷰를 구성한다.
     if [[ $version == 1 ]]; then
-        checks+='SELECT position,market,symbol,range,page FROM trading_views LIMIT 0;'
+        checks="CREATE TEMP VIEW views_to_check AS
+                SELECT position,CASE WHEN page='balance' THEN 'accounts' ELSE 'stock' END AS page,
+                       CASE WHEN page='balance' THEN NULL ELSE symbol END AS selected FROM trading_views;
+                CREATE TEMP VIEW stocks_to_check AS SELECT position,market,symbol,range FROM trading_views;"
     else
-        checks+='SELECT position,page,selected FROM workspace_views LIMIT 0;
-                 SELECT position,slot,market,symbol,range FROM stock_tabs LIMIT 0;'
+        checks='CREATE TEMP VIEW views_to_check AS SELECT position,page,selected FROM workspace_views;
+                CREATE TEMP VIEW stocks_to_check AS SELECT position,slot,market,symbol,range FROM stock_tabs;
+                SELECT slot FROM stocks_to_check LIMIT 0;'
     fi
+    checks+='CREATE TEMP TABLE instruments_to_check(market TEXT,symbol TEXT);
+             INSERT INTO instruments_to_check SELECT market,symbol FROM stocks_to_check;'
     if [[ $version == 4 ]]; then
-        checks+="SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM installation WHERE id=1 AND length(release)>0);
-                 SELECT 1 FROM preferences WHERE revision < 1 OR NOT json_valid(data)
-                    OR name NOT IN ('mode','watch')
-                    OR (name='mode' AND json_extract(data,'$') NOT IN ('system','light','dark'))
-                    OR (name='watch' AND (json_type(data,'$.favorites') IS NOT 'array'
-                                       OR json_type(data,'$.groups') IS NOT 'array'
-                                       OR json_type(data,'$.sort') IS NOT 'object')) LIMIT 1;"
+        checks+=$(cat <<'SQL'
+SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM installation WHERE id=1 AND typeof(release)='text' AND length(release)>0);
+SELECT 1 FROM preferences WHERE typeof(revision)!='integer' OR revision<1 OR typeof(data)!='text'
+    OR NOT json_valid(data) OR name IS NULL OR name NOT IN ('mode','watch')
+    OR (name='mode' AND (json_type(data)!='text' OR json_extract(data,'$') NOT IN ('system','light','dark'))) LIMIT 1;
+
+-- Rust의 Watch, Sort, Group과 동일한 필수 필드와 참조를 확인한다.
+CREATE TEMP TABLE watch_to_check AS SELECT data FROM preferences WHERE name='watch';
+SELECT 1 FROM watch_to_check WHERE json_type(data)!='object'
+    OR (SELECT count(*) FROM json_each(data))!=3
+    OR json_type(data,'$.favorites') IS NOT 'array' OR json_type(data,'$.groups') IS NOT 'array'
+    OR json_type(data,'$.sort') IS NOT 'object' OR (SELECT count(*) FROM json_each(data,'$.sort'))!=2
+    OR json_type(data,'$.sort.key') IS NOT 'text'
+    OR json_extract(data,'$.sort.key') NOT IN ('','name','market','id','price','change','rate')
+    OR json_type(data,'$.sort.dir') IS NOT 'integer' OR json_extract(data,'$.sort.dir') NOT IN (1,-1);
+CREATE TEMP TABLE favorites_to_check AS
+    SELECT f.type,f.value AS id FROM watch_to_check,json_each(data,'$.favorites') f;
+SELECT 1 FROM favorites_to_check WHERE type!='text' OR instr(id,':')=0 LIMIT 1;
+SELECT 1 FROM favorites_to_check GROUP BY id HAVING count(*)>1 LIMIT 1;
+INSERT INTO instruments_to_check SELECT substr(id,1,instr(id,':')-1),substr(id,instr(id,':')+1) FROM favorites_to_check;
+
+CREATE TEMP TABLE groups_to_check AS
+    SELECT g.type,g.value AS obj,json_extract(g.value,'$.id') AS id,
+           json_extract(g.value,'$.name') AS name FROM watch_to_check,json_each(data,'$.groups') g;
+SELECT 1 FROM groups_to_check WHERE type!='object' OR (SELECT count(*) FROM json_each(obj))!=3
+    OR json_type(obj,'$.id') IS NOT 'text' OR length(CAST(id AS BLOB)) NOT BETWEEN 1 AND 64
+    OR id IN ('all','none') OR json_type(obj,'$.name') IS NOT 'text' OR length(name)>24
+    OR json_type(obj,'$.members') IS NOT 'array' LIMIT 1;
+-- Rust str::trim의 공백 문자 집합을 사용한다.
+UPDATE groups_to_check SET name=trim(name,char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,
+                                              8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288));
+SELECT 1 FROM groups_to_check WHERE name IN ('','미분류','모든 종목') LIMIT 1;
+SELECT 1 FROM groups_to_check GROUP BY id HAVING count(*)>1 LIMIT 1;
+SELECT 1 FROM groups_to_check GROUP BY name HAVING count(*)>1 LIMIT 1;
+SELECT 1 FROM groups_to_check g,json_each(g.obj,'$.members') m
+    WHERE m.type!='text' OR m.value NOT IN (SELECT id FROM favorites_to_check) LIMIT 1;
+SELECT 1 FROM groups_to_check g,json_each(g.obj,'$.members') m
+    GROUP BY g.id,m.value HAVING count(*)>1 LIMIT 1;
+SQL
+)
     fi
+    checks+=$(cat <<'SQL'
+SELECT 1 FROM tabs WHERE module_id IS NOT 'trading' OR typeof(position)!='integer' OR typeof(title)!='text'
+    OR NOT (title='주식 거래' OR (substr(title,1,6)='주식 거래 '
+        AND length(substr(title,7)) BETWEEN 1 AND 9 AND substr(title,7) NOT GLOB '*[^0-9]*')) LIMIT 1;
+SELECT 1 FROM stocks_to_check WHERE range IS NULL OR range NOT IN ('1m','3m','6m','1y') LIMIT 1;
+SELECT 1 FROM stocks_to_check GROUP BY position HAVING count(*)>12 LIMIT 1;
+SELECT 1 FROM stocks_to_check GROUP BY position,market,symbol HAVING count(*)>1 LIMIT 1;
+SELECT 1 FROM views_to_check v WHERE CASE
+    WHEN v.page='stock' THEN (SELECT count(*) FROM stocks_to_check s WHERE s.position=v.position
+        AND (v.selected=s.symbol OR v.selected=s.market||':'||s.symbol))!=1
+    WHEN v.page IN ('home','watch','accounts') THEN v.selected IS NOT NULL
+    ELSE 1 END LIMIT 1;
+SELECT 1 FROM instruments_to_check WHERE symbol IS NULL OR instr(symbol,char(0))>0 OR CASE
+    WHEN market IN ('KOSPI','KOSDAQ') THEN length(symbol) NOT IN (6,9) OR symbol GLOB '*[^A-Z0-9]*'
+    WHEN market IN ('NYSE','NASDAQ','AMEX') THEN length(symbol) NOT BETWEEN 1 AND 32 OR symbol GLOB '*[^A-Z0-9./-]*'
+    ELSE 1 END LIMIT 1;
+SQL
+)
     local result
     result=$(sql "$file" "PRAGMA trusted_schema=OFF; PRAGMA journal_mode=DELETE;
         PRAGMA integrity_check; PRAGMA foreign_key_check; $checks" 2>/dev/null) || return 1
