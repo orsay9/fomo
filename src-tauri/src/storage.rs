@@ -144,17 +144,18 @@ impl Storage {
             transaction.commit()?;
             return Ok(db);
         }
-        if version == 0 {
+        let before = if version == 0 {
             let tables: i64 =
                 transaction
                     .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))?;
             if !fresh || tables != 0 {
                 return Err(UNAVAILABLE);
             }
+            None
         } else {
             // BEGIN IMMEDIATE로 쓰기를 막은 동안 별도 읽기 연결에서 이전 상태를 복사한다.
-            backup::snapshot(path, directory, version)?;
-        }
+            Some(backup::snapshot(path, directory)?)
+        };
         Self::migrate(&transaction, version)?;
         transaction.execute(
             "INSERT INTO installation(id,release) VALUES(1,?1)
@@ -164,8 +165,12 @@ impl Storage {
         Self::read_tabs(&transaction)?;
         settings::read(&transaction)?;
         backup::check(&transaction)?;
-        transaction.commit()?;
-        backup::prune(directory);
+        if let Some(tmp) = before {
+            backup::publish(tmp, version, || Ok(transaction.commit()?))?;
+            backup::prune(directory);
+        } else {
+            transaction.commit()?;
+        }
         Ok(db)
     }
 
