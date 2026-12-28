@@ -151,11 +151,13 @@ mockIPC(
     if (command === 'instrument_catalog') return Object.values(savedLists())
     if (command === 'market_rates') {
       if (!session || session.issuedAt !== args.issuedAt) throw { reason: 'EXPIRED_TOKEN' }
+      const n = commands.filter((name) => name === command).length
+      if (location.search === '?token-rates-error' && n === 2) throw { reason: 'NETWORK' }
       const { accounts, baseRate, fetchedAt, receivedAt } = liveFixture()
       const { buyRate, sellRate } = accounts[1]
       return {
         baseRate: location.search === '?token-fallback' ? '1400.50123' : baseRate,
-        fetchedAt,
+        fetchedAt: location.search === '?token-rates-error' ? fetchedAt - 4000 : fetchedAt,
         receivedAt,
         buyRate: location.search === '?token-fallback' ? null : buyRate,
         sellRate: location.search === '?token-fallback' ? null : sellRate,

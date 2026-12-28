@@ -16,13 +16,36 @@ import type { StockTab } from './useTradingTabs'
 import { useWatch } from './Watch'
 import type { HistoryCache } from './dailyHistory'
 
+interface Reading<T> {
+  value?: T
+  at?: number
+  failed: boolean
+}
+
 interface Data {
-  quotes: Map<string, Quote | null>
-  rates?: MarketRates
-  stats?: Stats
-  depth?: Depth
-  error?: string
-  receivedAt?: number
+  quotes?: Reading<Map<string, Quote | null>>
+  rates?: Reading<MarketRates>
+  stats?: Reading<Stats>
+  depth?: Reading<Depth>
+}
+
+async function receive<T>(request: Promise<T>, previous?: Reading<T>, timestamp?: (value: T) => number): Promise<Reading<T>> {
+  try {
+    const value = await request
+    return { value, at: timestamp ? timestamp(value) : Date.now(), failed: false }
+  } catch {
+    return { ...previous, failed: true }
+  }
+}
+
+function failure(data?: Data) {
+  const names = [
+    data?.quotes?.failed && '현재가',
+    data?.stats?.failed && '종목 상세',
+    data?.depth?.failed && '호가',
+    data?.rates?.failed && '환율',
+  ].filter(Boolean)
+  return names.length ? names.join(' · ') + ' 조회 실패' : undefined
 }
 
 export function useLiveMarket(
@@ -57,27 +80,15 @@ export function useLiveMarket(
     if (issuedAt === undefined) return
     const previous = cache.get(page)
     const id = item && pairOf(item.info)
-    const [quote, stats, book, rates] = await Promise.allSettled([
-      prices(issuedAt, names, stopped, page === 'watch'),
-      id ? marketRead(issuedAt, 'detail', { id }) : undefined,
-      id ? marketRead(issuedAt, 'book', { id }) : undefined,
-      item?.info.region === 'US' ? marketRates(issuedAt) : undefined,
+    const [quotes, stats, depth, rates] = await Promise.all([
+      receive(prices(issuedAt, names, stopped, page === 'watch'), previous?.quotes),
+      id && receive(marketRead(issuedAt, 'detail', { id }), previous?.stats),
+      id && receive(marketRead(issuedAt, 'book', { id }), previous?.depth),
+      item?.info.region === 'US' ? receive(marketRates(issuedAt), previous?.rates, (r) => r.fetchedAt) : undefined,
     ])
     if (stopped()) return
-    const failed = [
-      quote.status === 'rejected' ? '현재가' : '',
-      stats.status === 'rejected' ? '종목 상세' : '',
-      book.status === 'rejected' ? '호가' : '',
-      rates.status === 'rejected' ? '환율' : '',
-    ].filter(Boolean)
-    cache.set(page, {
-      quotes: quote.status === 'fulfilled' ? quote.value : (previous?.quotes ?? new Map()),
-      rates: rates.status === 'fulfilled' ? rates.value : previous?.rates,
-      stats: stats.status === 'fulfilled' ? stats.value : previous?.stats,
-      depth: book.status === 'fulfilled' ? book.value : undefined,
-      receivedAt: failed.length ? previous?.receivedAt : Date.now(),
-      error: failed.length ? failed.join(' · ') + ' 조회 실패' : undefined,
-    })
+    if (depth?.failed) depth.value = undefined
+    cache.set(page, { quotes, stats, depth, rates })
     redraw((n) => n + 1)
   })
   function refresh() {
@@ -85,5 +96,6 @@ export function useLiveMarket(
     timer.refresh()
     refreshChart.current()
   }
-  return { ...timer, refresh, refreshChart, data: cache.get(page), charts, scheduled: !!key }
+  const data = cache.get(page)
+  return { ...timer, refresh, refreshChart, data, error: failure(data), charts, scheduled: !!key }
 }

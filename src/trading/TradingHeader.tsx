@@ -161,7 +161,7 @@ export function TradingHeader({
           <Authentication />
           <span className="tool-divider" aria-hidden="true" />
           <div className={'refresh' + (failed ? ' retry' : '')}>
-            <small title="마지막 갱신 시각 · 한국 시간">
+            <small title={navigation.tab ? '현재가 마지막 조회 시각 · 한국 시간' : '마지막 갱신 시각 · 한국 시간'}>
               {received === undefined ? '‒‒:‒‒:‒‒' : koreaTime(received)} KST
             </small>
             <RefreshCountdown nextAt={nextAt} intervalMs={intervalMs} busy={busy} />

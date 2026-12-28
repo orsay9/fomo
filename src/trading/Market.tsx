@@ -207,7 +207,9 @@ export function Book({
   choose,
   reload,
   empty,
+  updated,
 }: {
+  updated?: string
   s: BookData
   locked?: boolean
   choose?: (n: bigint) => void
@@ -231,7 +233,7 @@ export function Book({
           <Icon name="book" />
           호가
         </h2>
-        <small>잔량 (주)</small>
+        <small title={updated}>잔량 (주)</small>
       </div>
       <div className="book-row book-label">
         <span>매도 잔량</span>

@@ -21,6 +21,10 @@ export async function marketFixture(q: {
 }) {
   const n = (once.get(q.kind) ?? 0) + 1
   once.set(q.kind, n)
+  if (
+    (location.search === '?token-first-failure' && n === 1 && ['prices', 'detail', 'book'].includes(q.kind)) ||
+    (location.search === '?token-detail-error' && n === 2 && q.kind === 'detail')
+  ) throw { reason: 'NETWORK' }
   if (q.kind === 'list') {
     if (location.search === '?token-list-offline') throw { reason: 'NETWORK' }
     if (q.market === 'NASDAQ') {
