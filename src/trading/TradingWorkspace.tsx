@@ -33,7 +33,7 @@ export function TradingWorkspace(props: WorkspaceProps) {
   const assets = page === 'accounts' || page === 'home'
   const market = useLiveMarket(active, issuedAt, page, navigation.tabs, item, directory)
   const live = useLiveAccounts(active && assets ? page : undefined, auth.session, auth.sync)
-  const error = assets ? live.error : market.data?.error
+  const error = assets ? live.error : market.error
   const { busy, nextAt, refresh, intervalMs } = assets ? live : market
   const reload = issuedAt === undefined ? auth.disconnected : refresh
   useImperativeHandle(menuRef, () => ({
@@ -47,7 +47,8 @@ export function TradingWorkspace(props: WorkspaceProps) {
         {...{ toolbar, navigation, items, busy, nextAt, reload, intervalMs }}
         catalog={navigation.labels}
         failed={!!error}
-        received={assets ? live.receivedAt : market.data?.receivedAt}
+        timestampFailed={assets ? !!live.error : !!market.data?.quotes?.failed}
+        received={assets ? live.receivedAt : market.data?.quotes?.at}
       />
       <main key={page}>
         {assets && (
@@ -62,7 +63,7 @@ export function TradingWorkspace(props: WorkspaceProps) {
         {page === 'watch' && (
           <Watchlist
             go={go}
-            live={{ directory, quotes: market.data?.quotes }}
+            live={{ directory, quotes: market.data?.quotes?.value }}
             state={filters}
             change={filter}
           />

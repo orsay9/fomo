@@ -76,6 +76,12 @@ mockIPC(
   async (command, payload) => {
     const args = payload as Record<string, unknown>
     commands.push(command)
+    if (command === 'market_read') calls.push({ command, args: { query: args.query } })
+    if (location.search === '?token-latency') {
+      const kind = command === 'market_read' ? (args.query as { kind: string }).kind : command
+      const result = await Reflect.get(window, 'latencyProbe')?.(kind)
+      if (result !== undefined) return result
+    }
     // 인증 명령의 인자는 테스트 기록에도 보관하지 않는다.
     if (command.startsWith('credential_')) {
       if (command === 'credential_startup') {
@@ -151,11 +157,13 @@ mockIPC(
     if (command === 'instrument_catalog') return Object.values(savedLists())
     if (command === 'market_rates') {
       if (!session || session.issuedAt !== args.issuedAt) throw { reason: 'EXPIRED_TOKEN' }
+      const n = commands.filter((name) => name === command).length
+      if (location.search === '?token-rates-error' && n === 2) throw { reason: 'NETWORK' }
       const { accounts, baseRate, fetchedAt, receivedAt } = liveFixture()
       const { buyRate, sellRate } = accounts[1]
       return {
         baseRate: location.search === '?token-fallback' ? '1400.50123' : baseRate,
-        fetchedAt,
+        fetchedAt: location.search === '?token-rates-error' ? fetchedAt - 4000 : fetchedAt,
         receivedAt,
         buyRate: location.search === '?token-fallback' ? null : buyRate,
         sellRate: location.search === '?token-fallback' ? null : sellRate,
@@ -164,7 +172,6 @@ mockIPC(
     if (command === 'market_read') {
       if (!session || session.issuedAt !== args.issuedAt || session.expiresAt <= Date.now())
         throw { reason: 'EXPIRED_TOKEN' }
-      calls.push({ command, args: { query: args.query } })
       const query = args.query as Parameters<typeof marketFixture>[0]
       const data = await marketFixture(query)
       if (location.search === '?token-traces') {

@@ -21,14 +21,14 @@
 | --- | --- | --- |
 | **[홈](docs/images/home.png)** | 전체 평가 금액과 손익, 추정예수금, 통화별 현금을 확인하고 투자 비중을 살펴봅니다. | 60초 |
 | **[보유 자산](docs/images/portfolio.png)** | 계좌별·국가별 투자 금액과 손익을 비교하고 [일자별 추정예수금](docs/images/live-us-day3.png)을 봅니다. | 60초 |
-| **[관심 종목](docs/images/live-watch.png)** | 별을 눌러 그룹에 담고 행을 드래그하거나 열 제목으로 정렬합니다. 순서는 다음 실행에도 유지됩니다. | 60초 |
+| **[관심 종목](docs/images/live-watch.png)** | 별을 눌러 그룹에 담고, 직접 만든 그룹과 종목 행을 각각 드래그해 순서를 바꿉니다. 열 제목으로도 정렬할 수 있습니다. 순서는 다음 실행에도 유지됩니다. | 60초 |
 | **[종목](docs/images/live-stock.png)** | 종목명·코드·티커로 검색해 여러 탭에서 일봉과 매수·매도 호가를 봅니다. | 현재가·호가 10초 |
 
 [![보유 자산의 계좌별 상세 정보](docs/images/portfolio-detail.png)](docs/images/portfolio-detail.png) | [![종목의 일봉 차트와 호가](docs/images/live-stock.png)](docs/images/live-stock.png)
 :---: | :---:
 계좌별 보유 종목 | 종목별 차트와 호가
 
-보이는 창의 활성 화면만 정기 조회합니다. 일봉은 처음 그리거나 과거 데이터가 더 필요할 때 불러옵니다. 남은 시간을 누르면 [기능별 갱신 주기](docs/images/poll-help.png)가 표시됩니다.
+보이는 창의 활성 화면만 정기 조회합니다. 일봉은 첫 표시와 과거 탐색 외에도 새로고침, 5분 이상 지난 뒤 복귀, 거래소 현지 날짜 변경 때 갱신합니다. 당일 봉이 없으면 평일 개장 기준 시각에 한 번 더 확인합니다. [일봉 갱신 기준](docs/specification.md#일봉)을 참고하세요. 남은 시간을 누르면 [기능별 갱신 주기](docs/images/poll-help.png)가 표시됩니다.
 
 ## 설치
 

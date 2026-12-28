@@ -404,11 +404,15 @@ nav:empty {
 }
 .stock-tab button:first-child {
   padding-left: 15px;
+}
+.stock-tab button:first-child,
+.group-tabs button[data-reorder] {
   -webkit-user-select: none;
   user-select: none;
   touch-action: none;
 }
-.stock-tab:not(:only-child) button:first-child {
+.stock-tab:not(:only-child) button:first-child,
+.group-tabs button[data-reorder] {
   cursor: grab;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -2020,6 +2024,9 @@ dialog .return {
 .group-tabs [aria-pressed='true'] {
   background: var(--ink);
   color: var(--panel);
+}
+.group-tabs button.dragging {
+  cursor: grabbing;
 }
 .group-bar > button {
   border: 1px solid var(--border);
@@ -3682,4 +3689,19 @@ dialog.instruments-panel {
 }
 .backup-panel p[role='alert'] {
   color: var(--rise);
+}
+
+.live-identity .read-failure {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--rise);
+  font-weight: 550;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.live-rates {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
 }
