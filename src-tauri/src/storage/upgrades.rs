@@ -338,6 +338,54 @@ mod restore_command {
     }
 
     #[test]
+    fn fresh_install_and_upgrade_restore_the_entire_workspace() {
+        let current = env!("CARGO_PKG_VERSION");
+        for initial in [current, "0.1.0"] {
+            let home = Profile::new();
+            let dir = profile(&home);
+            let mut db = Storage::open_version(&dir, initial).unwrap();
+            let empty = state(&db);
+            assert_eq!(empty["tabs"], json!([]));
+            assert!(empty["settings"]["watch"].is_null());
+            assert!(empty["settings"]["mode"].is_null());
+            let backups = dir.join("backups");
+            assert!(!backups.exists());
+            db.save_setting(setting(watch()), 0).unwrap();
+            db.save_setting(setting(json!({"kind":"mode","value":"dark"})), 0)
+                .unwrap();
+            let tab = serde_json::from_value(json!({
+                "moduleId":"trading", "title":"주식 거래",
+                "view":{"page":"stock", "selected":"NASDAQ:QQQ", "stocks":[
+                    {"market":"KOSPI","symbol":"005930","range":"1m"},
+                    {"market":"NASDAQ","symbol":"QQQ","range":"6m"}
+                ]}
+            }))
+            .unwrap();
+            db.save(&[tab]).unwrap();
+            let expected = state(&db);
+            db.backup().unwrap();
+            drop(db);
+
+            let mut db = Storage::open(&dir).unwrap();
+            assert_eq!(state(&db), expected);
+            assert_eq!(
+                fs::read_dir(&backups).unwrap().count(),
+                if initial == current { 1 } else { 2 }
+            );
+            db.save(&[]).unwrap();
+            db.save_setting(setting(json!({"kind":"mode","value":"light"})), 1)
+                .unwrap();
+            let modified = state(&db);
+            drop(db);
+
+            run(&home, "--latest", "", 1, true);
+            assert_eq!(state(&Storage::open(&dir).unwrap()), expected);
+            run(&home, "--undo", "", 1, true);
+            assert_eq!(state(&Storage::open(&dir).unwrap()), modified);
+        }
+    }
+
+    #[test]
     fn latest_selection_and_undo_restore_settings_without_changing_backups() {
         let home = Profile::new();
         let dir = profile(&home);

@@ -21,6 +21,21 @@ async function connect(p: Page, mode = 'read') {
   await expect(p.locator('.plot')).toBeVisible()
   await expect.poll(() => queries(p, 'list')).toHaveLength(5)
 }
+async function panChart(p: Page, from: number, to: number, y: number) {
+  const frame = () =>
+    p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  await p.mouse.move(from, y)
+  await p.mouse.down()
+  // WebKit이 드래그 시작과 마지막 이동을 한 프레임으로 합치지 않도록 한다.
+  const delta = to - from
+  for (const step of [16 * Math.sign(delta), delta / 3, (2 * delta) / 3, delta]) {
+    await p.mouse.move(from + step, y)
+    await frame()
+  }
+  await p.mouse.up()
+  await frame()
+  await frame()
+}
 async function snap(p: Page, file: string) {
   const dir = process.env.FOMO_CAPTURE_DIR
   if (dir) await p.screenshot({ path: dir + '/' + file + '.png', animations: 'disabled' })
@@ -353,12 +368,7 @@ test('UI-41 일봉의 왼쪽 끝으로 이동할 때 한 번만 과거 데이터
   await connect(p)
   const plot = p.locator('.plot')
   const box = (await plot.boundingBox())!
-  const drag = async () => {
-    await p.mouse.move(box.x + 35, box.y + 90)
-    await p.mouse.down()
-    await p.mouse.move(box.x + box.width - 90, box.y + 90, { steps: 18 })
-    await p.mouse.up()
-  }
+  const drag = () => panChart(p, box.x + 35, box.x + box.width - 90, box.y + 90)
   await drag()
   await expect.poll(() => queries(p, 'chart')).toHaveLength(2)
   await expect(plot).not.toHaveAttribute('aria-description', / 100개 일봉/)
@@ -536,17 +546,7 @@ test('UI-45 일봉의 양 끝을 넘지 않고 표시 구간에 따라 고저점
     const a = box.x + 38,
       b = box.x + box.width - 105,
       y = box.y + 94
-    await p.mouse.move(back ? a : b, y)
-    await p.mouse.down()
-    // WebKit은 렌더링 전에 도착한 연속 move를 하나로 합칠 수 있다.
-    const frame = () =>
-      p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
-    await p.mouse.move(back ? a + 16 : b - 16, y)
-    await frame()
-    await p.mouse.move(back ? b : a, y, { steps: 18 })
-    await p.mouse.up()
-    await frame()
-    await frame()
+    await panChart(p, back ? a : b, back ? b : a, y)
   }
   const point = () =>
     low.evaluate(
