@@ -11,6 +11,7 @@ export type History = {
   boundary?: Boundary
   activeAt?: number
   receivedAt?: number
+  failures?: Set<Direction>
 }
 export type HistoryCache = Map<string, History>
 export const resumeMinutes = 5
@@ -55,6 +56,7 @@ export function loadPage(history: History, side: Direction, issuedAt: number, it
     .then((result) => {
       const page = history.page
       if (side === 'latest') {
+        if (!result.candles.length && page?.candles.length) throw new Error('Empty chart update')
         const byDate = new Map(page?.candles.map((c) => [c.date, c]))
         for (const candle of result.candles) byDate.set(candle.date, candle)
         history.page = {
@@ -67,6 +69,12 @@ export function loadPage(history: History, side: Direction, issuedAt: number, it
         if (!add.length && result.nextKey) throw new Error('Invalid chart cursor')
         history.page = { candles: add.concat(page.candles), nextKey: result.nextKey }
       }
+      history.failures?.delete(side)
+    })
+    .catch((error) => {
+      history.failures ??= new Set()
+      history.failures.add(side)
+      throw error
     })
     .finally(() => {
       history[side] = undefined

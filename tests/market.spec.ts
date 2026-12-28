@@ -602,6 +602,64 @@ test('UI-44 종목 정보·관심 종목 필터와 호가·차트 경로, 현재
   await snap(p, 'market-trace')
 })
 
+test('UI-45 과거 구간을 확대하고 새 일봉을 받아도 두 지점의 날짜가 유지된다', async ({ page: p }) => {
+  await connect(p, 'chart-update')
+  const plot = p.locator('.plot')
+  const box = (await plot.locator('canvas').first().boundingBox())!
+  const y = box.y + 80
+  await panChart(p, box.x + 25, box.x + box.width - 20, y)
+  await expect(plot).toHaveAttribute('aria-description', /250개 일봉/)
+  await p.mouse.move(box.x + box.width / 2, y)
+  await p.mouse.wheel(0, -180)
+  const dates = async () => {
+    const result = []
+    for (const fraction of [0.25, 0.75]) {
+      await p.mouse.move(box.x + box.width * fraction, y, { steps: 4 })
+      await p.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      result.push(await p.locator('.candle-info time').getAttribute('datetime'))
+    }
+    return result
+  }
+  await button(p, '새로고침').click()
+  await expect(plot).toHaveAttribute('aria-description', /12-24 · 251개/)
+  const before = await dates()
+  expect(before[0]).not.toBe(before[1])
+  expect(before[1]).not.toBe('2026-12-24')
+  await button(p, '새로고침').click()
+  await expect(plot).toHaveAttribute('aria-description', /12-25 · 252개/)
+  await expect.poll(dates).toEqual(before)
+})
+
+for (const delay of ['latest', 'older']) {
+  test('UI-41 과거와 최신 일봉이 겹쳐도 날짜와 커서를 보존한다 ' + delay, async ({ page: p }) => {
+    await connect(p, 'chart-race-' + delay)
+    const plot = p.locator('.plot')
+    if (delay === 'latest') await button(p, '새로고침').click()
+    await button(p, '1년').click()
+    await expect.poll(async () => (await queries(p, 'chart')).at(-1).nextKey).toBe('past')
+    if (delay === 'older') await button(p, '새로고침').click()
+    await expect(plot).toHaveAttribute('aria-description', delay === 'older' ? /101개/ : /250개/)
+    await p.evaluate(() => window.dispatchEvent(new Event('release-chart')))
+    await expect(plot).toHaveAttribute('aria-description', /12-24 · 251개/)
+    const box = (await plot.boundingBox())!
+    await panChart(p, box.x + 35, box.x + box.width - 90, box.y + 90)
+    expect(await queries(p, 'chart')).toHaveLength(3)
+  })
+}
+
+test('UI-54 복귀 시 최신 일봉 실패는 기존 차트와 시각을 보존하고 최신 페이지만 재시도한다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p, 'chart-failure')
+  await hidden(p, true)
+  await p.clock.fastForward(300000)
+  await hidden(p, false)
+  await expect(p.locator('.plot')).toHaveAttribute('aria-description', /100개 일봉/)
+  await expect(p.locator('.chart-problem')).toContainText('12:00:05')
+  await button(p, '다시 조회').click()
+  await expect(p.locator('.chart-problem')).toHaveCount(0)
+  expect((await queries(p, 'chart')).map((q: { nextKey: string | null }) => q.nextKey)).toEqual([null, null, null])
+})
+
 test('UI-45 일봉의 양 끝을 넘지 않고 표시 구간에 따라 고저점이 이동한다', async ({ page: p }) => {
   await connect(p, 'inverse')
   const facts = p.locator('.market-facts')

@@ -94,6 +94,14 @@ export async function marketFixture(q: {
   }
   if (q.kind === 'chart') {
     const data = us(q.id) ? daily['NASDAQ:QQQ'] : daily['KOSPI:005930']
+    if (location.search === '?token-chart-failure' && n === 2) throw { reason: 'NETWORK' }
+    if (location.search.startsWith('?token-chart-race-') && n > 1) {
+      const side = q.nextKey ? 'older' : 'latest'
+      if (location.search.endsWith(side))
+        await new Promise((done) => window.addEventListener('release-chart', done, { once: true }))
+      if (q.nextKey) return { candles: data.slice(0, -96), nextKey: null }
+      return { candles: [...data.slice(-99), { ...data.at(-1)!, date: '2026-12-24' }], nextKey: 'new' }
+    }
     if (location.search === '?token-chart-empty' && n === 1) return { candles: [], nextKey: null }
     if (location.search === '?token-chart-late' && n === 2)
       await new Promise((done) => window.addEventListener('release-chart', done, { once: true }))
@@ -101,6 +109,7 @@ export async function marketFixture(q: {
       const last = { ...data.at(-1)!, high: '85000', low: '80500', close: '83900', volume: '19000000' }
       const candles = [...data.slice(-100, -1), last]
       if (n > 2) candles.push({ ...last, date: '2026-12-24', close: '84000' })
+      if (n > 3) candles.push({ ...last, date: '2026-12-25', close: '84100' })
       return { candles, nextKey: 'past' }
     }
     if (q.nextKey) return { candles: data.slice(0, -100), nextKey: null }
