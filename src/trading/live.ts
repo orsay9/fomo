@@ -84,12 +84,15 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
   const combined = days(Math.max(0, ...view.accounts.map((a) => Math.max(a.krw.length, a.usd.length))))
   const empty = () => ({ cash: 0n, dollars: 0n, dollarPlaces: 0, holdings: [] as Holding[] })
   const total = empty()
-  function summary(values: ReturnType<typeof empty>, daily: Day[]) {
+  type AppliedRate = { name: string; source: string; amount: string }
+  const rates: AppliedRate[] = []
+  function summary(values: ReturnType<typeof empty>, daily: Day[], applied: AppliedRate[]) {
     const { cash, dollars, dollarPlaces, holdings } = values
     const breakdown = metrics.breakdown(holdings)
     const minimum = daily.reduce((best, d, i) => (d.value < daily[best].value ? i : best), 0)
     return {
       breakdown,
+      applied,
       krwCash: format(cash) + '원',
       dollarValue: converted
         ? money(dollars)
@@ -106,7 +109,14 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
   let unpriced = 0
   const identify = instrumentDirectory()
   const accounts = view.accounts.map((account) => {
-    const fx = account.buyRate && account.sellRate ? read(account.sellRate) : base
+    const sell = account.buyRate && account.sellRate
+    const fx = sell ? read(sell) : base
+    const applied = {
+      name: account.name,
+      source: sell ? '달러 매도' : '고시환율',
+      amount: format(fx, 2) + '원',
+    }
+    rates.push(applied)
     const convert = (n: bigint) => round(n * fx, scale * scale)
     const cash = read(account.krw[0].deposit)
     const dollars = read(account.usd[0].deposit)
@@ -187,7 +197,7 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
     total.holdings.push(...values.holdings)
     return {
       account,
-      funds: summary(values, daily),
+      funds: summary(values, daily, [applied]),
       sorted(sort: Sort) {
         if (!sort.key) return rows
         return rows.slice().sort((a, b) => {
@@ -202,7 +212,7 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
   return {
     base: round(base * 100n, scale),
     unpriced,
-    funds: summary(total, combined),
+    funds: summary(total, combined, rates),
     holdings: metrics.combine(total.holdings),
     accounts,
   }

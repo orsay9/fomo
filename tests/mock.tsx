@@ -242,6 +242,12 @@ mockIPC(
       await emit('settings-changed')
       return revision + 1
     }
+    if (command === 'settings_prepare_backup') {
+      const prepare = Reflect.get(window, 'preparePeers')
+      if (prepare && !(await prepare())) throw { reason: 'UNSAVED_SETTINGS' }
+      return
+    }
+    if (command === 'settings_flushed') return
     if (command === 'settings_backup') {
       if (sessionStorage.getItem('backup-fail')) throw { reason: 'BACKUP' }
       return 'test.sqlite3'
@@ -251,6 +257,12 @@ mockIPC(
       return JSON.parse(sessionStorage.getItem('tabs') ?? '[]')
     }
     if (command === 'workspace_save') {
+      if (sessionStorage.getItem('delay-save')) {
+        sessionStorage.removeItem('delay-save')
+        await new Promise<void>((_, reject) =>
+          window.addEventListener('fail-save', () => reject({ code: 'STORAGE_UNAVAILABLE' }), { once: true }),
+        )
+      }
       if (location.search === '?readonly') throw { code: 'STORAGE_UNAVAILABLE' }
       sessionStorage.setItem('tabs', JSON.stringify(args.tabs))
       return
@@ -363,6 +375,10 @@ Object.assign(window, {
     reload()
   },
   commands,
+  renewSession: () => {
+    if (session) session = { ...session, issuedAt: session.issuedAt + 1 }
+    return emit('credential-changed')
+  },
   connectionAttempts: () => attempts,
   calls,
   emit,

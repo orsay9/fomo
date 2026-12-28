@@ -216,6 +216,38 @@
 .performance.detailed .profit-pair .detail-label {
   margin: 0;
 }
+.profit-pair .detail-label,
+.performance-fx {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.profit-pair .info-tip {
+  position: relative;
+}
+.profit-pair .info-tip [role='tooltip'] {
+  left: -74px;
+  width: 320px;
+  max-height: 42vh;
+  overflow: auto;
+  z-index: 15;
+}
+.profit-pair .info-tip [role='tooltip'].above {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.profit-pair .info-tip p {
+  margin: 6px 0 0;
+  color: var(--ink);
+}
+.profit-pair .info-tip strong:not(:first-child) {
+  margin-top: 10px;
+}
+.performance-fx {
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--ink);
+}
 .capital b {
   font-size: 14px;
   font-weight: 610;

@@ -8,6 +8,7 @@ import { fixedPages } from './terms'
 import { InstrumentLabel } from './InstrumentLabel'
 import {
   compare,
+  instrumentInfo,
   krw,
   pct,
   valuationRate,
@@ -306,7 +307,13 @@ export function Watchlist({
   const applied = valuationRate(account, fx)
   const directory: Directory = live?.directory ?? catalog
   const membership = (id: string) => groups.filter((g) => g.members.includes(id))
-  const listed = favorites.map((id) => directory[id]).filter(Boolean)
+  const listed = favorites.flatMap((id): NamedStock[] => {
+    if (directory[id]) return [directory[id]]
+    if (!live) return []
+    // 목록 장애가 로컬 관심 종목과 그룹을 숨기지 않도록 저장된 식별자로 표시한다.
+    const [market, symbol] = id.split(':')
+    return [{ id, info: instrumentInfo({ market, symbol, name: symbol }) }]
+  })
   const items = listed.filter((s) => market === '전체' || (s.info.region === 'US') === (market === '미국'))
   const filters = [
     { id: 'all', name: '모든 종목', members: favorites },
@@ -317,7 +324,7 @@ export function Watchlist({
   const rows = items.filter((s) => group.members.includes(s.id))
   function value(entry: NamedStock) {
     if (live) {
-      const quote = live.quotes?.get(entry.info.key)
+      const quote = directory[entry.id] && live.quotes?.get(entry.info.key)
       switch (sort.key) {
         case 'price':
         case 'change': {
@@ -373,7 +380,7 @@ export function Watchlist({
         </>
       )
     }
-    const quote = live.quotes?.get(entry.info.key)
+    const quote = directory[entry.id] && live.quotes?.get(entry.info.key)
     if (!quote)
       return (
         <>
@@ -458,7 +465,12 @@ export function Watchlist({
         {rows.map((s, index) => (
           <div className="watch-row" key={s.id} data-stock={s.id} data-reorder={live ? true : undefined}>
             <Star s={s} />
-            <button data-id={s.id} onClick={() => go(s.id)}>
+            <button
+              data-id={s.id}
+              disabled={!directory[s.id]}
+              title={directory[s.id] ? undefined : '종목 정보를 받으면 상세 화면을 열 수 있어요.'}
+              onClick={() => go(s.id)}
+            >
               <InstrumentLabel
                 info={s.info}
                 layout="watch"

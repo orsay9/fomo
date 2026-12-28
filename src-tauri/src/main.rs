@@ -3,6 +3,7 @@ mod broker;
 #[cfg(target_os = "macos")]
 mod credentials;
 mod domain;
+mod flush;
 #[cfg(target_os = "macos")]
 mod links;
 mod storage;
@@ -248,6 +249,8 @@ fn main() {
             settings_read,
             settings_save,
             settings_backup,
+            flush::settings_prepare_backup,
+            flush::settings_flushed,
             initial_display_mode
         ])
         .build(tauri::generate_context!())

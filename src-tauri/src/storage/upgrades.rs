@@ -169,6 +169,54 @@ fn blocked_backup_and_failed_migration_leave_original_unchanged() {
 }
 
 #[test]
+fn repeated_failed_upgrade_does_not_replace_or_accumulate_backups() {
+    let root = Profile::new();
+    let mut db = Storage::open_version(&root.0, "previous").unwrap();
+    db.save_setting(setting(watch()), 0).unwrap();
+    for _ in 0..3 {
+        db.backup().unwrap();
+    }
+    let backups = root.backups();
+    let expected = state(&db);
+    let pending = backup::snapshot(&root.0.join(DATABASE), &root.0).unwrap();
+    assert_eq!(
+        backup::publish(pending, SCHEMA, || Err(UNAVAILABLE)),
+        Err(UNAVAILABLE)
+    );
+    assert_eq!(root.backups(), backups);
+    db.0.execute("UPDATE preferences SET data='{}'", [])
+        .unwrap();
+    drop(db);
+    let original = fs::read(root.0.join(DATABASE)).unwrap();
+    for _ in 0..5 {
+        assert!(Storage::open_version(&root.0, "next").is_err());
+        assert_eq!(root.backups(), backups);
+        assert_eq!(fs::read_dir(root.0.join("backups")).unwrap().count(), 3);
+        assert_eq!(fs::read(root.0.join(DATABASE)).unwrap(), original);
+    }
+    for path in backups {
+        let profile = Profile::new();
+        fs::copy(path, profile.0.join(DATABASE)).unwrap();
+        assert_eq!(
+            state(&Storage::open_version(&profile.0, "previous").unwrap()),
+            expected
+        );
+    }
+    let conn = Connection::open(root.0.join(DATABASE)).unwrap();
+    conn.execute(
+        "UPDATE preferences SET data=?1",
+        [watch()["value"].to_string()],
+    )
+    .unwrap();
+    drop(conn);
+    let next = Storage::open_version(&root.0, "next").unwrap();
+    assert_eq!(state(&next), expected);
+    assert_eq!(root.backups().len(), 3);
+    next.backup().unwrap();
+    assert_eq!(root.backups().len(), 3);
+}
+
+#[test]
 fn backup_includes_committed_wal_and_rotates_only_owned_files() {
     let root = Profile::new();
     let mut db = Storage::open(&root.0).unwrap();
@@ -290,6 +338,54 @@ mod restore_command {
     }
 
     #[test]
+    fn fresh_install_and_upgrade_restore_the_entire_workspace() {
+        let current = env!("CARGO_PKG_VERSION");
+        for initial in [current, "0.1.0"] {
+            let home = Profile::new();
+            let dir = profile(&home);
+            let mut db = Storage::open_version(&dir, initial).unwrap();
+            let empty = state(&db);
+            assert_eq!(empty["tabs"], json!([]));
+            assert!(empty["settings"]["watch"].is_null());
+            assert!(empty["settings"]["mode"].is_null());
+            let backups = dir.join("backups");
+            assert!(!backups.exists());
+            db.save_setting(setting(watch()), 0).unwrap();
+            db.save_setting(setting(json!({"kind":"mode","value":"dark"})), 0)
+                .unwrap();
+            let tab = serde_json::from_value(json!({
+                "moduleId":"trading", "title":"주식 거래",
+                "view":{"page":"stock", "selected":"NASDAQ:QQQ", "stocks":[
+                    {"market":"KOSPI","symbol":"005930","range":"1m"},
+                    {"market":"NASDAQ","symbol":"QQQ","range":"6m"}
+                ]}
+            }))
+            .unwrap();
+            db.save(&[tab]).unwrap();
+            let expected = state(&db);
+            db.backup().unwrap();
+            drop(db);
+
+            let mut db = Storage::open(&dir).unwrap();
+            assert_eq!(state(&db), expected);
+            assert_eq!(
+                fs::read_dir(&backups).unwrap().count(),
+                if initial == current { 1 } else { 2 }
+            );
+            db.save(&[]).unwrap();
+            db.save_setting(setting(json!({"kind":"mode","value":"light"})), 1)
+                .unwrap();
+            let modified = state(&db);
+            drop(db);
+
+            run(&home, "--latest", "", 1, true);
+            assert_eq!(state(&Storage::open(&dir).unwrap()), expected);
+            run(&home, "--undo", "", 1, true);
+            assert_eq!(state(&Storage::open(&dir).unwrap()), modified);
+        }
+    }
+
+    #[test]
     fn latest_selection_and_undo_restore_settings_without_changing_backups() {
         let home = Profile::new();
         let dir = profile(&home);
@@ -389,6 +485,74 @@ mod restore_command {
         run(&home, "--latest", "", 1, false);
         assert_eq!(fs::read(live).unwrap(), bytes);
         assert!(!dir.join("before-restore").exists());
+    }
+
+    #[test]
+    fn rejects_settings_and_tabs_the_app_cannot_read_before_replacing_files() {
+        let home = Profile::new();
+        let dir = profile(&home);
+        let mut db = Storage::open(&dir).unwrap();
+        db.save_setting(setting(watch()), 0).unwrap();
+        let file = dir.join("backups").join(db.backup().unwrap());
+        drop(db);
+        run(&home, "--latest", "", 1, true);
+        let original = fs::read(dir.join(DATABASE)).unwrap();
+        let previous = || {
+            fs::read_dir(dir.join("before-restore"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect::<Vec<_>>()
+        };
+        let undo = previous();
+        let rejected = || {
+            let candidate = fs::read(&file).unwrap();
+            run(&home, "--latest", "", 1, false);
+            assert_eq!(fs::read(dir.join(DATABASE)).unwrap(), original);
+            assert_eq!(fs::read(&file).unwrap(), candidate);
+            assert_eq!(previous(), undo);
+        };
+        let conn = Connection::open(&file).unwrap();
+        for (field, value) in [
+            ("sort", json!({})),
+            ("sort", json!({"key":"rate","dir":0})),
+            ("sort", json!({"key":"side","dir":1})),
+            (
+                "groups",
+                json!([{"id":"a","name":"그룹","members":[]},{"id":"b","name":" 그룹 ","members":[]}]),
+            ),
+            (
+                "groups",
+                json!([{"id":"a","name":"A","members":["NYSE:OTHER"]}]),
+            ),
+            ("favorites", json!(["NASDAQ:QQQ", "NASDAQ:QQQ"])),
+            ("extra", json!(null)),
+        ] {
+            let mut invalid = watch()["value"].clone();
+            invalid[field] = value;
+            conn.execute("UPDATE preferences SET data=?1", [invalid.to_string()])
+                .unwrap();
+            assert!(settings::read(&conn).is_err());
+            rejected();
+        }
+        conn.execute(
+            "UPDATE preferences SET data=?1",
+            [watch()["value"].to_string()],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO tabs VALUES(0,'trading','주식 거래');
+            INSERT INTO workspace_views VALUES(0,'stock','NASDAQ:OTHER');
+            INSERT INTO stock_tabs VALUES(0,0,'NASDAQ','QQQ','1y');",
+        )
+        .unwrap();
+        assert!(Storage::read_tabs(&conn).is_err());
+        rejected();
+        conn.execute_batch("UPDATE workspace_views SET selected='NASDAQ:QQQ'")
+            .unwrap();
+        let expected = Storage::read_tabs(&conn).unwrap();
+        drop(conn);
+        run(&home, "--latest", "", 1, true);
+        assert_eq!(Storage::open(&dir).unwrap().load().unwrap(), expected);
     }
 
     #[test]

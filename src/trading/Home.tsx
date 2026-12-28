@@ -243,6 +243,8 @@ function HoldingsTable(
   const sorted = useMemo(
     () =>
       rows.slice().sort((a, b) => {
+        if (sort.key === 'change' && a.change !== null && b.change !== null)
+          return compare(a.change * b.returnBase, b.change * a.returnBase, sort)
         const left = a.keys[sort.key],
           right = b.keys[sort.key]
         if (left === null || right === null) return Number(left === null) - Number(right === null)

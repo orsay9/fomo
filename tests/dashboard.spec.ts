@@ -173,7 +173,7 @@ test('UI-49 계좌별 통화와 매입 원금을 반영해 합산 수익률을 �
     quantity: '3주',
     price: '$120.00',
     valuation: '$360.00',
-    percent: '−9.43%',
+    percent: '−10.00%',
   })
   expect(converted.holdings[0]).toMatchObject({
     price: '160,000원',
@@ -190,8 +190,41 @@ test('UI-49 계좌별 통화와 매입 원금을 반영해 합산 수익률을 �
     investment: '$400.00',
     valuation: '$360.00',
     gain: '−$40.00',
+    percent: '−10.00%',
   })
   expect(evaluate(dashboardFixture(), false).holdings).toHaveLength(10)
+})
+
+test('UI-49 계좌별 환율 때문에 손익 부호가 바뀌어도 표시 통화로 방향과 수익률을 정한다', () => {
+  const view = liveFixture()
+  const [a, b] = view.accounts
+  const stock = b.positions[0]
+  view.baseRate = '1410'
+  b.sellRate = '1390'
+  for (const sign of [1, -1]) {
+    for (const [account, symbol, gain] of [[a, 'ONE', -99 * sign], [b, 'TWO', 100 * sign]] as const) {
+      const cost = gain > 0 ? 100 : 200
+      account.positions = [{
+        ...stock, symbol, quantity: '1', averagePurchasePrice: String(cost),
+        lastPrice: String(cost + gain), marketValue: String(cost + gain),
+        profitLoss: { amount: String(gain), rate: String(gain / cost) },
+      }]
+    }
+    const usd = evaluate(view, false).funds.breakdown
+    const krw = evaluate(view, true).funds.breakdown
+    expect(usd.us).toMatchObject(sign > 0
+      ? { gain: '+$1.00', percent: '+0.33%' }
+      : { gain: '−$1.00', percent: '−0.33%' })
+    expect(krw.us).toMatchObject(sign > 0
+      ? { gain: '−590원', percent: '−0.14%' }
+      : { gain: '+590원', percent: '+0.14%' })
+    expect(usd.us.direction > 0n).toBe(sign > 0)
+    expect(krw.us.direction > 0n).toBe(sign < 0)
+    expect(usd.all).toEqual(krw.all)
+    expect(usd.us.won).toBe(krw.us.won)
+  }
+  for (const account of view.accounts) account.positions[0].averagePurchasePrice = '0'
+  expect(evaluate(view, false).funds.breakdown.us.percent).toBe('—')
 })
 
 test('UI-49 보유 자산의 전체·계좌별 국가 비교와 손익 정렬은 표시 통화를 따른다', async ({ page: p }) => {
@@ -243,6 +276,27 @@ test('UI-49 미평가 잔고의 투자 금액은 남기고 손익과 수익률�
     gain: '—',
     percent: '—',
   })
+  const allMissing = evaluate(view, false).funds.breakdown.all
+  expect(allMissing.count - allMissing.priced).toBe(1)
+})
+
+test('UI-49 홈과 보유 자산에서 평가 대상과 실제 환산 기준을 확인한다', async ({ page: p }) => {
+  await open(p, 'read')
+  const tip = p.getByRole('tooltip')
+  for (const page of ['홈', '보유 자산']) {
+    await button(p, page).click()
+    await button(p, '평가손익 계산 기준').first().focus()
+    await expect(tip).toContainText('환차손익은 제외')
+    await expect(tip).toContainText('시세가 없는 잔고 1건')
+    await expect(tip).toContainText('고시환율 · 1,400.501원')
+    await expect(tip).toContainText('달러 매도 · 1,390.25원')
+    await p.keyboard.press('Escape')
+    await button(p, '원화환산').click()
+  }
+  await p.locator('.live-positions').first().getByRole('button', { name: '평가손익 계산 기준' }).focus()
+  await expect(tip).toBeVisible()
+  await expect(tip).not.toContainText('시세가 없는 잔고')
+  await expect(tip.locator('.performance-fx')).toHaveCount(1)
 })
 
 const screens = [

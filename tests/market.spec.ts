@@ -21,6 +21,21 @@ async function connect(p: Page, mode = 'read') {
   await expect(p.locator('.plot')).toBeVisible()
   await expect.poll(() => queries(p, 'list')).toHaveLength(5)
 }
+async function panChart(p: Page, from: number, to: number, y: number) {
+  const frame = () =>
+    p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  await p.mouse.move(from, y)
+  await p.mouse.down()
+  // WebKit이 드래그 시작과 마지막 이동을 한 프레임으로 합치지 않도록 한다.
+  const delta = to - from
+  for (const step of [16 * Math.sign(delta), delta / 3, (2 * delta) / 3, delta]) {
+    await p.mouse.move(from + step, y)
+    await frame()
+  }
+  await p.mouse.up()
+  await frame()
+  await frame()
+}
 async function snap(p: Page, file: string) {
   const dir = process.env.FOMO_CAPTURE_DIR
   if (dir) await p.screenshot({ path: dir + '/' + file + '.png', animations: 'disabled' })
@@ -65,6 +80,89 @@ test('UI-40 거래소별 저장과 재시작, 수동 동기화 실패 후 이전
   await field.fill('테스트반도체')
   await field.press('Enter')
   await expect(p.locator('.stock-tab.chosen')).toHaveText('테스트 반도체')
+})
+
+test('UI-40 최초 실패는 단계적으로 재시도하고 숨김·조회 제한 중 중복 요청을 막는다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p, 'list-retry')
+  const requests = async () => (await queries(p, 'list')).filter((q: {market: string}) => q.market === 'NASDAQ')
+  await button(p, '종목 데이터').click()
+  await expect(p.getByRole('alert')).toContainText('NASDAQ')
+  await p.clock.fastForward(9999)
+  expect(await requests()).toHaveLength(1)
+  await p.clock.fastForward(1)
+  await expect.poll(requests).toHaveLength(2)
+  await button(p, '미국 종목 갱신').click()
+  expect(await requests()).toHaveLength(2)
+  await p.clock.fastForward(19999)
+  expect(await requests()).toHaveLength(2)
+  await hidden(p, true)
+  await p.clock.fastForward(20000)
+  expect(await requests()).toHaveLength(2)
+  await hidden(p, false)
+  await expect.poll(requests).toHaveLength(3)
+  await expect(p.getByRole('alert')).toHaveCount(0)
+  await p.clock.fastForward(300000)
+  expect(await requests()).toHaveLength(3)
+})
+
+test('UI-40 세션 변경 후 수동 갱신 잠금을 풀고 뒤늦은 실패를 무시한다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p, 'list-session')
+  await button(p, '종목 데이터').click()
+  const refresh = button(p, '미국 종목 갱신')
+  await refresh.click()
+  await expect(refresh).toBeDisabled()
+  await p.evaluate(() => Reflect.get(window, 'renewSession')())
+  await expect(refresh).toBeEnabled()
+  await refresh.click()
+  await expect(refresh).toBeEnabled()
+  await p.evaluate(() => window.dispatchEvent(new Event('release-list')))
+  await p.clock.fastForward(20000)
+  await expect(p.getByRole('dialog').getByRole('alert')).toHaveCount(0)
+  expect(await queries(p, 'list')).toHaveLength(11)
+})
+
+test('UI-46 목록이 비어도 거래소·코드와 그룹을 유지하고 관심 해제를 저장한다', async ({ page: p }) => {
+  await clock(p)
+  await p.addInitScript(() => {
+    if (!localStorage.getItem('test-user-db'))
+      localStorage.setItem('fomo.watch.v1', JSON.stringify({
+        favorites: ['NASDAQ:QQQ', 'KOSPI:005930'],
+        groups: [{ id: 'g', name: '지수', members: ['NASDAQ:QQQ'] }],
+      }))
+  })
+  await connect(p, 'list-offline')
+  await button(p, '관심 종목').click()
+  const watch = p.locator('.watch-row[data-stock]')
+  await expect(watch).toHaveCount(2)
+  await expect(watch.first()).toContainText('지수')
+  await expect(watch.first()).toContainText('NASDAQ')
+  await expect(watch.first()).toContainText('QQQ')
+  await expect(watch.first().locator('button:not(.favorite)[data-id]')).toBeDisabled()
+  await expect(watch.first()).toContainText('—')
+  await watch.first().locator('.favorite').click()
+  await button(p, '관심 해제').click()
+  await expect(watch).toHaveCount(1)
+  await p.reload()
+  await expect(watch).toHaveCount(1)
+  await expect(watch).toContainText('005930')
+  await expect(p.locator('.group-tabs')).toContainText('지수 0')
+})
+
+test('UI-46 일부 거래소가 복귀하면 같은 위치에 종목명과 시세를 채운다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p, 'list-retry')
+  await button(p, '관심 종목').click()
+  const rows = p.locator('.watch-row[data-stock]')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(1)).toHaveAttribute('data-stock', 'NASDAQ:QQQ')
+  await expect(rows.nth(1)).toContainText('—')
+  await p.clock.fastForward(10000)
+  await p.clock.fastForward(20000)
+  await expect(rows.nth(1)).toContainText('Invesco QQQ')
+  await expect(rows.nth(1)).toContainText('$540.12')
+  await expect(rows).toHaveCount(3)
 })
 
 test('UI-40 24시간 경과 시 보이는 창에서만 목록을 갱신한다', async ({ page: p }) => {
@@ -270,12 +368,7 @@ test('UI-41 일봉의 왼쪽 끝으로 이동할 때 한 번만 과거 데이터
   await connect(p)
   const plot = p.locator('.plot')
   const box = (await plot.boundingBox())!
-  const drag = async () => {
-    await p.mouse.move(box.x + 35, box.y + 90)
-    await p.mouse.down()
-    await p.mouse.move(box.x + box.width - 90, box.y + 90, { steps: 18 })
-    await p.mouse.up()
-  }
+  const drag = () => panChart(p, box.x + 35, box.x + box.width - 90, box.y + 90)
   await drag()
   await expect.poll(() => queries(p, 'chart')).toHaveLength(2)
   await expect(plot).not.toHaveAttribute('aria-description', / 100개 일봉/)
@@ -453,17 +546,7 @@ test('UI-45 일봉의 양 끝을 넘지 않고 표시 구간에 따라 고저점
     const a = box.x + 38,
       b = box.x + box.width - 105,
       y = box.y + 94
-    await p.mouse.move(back ? a : b, y)
-    await p.mouse.down()
-    // WebKit은 렌더링 전에 도착한 연속 move를 하나로 합칠 수 있다.
-    const frame = () =>
-      p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
-    await p.mouse.move(back ? a + 16 : b - 16, y)
-    await frame()
-    await p.mouse.move(back ? b : a, y, { steps: 18 })
-    await p.mouse.up()
-    await frame()
-    await frame()
+    await panChart(p, back ? a : b, back ? b : a, y)
   }
   const point = () =>
     low.evaluate(

@@ -20,7 +20,9 @@ import {
   type ViewLocation,
   type SavedTab,
 } from '../desktop'
-import { backupPreferences, preparePreferences, syncPreferences, theme } from '../preferences'
+import { backupPreferences, flushPreferences, preparePreferences, syncPreferences, theme } from '../preferences'
+import { workspaceWrites } from './workspaceWrites'
+import { listenToFlush, reportFlush } from '../desktop'
 import { Icon, Modal, TabManager, ManagerButton, useManager, dot } from './Controls'
 
 const Licenses = lazy(() => import('./Licenses'))
@@ -170,8 +172,9 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
   const [storageError, setStorageError] = useState('')
   const [writable, setWritable] = useState(false)
   const hasStorage = modules.some((module) => module.persistent)
-  const writes = useRef(Promise.resolve())
-  const previous = useRef('')
+  const [writes] = useState(() =>
+    workspaceWrites(save, (error) => setStorageError(error === undefined ? '' : storageMessage(error))),
+  )
 
   useEffect(() => {
     let disposed = false
@@ -185,7 +188,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
       const initial = loaded.length ? loaded : [{ ...makeTab(modules[0]), first: true }]
       setTabs((existing) => [...initial, ...existing])
       select((id) => id || initial[0].id)
-      previous.current = JSON.stringify(saved)
+      writes.restore(saved)
       if (error) setStorageError(error)
       else setWritable(hasStorage)
     }
@@ -200,24 +203,28 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
     return () => {
       disposed = true
     }
-  }, [modules, hasStorage])
+  }, [modules, hasStorage, writes])
 
   useEffect(() => {
     if (!writable) return
     const saved = tabs.flatMap(({ module, title, view }) =>
       module?.persistent ? [{ moduleId: module.id, title, view: view ?? null }] : [],
     )
-    const key = JSON.stringify(saved)
-    if (previous.current === key) return
-    previous.current = key
-    // 순서대로 기록해 늦게 끝난 이전 화면이 마지막 위치를 덮어쓰지 않게 한다.
-    writes.current = writes.current
-      .then(() => save(saved))
-      .then(
-        () => setStorageError(''),
-        (error) => setStorageError(storageMessage(error)),
-      )
-  }, [tabs, writable])
+    writes.enqueue(saved)
+  }, [tabs, writable, writes])
+
+  async function flush() {
+    if (!ready || (hasStorage && !writable)) throw Error('UNSAVED_WORKSPACE')
+    await Promise.all([writes.flush(), flushPreferences()])
+  }
+  const onFlush = useEffectEvent(async (id: string) => {
+    const ok = await flush().then(() => true, () => false)
+    await reportFlush(id, ok)
+  })
+  useEffect(() => {
+    const stop = listenToFlush((id) => void onFlush(id).catch(() => {}))
+    return () => { void stop.then((off) => off()) }
+  }, [])
 
   const onNavigate = useCallback((id: string, view: ViewLocation) => {
     setTabs((current) => {
@@ -438,12 +445,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
           <p>
             앱을 열면 등록한 키로 자동 연결해요. 만료되면 주식 거래 상단의 인증에서 조회 연결을 눌러 주세요.
           </p>
-          <BackupPanel
-            flush={async () => {
-              await writes.current
-              if (storageError || !ready) throw Error('UNSAVED_WORKSPACE')
-            }}
-          />
+          <BackupPanel flush={flush} />
         </Modal>
       )}
     </>

@@ -13,7 +13,7 @@ use uuid::Uuid;
 const BACKUP: Failure = Failure::new("STORAGE_UNAVAILABLE", "BACKUP");
 const KEEP: usize = 3;
 
-struct Staging(PathBuf);
+pub(super) struct Staging(PathBuf);
 
 impl Staging {
     fn new(dir: &Path) -> Result<Self> {
@@ -86,18 +86,32 @@ pub(super) fn initialize(
     }
 }
 
-pub(super) fn snapshot(path: &Path, directory: &Path, schema: i64) -> Result<String> {
+pub(super) fn snapshot(path: &Path, directory: &Path) -> Result<Staging> {
     let backups = directory.join("backups");
     super::ensure_directory(&backups).map_err(|_| BACKUP)?;
     let tmp = Staging::new(&backups).map_err(|_| BACKUP)?;
     let db = super::open_database(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| BACKUP)?;
     copy(&db, &tmp.0).map_err(|_| BACKUP)?;
+    Ok(tmp)
+}
+
+// 검증이 끝난 뒤 커밋 직전에만 복구 목록에 게시한다. 게시 실패 시 DB도 커밋하지 않는다.
+pub(super) fn publish(
+    tmp: Staging,
+    schema: i64,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<String> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| BACKUP)?
         .as_micros();
     let name = format!("fomo-{stamp:020}-v{schema}-{}.sqlite3", Uuid::new_v4());
-    fs::rename(&tmp.0, backups.join(&name)).map_err(|_| BACKUP)?;
+    let path = tmp.0.with_file_name(&name);
+    fs::rename(&tmp.0, &path).map_err(|_| BACKUP)?;
+    if let Err(error) = commit() {
+        fs::remove_file(path).map_err(|_| BACKUP)?;
+        return Err(error);
+    }
     Ok(name)
 }
 
@@ -140,7 +154,8 @@ pub(super) fn prune(directory: &Path) {
 
 impl Storage {
     pub fn backup(&self) -> Result<String> {
-        let name = snapshot(&self.1.join(DATABASE), &self.1, SCHEMA)?;
+        let tmp = snapshot(&self.1.join(DATABASE), &self.1)?;
+        let name = publish(tmp, SCHEMA, || Ok(()))?;
         prune(&self.1);
         Ok(name)
     }
