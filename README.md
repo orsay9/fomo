@@ -112,7 +112,7 @@ fi
 
 ## 문서와 기여
 
-[설치·업데이트·복구·삭제](docs/update.md) · [보안과 데이터 보관](docs/security.md) · [소스 구조와 테스트](docs/development.md)
+[설치·업데이트·복구·삭제](docs/update.md) · [보안과 데이터 보관](docs/security.md) · [명세와 인수 조건](docs/specification.md) · [소스 구조와 테스트](docs/development.md)
 
 버그를 보고할 때는 앱과 macOS 버전, 재현 순서, 기대한 동작을 적어 주세요. 계좌번호·보유 내역·인증 정보가 포함된 화면이나 API 트레이스 원문은 공개하지 마세요.
 
