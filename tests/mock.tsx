@@ -76,6 +76,11 @@ mockIPC(
   async (command, payload) => {
     const args = payload as Record<string, unknown>
     commands.push(command)
+    if (location.search === '?token-latency') {
+      const kind = command === 'market_read' ? (args.query as { kind: string }).kind : command
+      const result = await Reflect.get(window, 'latencyProbe')?.(kind)
+      if (result !== undefined) return result
+    }
     // 인증 명령의 인자는 테스트 기록에도 보관하지 않는다.
     if (command.startsWith('credential_')) {
       if (command === 'credential_startup') {
