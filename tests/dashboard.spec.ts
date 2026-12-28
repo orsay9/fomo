@@ -173,7 +173,7 @@ test('UI-49 계좌별 통화와 매입 원금을 반영해 합산 수익률을 �
     quantity: '3주',
     price: '$120.00',
     valuation: '$360.00',
-    percent: '−9.43%',
+    percent: '−10.00%',
   })
   expect(converted.holdings[0]).toMatchObject({
     price: '160,000원',
@@ -190,8 +190,41 @@ test('UI-49 계좌별 통화와 매입 원금을 반영해 합산 수익률을 �
     investment: '$400.00',
     valuation: '$360.00',
     gain: '−$40.00',
+    percent: '−10.00%',
   })
   expect(evaluate(dashboardFixture(), false).holdings).toHaveLength(10)
+})
+
+test('UI-49 계좌별 환율 때문에 손익 부호가 바뀌어도 표시 통화로 방향과 수익률을 정한다', () => {
+  const view = liveFixture()
+  const [a, b] = view.accounts
+  const stock = b.positions[0]
+  view.baseRate = '1410'
+  b.sellRate = '1390'
+  for (const sign of [1, -1]) {
+    for (const [account, symbol, gain] of [[a, 'ONE', -99 * sign], [b, 'TWO', 100 * sign]] as const) {
+      const cost = gain > 0 ? 100 : 200
+      account.positions = [{
+        ...stock, symbol, quantity: '1', averagePurchasePrice: String(cost),
+        lastPrice: String(cost + gain), marketValue: String(cost + gain),
+        profitLoss: { amount: String(gain), rate: String(gain / cost) },
+      }]
+    }
+    const usd = evaluate(view, false).funds.breakdown
+    const krw = evaluate(view, true).funds.breakdown
+    expect(usd.us).toMatchObject(sign > 0
+      ? { gain: '+$1.00', percent: '+0.33%' }
+      : { gain: '−$1.00', percent: '−0.33%' })
+    expect(krw.us).toMatchObject(sign > 0
+      ? { gain: '−590원', percent: '−0.14%' }
+      : { gain: '+590원', percent: '+0.14%' })
+    expect(usd.us.direction > 0n).toBe(sign > 0)
+    expect(krw.us.direction > 0n).toBe(sign < 0)
+    expect(usd.all).toEqual(krw.all)
+    expect(usd.us.won).toBe(krw.us.won)
+  }
+  for (const account of view.accounts) account.positions[0].averagePurchasePrice = '0'
+  expect(evaluate(view, false).funds.breakdown.us.percent).toBe('—')
 })
 
 test('UI-49 보유 자산의 전체·계좌별 국가 비교와 손익 정렬은 표시 통화를 따른다', async ({ page: p }) => {
