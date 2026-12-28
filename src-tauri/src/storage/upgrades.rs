@@ -169,6 +169,54 @@ fn blocked_backup_and_failed_migration_leave_original_unchanged() {
 }
 
 #[test]
+fn repeated_failed_upgrade_does_not_replace_or_accumulate_backups() {
+    let root = Profile::new();
+    let mut db = Storage::open_version(&root.0, "previous").unwrap();
+    db.save_setting(setting(watch()), 0).unwrap();
+    for _ in 0..3 {
+        db.backup().unwrap();
+    }
+    let backups = root.backups();
+    let expected = state(&db);
+    let pending = backup::snapshot(&root.0.join(DATABASE), &root.0).unwrap();
+    assert_eq!(
+        backup::publish(pending, SCHEMA, || Err(UNAVAILABLE)),
+        Err(UNAVAILABLE)
+    );
+    assert_eq!(root.backups(), backups);
+    db.0.execute("UPDATE preferences SET data='{}'", [])
+        .unwrap();
+    drop(db);
+    let original = fs::read(root.0.join(DATABASE)).unwrap();
+    for _ in 0..5 {
+        assert!(Storage::open_version(&root.0, "next").is_err());
+        assert_eq!(root.backups(), backups);
+        assert_eq!(fs::read_dir(root.0.join("backups")).unwrap().count(), 3);
+        assert_eq!(fs::read(root.0.join(DATABASE)).unwrap(), original);
+    }
+    for path in backups {
+        let profile = Profile::new();
+        fs::copy(path, profile.0.join(DATABASE)).unwrap();
+        assert_eq!(
+            state(&Storage::open_version(&profile.0, "previous").unwrap()),
+            expected
+        );
+    }
+    let conn = Connection::open(root.0.join(DATABASE)).unwrap();
+    conn.execute(
+        "UPDATE preferences SET data=?1",
+        [watch()["value"].to_string()],
+    )
+    .unwrap();
+    drop(conn);
+    let next = Storage::open_version(&root.0, "next").unwrap();
+    assert_eq!(state(&next), expected);
+    assert_eq!(root.backups().len(), 3);
+    next.backup().unwrap();
+    assert_eq!(root.backups().len(), 3);
+}
+
+#[test]
 fn backup_includes_committed_wal_and_rotates_only_owned_files() {
     let root = Profile::new();
     let mut db = Storage::open(&root.0).unwrap();
