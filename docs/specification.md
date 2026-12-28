@@ -48,7 +48,7 @@
 | 구분 | 인수 조건 | 검증 위치 |
 | --- | --- | --- |
 | 유지 | 정상 종목 목록은 거래소별로 마지막 성공부터 24시간 유효하다. 숨긴 창은 조회를 멈추고, 실패해도 마지막 정상 목록을 보존한다. | [UI-40](../tests/market.spec.ts) |
-| 변경 [#7](https://github.com/orsay9/fomo/issues/7) | 최초 실패에 성공 캐시의 유효기간을 적용하지 않는다. 실패 시 재시도 간격을 상한까지 점차 늘리고 성공 시 초기화한다. HTTP 429의 서버 대기 시간은 수동 갱신에도 적용한다. 복귀 시 기한이 지난 요청만 한 번 재개한다. | [UI-40](../tests/market.spec.ts) · [호출 제한](../src-tauri/src/broker/market/tests.rs) |
+| 변경 [#7](https://github.com/orsay9/fomo/issues/7) | 실패 시 10초부터 간격을 두 배씩 늘려 최대 5분까지 기다리고 성공 시 초기화한다. HTTP 429의 서버 대기 시간은 이 상한과 수동 갱신보다 우선한다. 복귀 시 기한이 지난 요청만 한 번 재개한다. | [UI-40](../tests/market.spec.ts) · [호출 제한](../src-tauri/src/broker/market/tests.rs) |
 | 변경 [#7](https://github.com/orsay9/fomo/issues/7) | 수동 갱신 중 세션이 바뀌면 이전 타이머와 진행 상태를 정리한다. 늦은 성공·실패가 새 세션에 영향을 주지 않고 유효한 캐시가 있어도 갱신 버튼을 다시 쓸 수 있다. | [UI-40](../tests/market.spec.ts) |
 | 변경 [#8](https://github.com/orsay9/fomo/issues/8) | 목록에서 찾지 못한 관심 종목도 거래소와 코드로 표시하고 해제할 수 있다. 그룹·순서를 보존하고 목록 복구 시 중복 없이 이름과 시세를 표시한다. | [UI-46](../tests/market.spec.ts) |
 | 변경 [#9](https://github.com/orsay9/fomo/issues/9) | HTTP 200의 최상위 배열·문자열·null, 잘못된 `result` 또는 `data_at`은 해당 요청만 실패시킨다. 같은 프로세스와 그룹의 다음 정상 요청은 성공해야 한다. 종목 정보와 시세 그룹을 각각 확인한다. | [Rust 시세 테스트](../src-tauri/src/broker/market/tests.rs) |
