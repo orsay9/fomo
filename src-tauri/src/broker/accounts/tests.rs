@@ -586,3 +586,51 @@ fn market_rates_skip_balances_share_quotes_and_keep_precision() {
     assert_eq!(session.trace_version(), 3);
     assert!(session.assets.previous.is_none());
 }
+
+// auth_task와 같은 잠금 범위로 합성 세션만 공유한다. HTTP 전송과 키체인은 사용하지 않는다.
+#[test]
+#[ignore = "다중 창 지연 분포를 별도 측정"]
+fn measure_market_access_wait() {
+    use std::sync::mpsc::sync_channel;
+    use std::thread;
+    for (area, target) in [("account", Query::Cash(2)), ("rates", Query::Sell(2))] {
+        for delay in [0, 350] {
+            let mut waits = Vec::new();
+            for _ in 0..5 {
+                let (mut session, issued) = connected();
+                session
+                    .assets
+                    .install_list(example(Query::List).unwrap())
+                    .unwrap();
+                let shared = Mutex::new(session);
+                let (started, ready) = sync_channel(0);
+                thread::scope(|scope| {
+                    let worker = scope.spawn(|| {
+                        let mut a = shared.lock().unwrap();
+                        let fetch = |req, _: &mut RetryAfter, _: Option<&mut trace::Receipt>| {
+                            let q = query(req);
+                            if q == target {
+                                started.send(()).unwrap();
+                                thread::sleep(Duration::from_millis(delay));
+                            }
+                            example(q)
+                        };
+                        if area == "account" {
+                            a.snapshot_with(issued, Instant::now(), false, Home, fetch)
+                                .unwrap();
+                        } else {
+                            a.market_rates_with(issued, Instant::now(), fetch).unwrap();
+                        }
+                    });
+                    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+                    let start = Instant::now();
+                    let mut b = shared.lock().unwrap();
+                    waits.push(start.elapsed().as_micros());
+                    b.market_access(issued).unwrap();
+                    worker.join().unwrap();
+                });
+            }
+            println!("{area} delay_ms={delay} wait_us={waits:?}");
+        }
+    }
+}
