@@ -170,7 +170,8 @@ fn sync_list(
         market: market.into(),
         list_date: string(&result, "list_date")?.into(),
         fetched_at: now_ms(),
-        stocks: serde_json::from_value(result["stocks"].take()).map_err(|_| INVALID)?,
+        stocks: serde_json::from_value(result.get_mut("stocks").ok_or(INVALID)?.take())
+            .map_err(|_| INVALID)?,
     };
     if !list.valid(market) || previous.is_some_and(|old| old.list_date > list.list_date) {
         return Err(INVALID);
@@ -494,6 +495,14 @@ impl Group {
     }
 }
 
+fn decode_result(body: &[u8]) -> Result<Value> {
+    let mut envelope: Value = serde_json::from_slice(body).map_err(|_| INVALID)?;
+    // 이 함수는 조회 그룹 잠금 안에서 실행되므로 비객체 응답에도 가변 인덱싱을 쓰지 않는다.
+    let result = envelope.get_mut("result").ok_or(INVALID)?.take();
+    OffsetDateTime::parse(string(&result, "data_at")?, &Rfc3339).map_err(|_| INVALID)?;
+    Ok(result)
+}
+
 impl Access {
     fn check(&self) -> Result<()> {
         if self.valid.strong_count() == 0 || now_ms() >= self.expires_at {
@@ -532,13 +541,7 @@ impl Access {
                 )
             });
             self.check()?;
-            let result = body.and_then(|body| {
-                let mut envelope: Value = serde_json::from_slice(&body).map_err(|_| INVALID)?;
-                let result = envelope["result"].take();
-                OffsetDateTime::parse(string(&result, "data_at")?, &Rfc3339)
-                    .map_err(|_| INVALID)?;
-                Ok(result)
-            });
+            let result = body.and_then(|body| decode_result(&body));
             let parsed = result
                 .as_ref()
                 .map_err(|e| *e)

@@ -92,6 +92,45 @@ fn request_is_read_only_encodes_cursor_and_rejects_invalid_batches() {
 }
 
 #[test]
+fn malformed_envelope_does_not_poison_the_next_market_or_instrument_read() {
+    let session = Arc::new(());
+    let owner = Arc::downgrade(&session);
+    let good = json!({"result":{
+        "data_at":"2026-12-28T09:00:00+09:00",
+        "orderbook":{"market":"NASDAQ","symbol":"AAA","currency":"USD","asks":[],"bids":[]},
+        "stock":{"market":"NASDAQ","symbol":"AAA","currency":"USD","open_price":null,
+                 "high_price":null,"low_price":null,"trade_volume":null,"trade_value":null}
+    }})
+    .to_string();
+    let book: fn() -> Query = || Query::Book { id: id("AAA") };
+    let detail: fn() -> Query = || Query::Detail { id: id("AAA") };
+    for (group, query) in [(&MARKET, book), (&INSTRUMENTS, detail)] {
+        let read = |body: &str| {
+            group
+                .lock()
+                .unwrap()
+                .execute(&owner, query(), Instant::now(), |_, q| {
+                    q.parse(&decode_result(body.as_bytes())?)
+                })
+        };
+        for bad in [
+            "[]",
+            r#""text""#,
+            "null",
+            "false",
+            "42",
+            "{}",
+            r#"{"result":[]}"#,
+            r#"{"result":{}}"#,
+            r#"{"result":{"data_at":"invalid"}}"#,
+        ] {
+            assert_eq!(read(bad), Err(INVALID));
+            assert!(read(&good).is_ok());
+        }
+    }
+}
+
+#[test]
 fn quote_identity_precision_and_missing_rows() {
     let query = prices(&["AAA", "BBB"]);
     let mut data = json!({"prices":[{"symbol":"AAA","market":"NASDAQ","currency":"USD","instrument_status":"OK","trade_price":"99.9876","change_price":"-0.50","change_rate":"-0.0050"},{"symbol":"BBB","market":"NASDAQ","instrument_status":"NOT_FOUND"}]});
