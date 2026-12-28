@@ -76,6 +76,7 @@ mockIPC(
   async (command, payload) => {
     const args = payload as Record<string, unknown>
     commands.push(command)
+    if (command === 'market_read') calls.push({ command, args: { query: args.query } })
     if (location.search === '?token-latency') {
       const kind = command === 'market_read' ? (args.query as { kind: string }).kind : command
       const result = await Reflect.get(window, 'latencyProbe')?.(kind)
@@ -171,7 +172,6 @@ mockIPC(
     if (command === 'market_read') {
       if (!session || session.issuedAt !== args.issuedAt || session.expiresAt <= Date.now())
         throw { reason: 'EXPIRED_TOKEN' }
-      calls.push({ command, args: { query: args.query } })
       const query = args.query as Parameters<typeof marketFixture>[0]
       const data = await marketFixture(query)
       if (location.search === '?token-traces') {

@@ -29,7 +29,11 @@ interface Data {
   depth?: Reading<Depth>
 }
 
-async function receive<T>(request: Promise<T>, previous?: Reading<T>, timestamp?: (value: T) => number): Promise<Reading<T>> {
+async function receive<T>(
+  request: Promise<T>,
+  previous?: Reading<T>,
+  timestamp?: (value: T) => number,
+): Promise<Reading<T>> {
   try {
     const value = await request
     return { value, at: timestamp ? timestamp(value) : Date.now(), failed: false }
@@ -80,16 +84,21 @@ export function useLiveMarket(
     if (issuedAt === undefined) return
     const previous = cache.get(page)
     const id = item && pairOf(item.info)
-    const [quotes, stats, depth, rates] = await Promise.all([
-      receive(prices(issuedAt, names, stopped, page === 'watch'), previous?.quotes),
-      id && receive(marketRead(issuedAt, 'detail', { id }), previous?.stats),
-      id && receive(marketRead(issuedAt, 'book', { id }), previous?.depth),
-      item?.info.region === 'US' ? receive(marketRates(issuedAt), previous?.rates, (r) => r.fetchedAt) : undefined,
+    // 응답마다 최신 캐시에 해당 항목만 반영한다. 타이머는 모든 요청이 끝난 뒤에 재개한다.
+    async function publish<K extends keyof Data>(field: K, request: Promise<Data[K]>) {
+      const reading = await request
+      if (stopped()) return
+      if (field === 'depth' && reading?.failed) reading.value = undefined
+      cache.set(page, { ...cache.get(page), [field]: reading })
+      redraw((n) => n + 1)
+    }
+    await Promise.all([
+      publish('quotes', receive(prices(issuedAt, names, stopped, page === 'watch'), previous?.quotes)),
+      id && publish('stats', receive(marketRead(issuedAt, 'detail', { id }), previous?.stats)),
+      id && publish('depth', receive(marketRead(issuedAt, 'book', { id }), previous?.depth)),
+      item?.info.region === 'US' &&
+        publish('rates', receive(marketRates(issuedAt), previous?.rates, (r) => r.fetchedAt)),
     ])
-    if (stopped()) return
-    if (depth?.failed) depth.value = undefined
-    cache.set(page, { quotes, stats, depth, rates })
-    redraw((n) => n + 1)
   })
   function refresh() {
     if (!key || timer.busy) return

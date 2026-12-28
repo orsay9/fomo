@@ -416,6 +416,61 @@ test('UI-42 시세 제한 시 즉시 재시도 없이 다음 갱신에서 정상
   expect(await queries(p, 'chart')).toHaveLength(1)
 })
 
+for (const part of ['market_rates', 'detail']) {
+  test('UI-42 보조 정보 지연 중에도 현재가와 호가를 먼저 반영한다 ' + part, async ({ page: p }) => {
+    await clock(p)
+    await connect(p, 'latency')
+    await button(p, 'QQQ').click()
+    const delayed = p.locator(part === 'detail' ? '.metrics' : '.live-rates')
+    await expect(delayed).toHaveAttribute('title', /12:00:05/)
+    await p.evaluate((part) => {
+      Reflect.set(window, 'latencyProbe', async (kind: string) => {
+        if (kind === part) await new Promise((done) => window.addEventListener('release-aux', done, { once: true }))
+        if (kind === 'prices') return [{ price: '560.5', change: '1', rate: '0.001' }]
+        if (kind === 'book') return { levels: [{ price: '560.5', quantity: '123', side: 'BID' }], closing: false }
+      })
+    }, part)
+    await p.clock.fastForward(10000)
+    await expect(p.locator('.price strong')).toHaveText('$560.50')
+    await expect(p.locator('.level.bid')).toContainText('123')
+    await expect(p.locator('.refresh small')).toContainText('12:00:15')
+    await expect(delayed).toHaveAttribute('title', /12:00:05/)
+    await expect(p.getByRole('timer')).toHaveText('갱신 중')
+    await p.clock.fastForward(20000)
+    expect(await queries(p, 'prices')).toHaveLength(3)
+    await p.evaluate(() => window.dispatchEvent(new Event('release-aux')))
+    await expect(delayed).toHaveAttribute('title', /12:00:35/)
+    await expect(p.getByRole('timer')).toHaveText('10s')
+  })
+}
+
+test('UI-42 지연 응답은 숨김과 세션 교체 후 새 시세에 섞이지 않는다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p, 'latency')
+  await p.evaluate(() => {
+    let pending = true
+    Reflect.set(window, 'latencyProbe', async (kind: string) => {
+      if (kind !== 'book' || !pending) return
+      pending = false
+      await new Promise((done) => window.addEventListener('release-book', done, { once: true }))
+      throw new Error('old request')
+    })
+  })
+  await p.clock.fastForward(10000)
+  await expect(p.locator('.refresh small')).toContainText('12:00:15')
+  await hidden(p, true)
+  await p.clock.fastForward(20000)
+  expect(await queries(p, 'prices')).toHaveLength(2)
+  await p.evaluate(() => Reflect.get(window, 'renewSession')())
+  await hidden(p, false)
+  await expect(p.locator('.refresh small')).toContainText('12:00:35')
+  await p.evaluate(() => window.dispatchEvent(new Event('release-book')))
+  await p.clock.fastForward(1000)
+  await expect(p.locator('.level')).toHaveCount(20)
+  await expect(p.locator('footer [role=alert]')).toHaveCount(0)
+  await expect(p.getByRole('timer')).toHaveText('9s')
+})
+
 test('UI-42 환율만 실패하면 공유한 환율 시각을 유지하고 현재가 시각은 갱신한다', async ({ page: p }) => {
   await clock(p)
   await p.setViewportSize({ width: 1180, height: 740 })
