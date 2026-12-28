@@ -32,7 +32,7 @@ function compact(n: bigint, scale: bigint, dollars: boolean, exact: string, form
 export function portfolioMetrics(scale: bigint, format: Format, converted: boolean) {
   const square = scale * scale
   // 표시 금액은 보유 자산 표와 같이 계좌·종목별로 환산한다.
-  // 손익률은 표시 통화나 원 단위 반올림에 영향받지 않게 별도로 누적한다.
+  // 수익률은 표시 통화의 손익과 원금을 원 단위 반올림 전에 누적한다.
   function performance<S extends Scope>(rows: Holding[], scope: S) {
     const dollars = scope === 'us' && !converted
     let cost = 0n,
@@ -55,8 +55,9 @@ export function portfolioMetrics(scale: bigint, format: Format, converted: boole
       if (r.gain === null) missing = true
       else {
         gain += display(r.gain)
-        pricedGain += r.gain * r.fx
-        pricedCost += r.investment * r.fx
+        const factor = dollars ? scale : r.fx
+        pricedGain += r.gain * factor
+        pricedCost += r.investment * factor
       }
     }
     const available = !missing && priced > 0
@@ -71,7 +72,7 @@ export function portfolioMetrics(scale: bigint, format: Format, converted: boole
       investment: stockMoney(cost, scale, dollars, 'investment'),
       gain: available ? stockMoney(gain, scale, dollars, 'change') : '—',
       direction: available ? pricedGain : 0n,
-      change: available && pricedCost > 0n ? round(pricedGain * scale, pricedCost) : null,
+      returnBase: pricedCost,
       percent: available ? rate(pricedGain, pricedCost) : '—',
     }
   }
@@ -119,7 +120,9 @@ export function portfolioMetrics(scale: bigint, format: Format, converted: boole
           : region === 'us' && converted
             ? money(round(priceKey, square))
             : stockMoney(last, scale, region === 'us', 'price')
-      const change = group.length === 1 ? group[0].change : result.change
+      // 단일 잔고의 응답 수익률과 합산 비율 모두 분자·분모를 보존해 정렬한다.
+      const returnBase = group.length === 1 ? scale : result.returnBase
+      const change = group.length === 1 ? group[0].change : returnBase ? result.direction : null
       const percent =
         group.length === 1
           ? change === null
@@ -135,6 +138,7 @@ export function portfolioMetrics(scale: bigint, format: Format, converted: boole
         keys,
         price,
         change,
+        returnBase,
         percent,
         quantity: format(quantity) + '주',
         status:
