@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import {
   backupSettings,
+  flushOtherWindows,
   initialMode,
   listenToSettings,
   readSettings,
@@ -166,12 +167,16 @@ export function syncPreferences() {
   }
 }
 
-export async function backupPreferences() {
+export async function flushPreferences() {
   await Promise.all([theme.flush(), watchList.flush()])
   for (const item of [theme, watchList]) {
     const error = item.snapshot().error
     if (error === 'read' || error === 'write') throw Error('UNSAVED_SETTINGS')
   }
+}
+
+export async function backupPreferences() {
+  await flushOtherWindows()
   const filename = await backupSettings()
   if (theme.snapshot().error === 'backup') theme.publish(theme.snapshot().value)
   return filename

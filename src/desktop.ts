@@ -20,6 +20,9 @@ export const saveSetting = <K extends keyof PreferenceValues>(
   revision: number,
 ) => invoke<number>('settings_save', { setting: { kind, value }, revision })
 export const listenToSettings = (handle: () => void) => listen('settings-changed', handle)
+export const listenToFlush = (handle: (id: string) => void) => listen('settings-flush', handle)
+export const reportFlush = (id: string, ok: boolean) => invoke<void>('settings_flushed', { id, ok })
+export const flushOtherWindows = () => invoke<void>('settings_prepare_backup')
 export const backupSettings = () => invoke<string>('settings_backup')
 export const openExternalLink = (url: string) => invoke<void>('open_external_link', { url })
 
