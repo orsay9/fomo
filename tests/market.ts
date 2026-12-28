@@ -22,6 +22,7 @@ export async function marketFixture(q: {
   const n = (once.get(q.kind) ?? 0) + 1
   once.set(q.kind, n)
   if (q.kind === 'list') {
+    if (location.search === '?token-list-offline') throw { reason: 'NETWORK' }
     if (q.market === 'NASDAQ') {
       const attempt = (once.get('nasdaq') ?? 0) + 1
       once.set('nasdaq', attempt)
