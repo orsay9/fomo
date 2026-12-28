@@ -7,6 +7,8 @@ import { instrumentInfo, num, type Directory } from './model'
 import { listingInterval, markets, type Listing } from './quotes'
 
 const all = Object.values(markets).flat()
+const firstRetry = 10_000
+const maxRetry = 300_000
 type Lists = Record<string, Listing>
 type Progress = Record<string, 'loading' | 'failed' | 'ready'>
 
@@ -31,17 +33,22 @@ export function useInstruments(issuedAt?: number) {
     }
   }, [])
   useEffect(() => {
+    change({})
     if (!loaded || issuedAt === undefined) return
     let disposed = false
     const timers = new Map<string, number>()
     const pending = new Set<string>()
     const deadlines = new Map<string, number>()
+    const retries = new Map<string, { delay: number; force: boolean }>()
+    // 서버의 실제 Retry-After는 Rust가 모든 창에 공통으로 적용한다.
+    let limitedUntil = 0
     for (const m of all) deadlines.set(m, lists[m] ? lists[m].fetched_at + listingInterval : 0)
-    function schedule(market: string, force = false) {
+    function schedule(market: string, manual = false) {
+      if (manual && limitedUntil > Date.now()) return
       clearTimeout(timers.get(market))
       if (disposed || pending.has(market) || windowHidden()) return
-      const delay = deadlines.get(market)! - Date.now()
-      if (!force && delay > 0) {
+      const delay = Math.max(deadlines.get(market)!, limitedUntil) - Date.now()
+      if (!manual && delay > 0) {
         timers.set(
           market,
           window.setTimeout(() => schedule(market), Math.min(delay, listingInterval)),
@@ -49,17 +56,24 @@ export function useInstruments(issuedAt?: number) {
         return
       }
       pending.add(market)
+      const retry = retries.get(market)
+      const force = manual || !!retry?.force
       change((s) => ({ ...s, [market]: 'loading' }))
       void marketRead(issuedAt!, 'list', { market, force })
         .then((list) => {
           if (disposed) return
+          retries.delete(market)
           deadlines.set(market, list.fetched_at + listingInterval)
           set((s) => ({ ...s, [market]: list }))
           change((s) => ({ ...s, [market]: 'ready' }))
         })
-        .catch(() => {
+        .catch((error) => {
           if (disposed) return
-          deadlines.set(market, Date.now() + listingInterval)
+          const delay = retry ? Math.min(retry.delay * 2, maxRetry) : firstRetry
+          const next = Date.now() + delay
+          retries.set(market, { delay, force })
+          deadlines.set(market, next)
+          if (error?.reason === 'RATE_LIMITED') limitedUntil = Math.max(limitedUntil, next)
           change((s) => ({ ...s, [market]: 'failed' }))
         })
         .finally(() => {
@@ -70,11 +84,13 @@ export function useInstruments(issuedAt?: number) {
     const resume = () => all.forEach((m) => schedule(m))
     manual.current = (group) => group.forEach((m) => schedule(m, true))
     const unwatch = onVisibilityChange(resume)
+    window.addEventListener('online', resume)
     resume()
     return () => {
       disposed = true
       manual.current = () => {}
       unwatch()
+      window.removeEventListener('online', resume)
       timers.forEach((id) => clearTimeout(id))
     }
   }, [issuedAt, loaded])
@@ -166,8 +182,8 @@ export function InstrumentsButton({ data, disconnected }: { data: Instruments; d
                 })}
                 {enabled && group.some((m) => status[m] === 'failed') && (
                   <p role="alert">
-                    {group.filter((m) => status[m] === 'failed').join(' · ')} 갱신 실패 · 저장된 목록은
-                    유지됩니다.
+                    {group.filter((m) => status[m] === 'failed').join(' · ')} 갱신 실패 · 저장된 목록을 유지하고
+                    자동으로 다시 시도합니다.
                   </p>
                 )}
               </div>

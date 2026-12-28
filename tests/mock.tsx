@@ -375,6 +375,10 @@ Object.assign(window, {
     reload()
   },
   commands,
+  renewSession: () => {
+    if (session) session = { ...session, issuedAt: session.issuedAt + 1 }
+    return emit('credential-changed')
+  },
   connectionAttempts: () => attempts,
   calls,
   emit,

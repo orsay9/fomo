@@ -22,6 +22,16 @@ export async function marketFixture(q: {
   const n = (once.get(q.kind) ?? 0) + 1
   once.set(q.kind, n)
   if (q.kind === 'list') {
+    if (q.market === 'NASDAQ') {
+      const attempt = (once.get('nasdaq') ?? 0) + 1
+      once.set('nasdaq', attempt)
+      if (location.search === '?token-list-retry' && attempt <= 2)
+        throw { reason: attempt === 1 ? 'NETWORK' : 'RATE_LIMITED' }
+      if (location.search === '?token-list-session' && q.force && attempt === 2) {
+        await new Promise((done) => window.addEventListener('release-list', done, { once: true }))
+        throw { reason: 'NETWORK' }
+      }
+    }
     if (location.search === '?token-list-error' && q.market === 'NASDAQ' && q.force)
       throw { reason: 'NETWORK' }
     const list = {
