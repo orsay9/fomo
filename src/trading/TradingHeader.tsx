@@ -102,6 +102,7 @@ interface Props {
   items: NamedStock[]
   busy: boolean
   failed: boolean
+  timestampFailed?: boolean
   received?: number
   intervalMs: number
   nextAt?: number
@@ -115,6 +116,7 @@ export function TradingHeader({
   items,
   busy,
   failed,
+  timestampFailed = failed,
   received,
   intervalMs,
   nextAt,
@@ -160,7 +162,7 @@ export function TradingHeader({
           <InstrumentsButton data={auth.instruments} disconnected={auth.disconnected} />
           <Authentication />
           <span className="tool-divider" aria-hidden="true" />
-          <div className={'refresh' + (failed ? ' retry' : '')}>
+          <div className={'refresh' + (timestampFailed ? ' retry' : '')}>
             <small title={navigation.tab ? '현재가 마지막 조회 시각 · 한국 시간' : '마지막 갱신 시각 · 한국 시간'}>
               {received === undefined ? '‒‒:‒‒:‒‒' : koreaTime(received)} KST
             </small>
