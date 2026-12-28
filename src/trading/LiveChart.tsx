@@ -2,6 +2,7 @@ import { onVisibilityChange, windowHidden } from '../visibility'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { loadPage, needsLatest, type Direction, type HistoryCache } from './dailyHistory'
 import { DailyPlot } from './DailyChart'
+import { koreaDateTime } from './clock'
 import { stockInterval } from './quotes'
 import type { NamedStock, Range } from './model'
 
@@ -29,8 +30,9 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range, refresh 
     cache.set(item.id, h)
     return h
   })
-  const [page, set] = useState(history.page)
-  const [error, fail] = useState<Direction>()
+  const [, redraw] = useState(0)
+  const { page, failures, receivedAt } = history
+  const error = failures?.has('latest') ? 'latest' : failures?.has('older') ? 'older' : undefined
   const get = useRef<(side: Direction) => void>(() => {})
   const edge = useCallback(() => get.current('older'), [])
   const us = item.info.region === 'US'
@@ -49,13 +51,11 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range, refresh 
           if (!pending) break
           await pending
           if (!active) return
-          set(history.page)
-          const completed = side
-          fail((failed) => (failed === completed ? undefined : failed))
+          redraw((n) => n + 1)
           side = 'older'
         } while (fill && !windowHidden() && needsPast())
       } catch {
-        if (active) fail(side)
+        if (active) redraw((n) => n + 1)
       }
     }
     const check = (initial = false) => {
@@ -92,7 +92,8 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range, refresh 
     <>
       {error && (
         <div className="chart-problem" role="alert">
-          일봉을 불러올 수 없습니다.{' '}
+          {error === 'latest' ? '최신' : '과거'} 일봉 조회 실패
+          {receivedAt !== undefined && ' · 마지막 갱신 ' + koreaDateTime(receivedAt)}{' '}
           <button className="link" onClick={() => get.current(error)}>
             다시 조회
           </button>

@@ -278,9 +278,15 @@ function mountPlot(
       schedule()
     },
     set(candles: Candle[], start = 0) {
-      rows = candles
       const previous = onEdge && data.length ? scale.getVisibleLogicalRange() : null
-      const offset = rows.length - data.length
+      // 최신 위치에서만 새 봉을 따라간다. 과거 구간은 중앙 날짜와 가로 축척을 고정한다.
+      let offset = candles.length - rows.length
+      if (previous && previous.to < rows.length - 1) {
+        const center = Math.max(0, Math.round((previous.from + previous.to) / 2))
+        const index = candles.findIndex((c) => c.date === rows[center]?.date)
+        if (index >= 0) offset = index - center
+      }
+      rows = candles
       data = rows.map(bar)
       prices.setData(data)
       volume.setData(data.map(hist))
