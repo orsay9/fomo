@@ -47,6 +47,7 @@ export function TradingWorkspace(props: WorkspaceProps) {
         {...{ toolbar, navigation, items, busy, nextAt, reload, intervalMs }}
         catalog={navigation.labels}
         failed={!!error}
+        timestampFailed={assets ? !!live.error : !!market.data?.quotes?.failed}
         received={assets ? live.receivedAt : market.data?.quotes?.at}
       />
       <main key={page}>

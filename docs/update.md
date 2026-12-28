@@ -11,13 +11,13 @@
 
 ## 파일 확인
 
-처음 설치하거나 업데이트할 때 [GitHub Releases](https://github.com/orsay9/fomo/releases)에서 같은 버전의 Apple Silicon용 DMG와 SHA-256 파일을 받으세요. 두 파일을 **다운로드** 폴더에 저장하고 터미널에서 아래 명령을 실행합니다. 다른 버전은 파일명의 `0.1.1`만 바꾸세요.
+처음 설치하거나 업데이트할 때 [GitHub Releases](https://github.com/orsay9/fomo/releases)에서 같은 버전의 Apple Silicon용 DMG와 SHA-256 파일을 받으세요. 두 파일을 **다운로드** 폴더에 저장하고 터미널에서 아래 명령을 실행합니다. 다른 버전은 파일명의 `0.1.2`만 바꾸세요.
 
 ```sh
-cd ~/Downloads && shasum -a 256 -c fomo-0.1.1-macos-arm64.dmg.sha256
+cd ~/Downloads && shasum -a 256 -c fomo-0.1.2-macos-arm64.dmg.sha256
 ```
 
-`fomo-0.1.1-macos-arm64.dmg: OK`가 나오면 파일과 체크섬이 일치합니다. 파일을 찾지 못하면 두 파일의 이름에 중복 다운로드 번호가 붙었는지 확인하세요. 값이 다르면 설치하지 말고 배포처와 버전을 다시 확인하세요.
+`fomo-0.1.2-macos-arm64.dmg: OK`가 나오면 파일과 체크섬이 일치합니다. 파일을 찾지 못하면 두 파일의 이름에 중복 다운로드 번호가 붙었는지 확인하세요. 값이 다르면 설치하지 말고 배포처와 버전을 다시 확인하세요.
 
 체크섬은 내려받은 파일이 일치하는지 검사합니다. 배포자 신원을 보증하지는 않습니다. [Apple의 보안 경고 안내](https://support.apple.com/ko-kr/102445)를 읽고 출처를 신뢰할 수 있는 경우에만 실행하세요. 시스템 전체의 보안 설정을 해제할 필요는 없습니다.
 
