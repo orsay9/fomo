@@ -822,6 +822,107 @@ test('UI-46 종목과 고정 화면의 하단에는 주문 안내 없이 상태�
   }
 })
 
+async function openGroups(p: Page, names: string[]) {
+  await p.addInitScript((names) => {
+    if (localStorage.getItem('test-user-db')) return
+    const favorites = ['KOSPI:005930', 'NASDAQ:QQQ', 'KOSPI:069500']
+    const groups = names.map((name, i) => ({ id: 'g' + i, name, members: [favorites[i % 2]] }))
+    localStorage.setItem('fomo.watch.v1', JSON.stringify({ favorites, groups, sort: { key: 'rate', dir: -1 } }))
+  }, names)
+  await connect(p)
+  await button(p, '관심 종목').click()
+  await expect(p.locator('.group-tabs button')).toHaveCount(names.length + 2)
+}
+
+const savedWatch = (p: Page) => p.evaluate(() => JSON.parse(localStorage.getItem('test-user-db')!).watch)
+
+test('UI-46 그룹을 옮겨도 선택·필터·종목 순서와 정렬을 유지하고 다른 창과 재실행에 반영한다', async ({
+  page: p,
+  context,
+}) => {
+  await openGroups(p, ['배당', '미국 지수', '장기 투자'])
+  const other = await context.newPage()
+  await connect(other)
+  await button(other, '관심 종목').click()
+  await button(p, '한국').click()
+  await button(p, '배당 1').click()
+  const before = await savedWatch(p)
+  const [first, second, third] = before.value.groups
+  const tabs = p.locator('.group-tabs button')
+  await button(p, '장기 투자 1').dragTo(button(p, '모든 종목 2'))
+  await expect(tabs).toHaveText(['모든 종목 2', '장기 투자 1', '배당 1', '미국 지수 0', '미분류 1'])
+  await expect(button(p, '배당 1')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(p, '한국')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(p, '등락률 정렬')).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.locator('[data-stock]')).toHaveAttribute('data-stock', 'KOSPI:005930')
+  await expect.poll(() => savedWatch(p)).toEqual({
+    revision: before.revision + 1,
+    value: { ...before.value, groups: [third, first, second] },
+  })
+  const order = ['모든 종목 3', '장기 투자 1', '배당 1', '미국 지수 1', '미분류 1']
+  await expect(other.locator('.group-tabs button')).toHaveText(order)
+  await button(p, '미분류 1').click()
+  await expect(p.locator('[data-stock]')).toHaveAttribute('data-stock', 'KOSPI:069500')
+  await p.reload()
+  await expect(tabs).toHaveText(order)
+  await button(p, '그룹 관리').click()
+  await expect(p.getByLabel('그룹 1 이름')).toHaveValue('장기 투자')
+})
+
+test('UI-46 그룹이 2개부터 이동하며 고정 항목·취소·제자리 놓기는 순서를 저장하지 않는다', async ({ page: p }) => {
+  await openGroups(p, ['기술주'])
+  const tabs = p.locator('.group-tabs button')
+  await expect(tabs.nth(1)).not.toHaveCSS('cursor', 'grab')
+  await button(p, '그룹 관리').click()
+  await p.getByLabel('새 그룹 이름').fill('관심 지수')
+  await button(p, '저장').click()
+  await expect(tabs).toHaveCount(4)
+  await expect(tabs.nth(1)).toHaveCSS('cursor', 'grab')
+  await expect(tabs.first()).not.toHaveCSS('cursor', 'grab')
+  await expect(tabs.last()).not.toHaveCSS('cursor', 'grab')
+  const before = await savedWatch(p)
+  await tabs.first().dragTo(tabs.nth(2))
+  await tabs.last().dragTo(tabs.nth(1))
+  await button(p, '모든 종목 3').click()
+  const source = (await tabs.nth(1).boundingBox())!
+  const target = (await tabs.nth(2).boundingBox())!
+  const y = source.y + source.height / 2
+  for (const cancel of ['escape', 'outside', 'same']) {
+    await p.mouse.move(source.x + 10, y)
+    await p.mouse.down()
+    await p.mouse.move(target.x + target.width / 2, y, { steps: 5 })
+    await expect(tabs.nth(1)).toHaveClass(/dragging/)
+    await expect.poll(async () => (await tabs.nth(2).boundingBox())!.x).toBeCloseTo(source.x, 0)
+    if (cancel === 'escape') await p.keyboard.press('Escape')
+    else await p.mouse.move(source.x + 10, cancel === 'outside' ? source.y - 20 : y)
+    await p.mouse.up()
+    await expect(button(p, '모든 종목 3')).toHaveAttribute('aria-pressed', 'true')
+    await expect(tabs).toHaveText(['모든 종목 3', '기술주 1', '관심 지수 0', '미분류 2'])
+  }
+  expect(await savedWatch(p)).toEqual(before)
+  await tabs.nth(1).click()
+  await tabs.nth(1).dragTo(tabs.last())
+  await expect(tabs).toHaveText(['모든 종목 3', '관심 지수 0', '기술주 1', '미분류 2'])
+  await expect(tabs.nth(2)).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('UI-46 긴 그룹 줄에서는 자동 스크롤해도 미분류 앞까지만 옮긴다', async ({ page: p }) => {
+  await p.setViewportSize({ width: 1180, height: 740 })
+  await openGroups(p, Array.from({ length: 18 }, (_, i) => '관심 그룹 ' + (i + 1)))
+  const strip = p.locator('.group-tabs')
+  const box = (await strip.boundingBox())!
+  await strip.locator('button').nth(1).hover()
+  await p.mouse.down()
+  await p.mouse.move(box.x + box.width - 3, box.y + box.height / 2, { steps: 6 })
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await expect
+    .poll(() => strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft))
+    .toBeLessThan(1)
+  await p.mouse.up()
+  await expect(strip.locator('button').nth(18)).toHaveText('관심 그룹 1 1')
+  await expect(strip.locator('button').last()).toHaveText('미분류 1')
+})
+
 test('UI-46 관심 종목은 포인터와 함께 움직이고 이웃이 자리를 내준다. 취소하면 저장하지 않는다', async ({
   page: p,
 }) => {

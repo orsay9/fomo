@@ -36,6 +36,16 @@ function save(groups: WatchGroup[], favorites: string[], sort = watchList.snapsh
   watchList.save({ groups, favorites, sort })
 }
 
+function moveGroup(id: string, to: number) {
+  const { groups, favorites, sort } = watchList.snapshot().value
+  const from = groups.findIndex((group) => group.id === id)
+  if (from < 0 || from === to || to < 0 || to >= groups.length) return
+  const next = groups.slice()
+  next.splice(from, 1)
+  next.splice(to, 0, groups[from])
+  save(next, favorites, sort)
+}
+
 function Reorder({
   rows,
   index,
@@ -400,6 +410,10 @@ export function Watchlist({
     )
   }
   const bar = useRef<HTMLDivElement>(null)
+  const groupOrder = useReorder(
+    'x',
+    groups.map((g) => g.id),
+  )
   useLayoutEffect(() => {
     bar.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [group.id])
@@ -430,15 +444,27 @@ export function Watchlist({
       </div>
       <div className="group-bar row">
         <div className="group-tabs" ref={bar}>
-          {filters.map((g) => (
-            <button
-              key={g.id}
-              aria-pressed={group.id === g.id}
-              onClick={() => change({ ...state, group: g.id })}
-            >
-              {g.name} <span>{items.filter((s) => g.members.includes(s.id)).length}</span>
-            </button>
-          ))}
+          {filters.map((g, index) => {
+            // 양 끝의 고정 필터는 드래그 위치 계산과 저장 순서에서 제외한다.
+            const movable = groups.length > 1 && index > 0 && index <= groups.length
+            return (
+              <button
+                key={g.id}
+                aria-pressed={group.id === g.id}
+                data-reorder={movable || undefined}
+                title={movable ? '드래그로 그룹 순서 변경' : undefined}
+                onPointerDown={(event) => {
+                  if (movable) groupOrder.start(event, index - 1, (to) => moveGroup(g.id, to))
+                }}
+                onClick={(event) => {
+                  if (!movable || !event.detail || !groupOrder.dragged.current)
+                    change({ ...state, group: g.id })
+                }}
+              >
+                {g.name} <span>{items.filter((s) => g.members.includes(s.id)).length}</span>
+              </button>
+            )
+          })}
         </div>
         {!live && (
           <button onClick={() => show(true)}>
