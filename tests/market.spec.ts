@@ -108,6 +108,48 @@ test('UI-40 세션 변경 후 수동 갱신 잠금을 풀고 뒤늦은 실패를
   expect(await queries(p, 'list')).toHaveLength(11)
 })
 
+test('UI-46 목록이 비어도 거래소·코드와 그룹을 유지하고 관심 해제를 저장한다', async ({ page: p }) => {
+  await clock(p)
+  await p.addInitScript(() => {
+    if (!localStorage.getItem('test-user-db'))
+      localStorage.setItem('fomo.watch.v1', JSON.stringify({
+        favorites: ['NASDAQ:QQQ', 'KOSPI:005930'],
+        groups: [{ id: 'g', name: '지수', members: ['NASDAQ:QQQ'] }],
+      }))
+  })
+  await connect(p, 'list-offline')
+  await button(p, '관심 종목').click()
+  const watch = p.locator('.watch-row[data-stock]')
+  await expect(watch).toHaveCount(2)
+  await expect(watch.first()).toContainText('지수')
+  await expect(watch.first()).toContainText('NASDAQ')
+  await expect(watch.first()).toContainText('QQQ')
+  await expect(watch.first().locator('button:not(.favorite)[data-id]')).toBeDisabled()
+  await expect(watch.first()).toContainText('—')
+  await watch.first().locator('.favorite').click()
+  await button(p, '관심 해제').click()
+  await expect(watch).toHaveCount(1)
+  await p.reload()
+  await expect(watch).toHaveCount(1)
+  await expect(watch).toContainText('005930')
+  await expect(p.locator('.group-tabs')).toContainText('지수 0')
+})
+
+test('UI-46 일부 거래소가 복귀하면 같은 위치에 종목명과 시세를 채운다', async ({ page: p }) => {
+  await clock(p)
+  await connect(p, 'list-retry')
+  await button(p, '관심 종목').click()
+  const rows = p.locator('.watch-row[data-stock]')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(1)).toHaveAttribute('data-stock', 'NASDAQ:QQQ')
+  await expect(rows.nth(1)).toContainText('—')
+  await p.clock.fastForward(10000)
+  await p.clock.fastForward(20000)
+  await expect(rows.nth(1)).toContainText('Invesco QQQ')
+  await expect(rows.nth(1)).toContainText('$540.12')
+  await expect(rows).toHaveCount(3)
+})
+
 test('UI-40 24시간 경과 시 보이는 창에서만 목록을 갱신한다', async ({ page: p }) => {
   await clock(p)
   await connect(p, 'daily')
