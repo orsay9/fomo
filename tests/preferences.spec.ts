@@ -88,7 +88,8 @@ test('UI-48 설정에서 백업을 실행하고 성공과 실패를 구분한다
 
 for (const secondary of [false, true]) {
   test(`UI-48 ${secondary ? '보조' : '기본'} 창 백업은 대기 중인 기본 창 저장 실패를 확인하고 재시도한다`, async ({
-    page: p, context,
+    page: p,
+    context,
   }) => {
     await openWatch(p)
     const target = secondary ? await context.newPage() : p
@@ -100,16 +101,22 @@ for (const secondary of [false, true]) {
           await Reflect.get(window, 'emit')('settings-flush', id)
           sessionStorage.setItem('flush-request', id)
         }, id)
-        const reply = () => p.evaluate((id) => Reflect.get(window, 'calls').find(
-          (c: { command: string; args: { id?: string } }) => c.command === 'settings_flushed' && c.args.id === id,
-        )?.args.ok, id)
+        const reply = () =>
+          p.evaluate(
+            (id) =>
+              Reflect.get(window, 'calls').find(
+                (c: { command: string; args: { id?: string } }) =>
+                  c.command === 'settings_flushed' && c.args.id === id,
+              )?.args.ok,
+            id,
+          )
         await expect.poll(reply).not.toBeUndefined()
         return reply()
       })
       await openWatch(target)
     }
-    const count = (page: Page, name: string) => page.evaluate((name) =>
-      Reflect.get(window, 'commands').filter((c: string) => c === name).length, name)
+    const count = (page: Page, name: string) =>
+      page.evaluate((name) => Reflect.get(window, 'commands').filter((c: string) => c === name).length, name)
     const initial = await count(target, 'settings_backup')
     const saves = await count(p, 'workspace_save')
     await p.evaluate(() => sessionStorage.setItem('delay-save', '1'))
@@ -118,7 +125,8 @@ for (const secondary of [false, true]) {
     await target.evaluate(() => Reflect.get(window, 'menu')('settings'))
     await button(target, '지금 백업').click()
     await expect(button(target, '백업 중')).toBeDisabled()
-    if (secondary) await expect.poll(() => p.evaluate(() => sessionStorage.getItem('flush-request'))).toBe('1')
+    if (secondary)
+      await expect.poll(() => p.evaluate(() => sessionStorage.getItem('flush-request'))).toBe('1')
     await p.evaluate(() => window.dispatchEvent(new Event('fail-save')))
     await expect(target.locator('.backup-panel [role=alert]')).toBeVisible()
     expect(await count(target, 'settings_backup')).toBe(initial)
@@ -135,10 +143,13 @@ test('UI-48 늦은 저장과 원래 상태로의 복귀가 최신 탭을 덮어�
   const b = [{ moduleId: 'trading', title: '주식 거래 2' }]
   const seen: string[] = []
   let fail = false
-  const queue = workspaceWrites(async (tabs) => {
-    seen.push(tabs[0].title)
-    if (fail) throw Error('unavailable')
-  }, () => {})
+  const queue = workspaceWrites(
+    async (tabs) => {
+      seen.push(tabs[0].title)
+      if (fail) throw Error('unavailable')
+    },
+    () => {},
+  )
   queue.restore(a)
   queue.enqueue(b)
   const waiting = queue.flush()
@@ -151,4 +162,25 @@ test('UI-48 늦은 저장과 원래 상태로의 복귀가 최신 탭을 덮어�
   queue.enqueue(a)
   await queue.flush()
   expect(seen).toHaveLength(3)
+})
+
+test('UI-48 A → B → A 두 쓰기가 모두 실패해도 최신 탭을 다시 저장한다', async () => {
+  const a = [{ moduleId: 'trading', title: 'A' }]
+  const b = [{ moduleId: 'trading', title: 'B' }]
+  const seen: string[] = []
+  const queue = workspaceWrites(
+    async (tabs) => {
+      seen.push(tabs[0].title)
+      if (seen.length <= 2) throw Error('unavailable')
+    },
+    () => {},
+  )
+  queue.restore(a)
+  queue.enqueue(b)
+  queue.enqueue(a)
+  await expect(queue.flush()).rejects.toThrow('UNSAVED_WORKSPACE')
+  expect(seen).toEqual(['B', 'A'])
+  await Promise.all([queue.flush(), queue.flush()])
+  await queue.flush()
+  expect(seen).toEqual(['B', 'A', 'A'])
 })

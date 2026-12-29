@@ -22,16 +22,17 @@ async function connect(p: Page, mode = 'read') {
   await expect.poll(() => queries(p, 'list')).toHaveLength(5)
 }
 async function panChart(p: Page, from: number, to: number, y: number) {
-  const frame = () =>
-    p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  const frame = () => p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
   await p.mouse.move(from, y)
   await p.mouse.down()
+  await frame()
   // WebKit이 드래그 시작과 마지막 이동을 한 프레임으로 합치지 않도록 한다.
   const delta = to - from
-  for (const step of [16 * Math.sign(delta), delta / 3, (2 * delta) / 3, delta]) {
+  for (const step of [16 * Math.sign(delta), delta / 4, delta / 2, (3 * delta) / 4, delta]) {
     await p.mouse.move(from + step, y)
     await frame()
   }
+  await frame()
   await p.mouse.up()
   await frame()
   await frame()
@@ -85,7 +86,8 @@ test('UI-40 거래소별 저장과 재시작, 수동 동기화 실패 후 이전
 test('UI-40 최초 실패는 단계적으로 재시도하고 숨김·조회 제한 중 중복 요청을 막는다', async ({ page: p }) => {
   await clock(p)
   await connect(p, 'list-retry')
-  const requests = async () => (await queries(p, 'list')).filter((q: {market: string}) => q.market === 'NASDAQ')
+  const requests = async () =>
+    (await queries(p, 'list')).filter((q: { market: string }) => q.market === 'NASDAQ')
   await button(p, '종목 데이터').click()
   await expect(p.getByRole('alert')).toContainText('NASDAQ')
   await p.clock.fastForward(9999)
@@ -127,10 +129,13 @@ test('UI-46 목록이 비어도 거래소·코드와 그룹을 유지하고 관�
   await clock(p)
   await p.addInitScript(() => {
     if (!localStorage.getItem('test-user-db'))
-      localStorage.setItem('fomo.watch.v1', JSON.stringify({
-        favorites: ['NASDAQ:QQQ', 'KOSPI:005930'],
-        groups: [{ id: 'g', name: '지수', members: ['NASDAQ:QQQ'] }],
-      }))
+      localStorage.setItem(
+        'fomo.watch.v1',
+        JSON.stringify({
+          favorites: ['NASDAQ:QQQ', 'KOSPI:005930'],
+          groups: [{ id: 'g', name: '지수', members: ['NASDAQ:QQQ'] }],
+        }),
+      )
   })
   await connect(p, 'list-offline')
   await button(p, '관심 종목').click()
@@ -225,7 +230,11 @@ test('UI-41 수동 갱신은 같은 날의 가격과 거래량을 정정하고 �
   await expect(p.locator('.plot')).toHaveAttribute('aria-description', /12-23 · 100개/)
   await p.evaluate(() => Reflect.get(window, 'menu')('refresh'))
   await expect(p.locator('.plot')).toHaveAttribute('aria-description', /12-24 · 101개/)
-  expect((await queries(p, 'chart')).map((q: { nextKey: string | null }) => q.nextKey)).toEqual([null, null, null])
+  expect((await queries(p, 'chart')).map((q: { nextKey: string | null }) => q.nextKey)).toEqual([
+    null,
+    null,
+    null,
+  ])
 })
 
 test('UI-41 빈 일봉 다음에도 최신 페이지를 다시 받는다', async ({ page: p }) => {
@@ -425,9 +434,11 @@ for (const part of ['market_rates', 'detail']) {
     await expect(delayed).toHaveAttribute('title', /12:00:05/)
     await p.evaluate((part) => {
       Reflect.set(window, 'latencyProbe', async (kind: string) => {
-        if (kind === part) await new Promise((done) => window.addEventListener('release-aux', done, { once: true }))
+        if (kind === part)
+          await new Promise((done) => window.addEventListener('release-aux', done, { once: true }))
         if (kind === 'prices') return [{ price: '560.5', change: '1', rate: '0.001' }]
-        if (kind === 'book') return { levels: [{ price: '560.5', quantity: '123', side: 'BID' }], closing: false }
+        if (kind === 'book')
+          return { levels: [{ price: '560.5', quantity: '123', side: 'BID' }], closing: false }
       })
     }, part)
     await p.clock.fastForward(10000)
@@ -726,7 +737,9 @@ test('UI-45 과거 구간을 확대하고 새 일봉을 받아도 두 지점의 
     const result = []
     for (const fraction of [0.25, 0.75]) {
       await p.mouse.move(box.x + box.width * fraction, y, { steps: 4 })
-      await p.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      await p.evaluate(
+        () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+      )
       result.push(await p.locator('.candle-info time').getAttribute('datetime'))
     }
     return result
@@ -758,7 +771,9 @@ for (const delay of ['latest', 'older']) {
   })
 }
 
-test('UI-54 복귀 시 최신 일봉 실패는 기존 차트와 시각을 보존하고 최신 페이지만 재시도한다', async ({ page: p }) => {
+test('UI-54 복귀 시 최신 일봉 실패는 기존 차트와 시각을 보존하고 최신 페이지만 재시도한다', async ({
+  page: p,
+}) => {
   await clock(p)
   await connect(p, 'chart-failure')
   await hidden(p, true)
@@ -768,7 +783,11 @@ test('UI-54 복귀 시 최신 일봉 실패는 기존 차트와 시각을 보존
   await expect(p.locator('.chart-problem')).toContainText('12:00:05')
   await button(p, '다시 조회').click()
   await expect(p.locator('.chart-problem')).toHaveCount(0)
-  expect((await queries(p, 'chart')).map((q: { nextKey: string | null }) => q.nextKey)).toEqual([null, null, null])
+  expect((await queries(p, 'chart')).map((q: { nextKey: string | null }) => q.nextKey)).toEqual([
+    null,
+    null,
+    null,
+  ])
 })
 
 test('UI-45 일봉의 양 끝을 넘지 않고 표시 구간에 따라 고저점이 이동한다', async ({ page: p }) => {
@@ -827,7 +846,10 @@ async function openGroups(p: Page, names: string[]) {
     if (localStorage.getItem('test-user-db')) return
     const favorites = ['KOSPI:005930', 'NASDAQ:QQQ', 'KOSPI:069500']
     const groups = names.map((name, i) => ({ id: 'g' + i, name, members: [favorites[i % 2]] }))
-    localStorage.setItem('fomo.watch.v1', JSON.stringify({ favorites, groups, sort: { key: 'rate', dir: -1 } }))
+    localStorage.setItem(
+      'fomo.watch.v1',
+      JSON.stringify({ favorites, groups, sort: { key: 'rate', dir: -1 } }),
+    )
   }, names)
   await connect(p)
   await button(p, '관심 종목').click()
@@ -855,10 +877,12 @@ test('UI-46 그룹을 옮겨도 선택·필터·종목 순서와 정렬을 유�
   await expect(button(p, '한국')).toHaveAttribute('aria-pressed', 'true')
   await expect(button(p, '등락률 정렬')).toHaveAttribute('aria-pressed', 'true')
   await expect(p.locator('[data-stock]')).toHaveAttribute('data-stock', 'KOSPI:005930')
-  await expect.poll(() => savedWatch(p)).toEqual({
-    revision: before.revision + 1,
-    value: { ...before.value, groups: [third, first, second] },
-  })
+  await expect
+    .poll(() => savedWatch(p))
+    .toEqual({
+      revision: before.revision + 1,
+      value: { ...before.value, groups: [third, first, second] },
+    })
   const order = ['모든 종목 3', '장기 투자 1', '배당 1', '미국 지수 1', '미분류 1']
   await expect(other.locator('.group-tabs button')).toHaveText(order)
   await button(p, '미분류 1').click()
@@ -869,7 +893,9 @@ test('UI-46 그룹을 옮겨도 선택·필터·종목 순서와 정렬을 유�
   await expect(p.getByLabel('그룹 1 이름')).toHaveValue('장기 투자')
 })
 
-test('UI-46 그룹이 2개부터 이동하며 고정 항목·취소·제자리 놓기는 순서를 저장하지 않는다', async ({ page: p }) => {
+test('UI-46 그룹이 2개부터 이동하며 고정 항목·취소·제자리 놓기는 순서를 저장하지 않는다', async ({
+  page: p,
+}) => {
   await openGroups(p, ['기술주'])
   const tabs = p.locator('.group-tabs button')
   await expect(tabs.nth(1)).not.toHaveCSS('cursor', 'grab')
@@ -908,7 +934,10 @@ test('UI-46 그룹이 2개부터 이동하며 고정 항목·취소·제자리 �
 
 test('UI-46 긴 그룹 줄에서는 자동 스크롤해도 미분류 앞까지만 옮긴다', async ({ page: p }) => {
   await p.setViewportSize({ width: 1180, height: 740 })
-  await openGroups(p, Array.from({ length: 18 }, (_, i) => '관심 그룹 ' + (i + 1)))
+  await openGroups(
+    p,
+    Array.from({ length: 18 }, (_, i) => '관심 그룹 ' + (i + 1)),
+  )
   const strip = p.locator('.group-tabs')
   const box = (await strip.boundingBox())!
   await strip.locator('button').nth(1).hover()
@@ -1143,4 +1172,52 @@ test('UI-53 앱 정보에서 라이선스 원문을 로컬로 읽고 전환하�
   await p.keyboard.press('Escape')
   await expect(origin).toBeFocused()
   expect(external).toEqual([])
+})
+
+for (const [mode, boundary] of [
+  ['summer', '2027-07-06T13:30:00Z'],
+  ['winter', '2026-12-28T14:30:00Z'],
+  ['late', '2026-12-28T14:30:00Z'],
+  ['late-active', '2026-12-28T14:30:00Z'],
+  ['manual', '2026-12-28T14:30:00Z'],
+  ['holiday', '2026-12-25T14:30:00Z'],
+]) {
+  test('UI-42 뉴욕 개장 후 같은 날짜의 봉도 한 번 교체 ' + mode, async ({ page: p }) => {
+    const at = Date.parse(boundary)
+    await p.clock.install({ time: at - 30000 })
+    await p.clock.pauseAt(at - 15000)
+    await connect(p, 'opening-' + mode)
+    await button(p, 'QQQ').click()
+    await expect.poll(() => queries(p, 'chart')).toHaveLength(2)
+    const volume = p.locator('.candle-info b').last()
+    if (!mode.startsWith('late')) await expect(volume).toHaveText('31,000')
+    if (mode === 'manual') {
+      await p.clock.fastForward(10000)
+      await p.clock.fastForward(6000)
+      await button(p, '새로고침').click()
+    } else await p.clock.fastForward(20000)
+    if (mode === 'late-active') await p.evaluate(() => window.dispatchEvent(new Event('release-chart')))
+    if (mode === 'late') {
+      expect(await queries(p, 'chart')).toHaveLength(2)
+      await hidden(p, true)
+      await p.evaluate(() => window.dispatchEvent(new Event('release-chart')))
+      await p.clock.fastForward(10000)
+      expect(await queries(p, 'chart')).toHaveLength(2)
+      await hidden(p, false)
+    }
+    await expect(volume).toHaveText('72,000')
+    const date = mode === 'holiday' ? '2026-12-24' : boundary.slice(0, 10)
+    await expect(p.locator('.plot')).toHaveAttribute('aria-description', new RegExp(date + ' · 100개'))
+    await p.clock.fastForward(20000)
+    expect(await queries(p, 'chart')).toHaveLength(3)
+  })
+}
+
+test('UI-41 미국 호가의 가격·잔량은 시세 단위로 읽으며 클릭으로 주문할 수 없다', async ({ page: p }) => {
+  await connect(p, 'book-units')
+  await button(p, 'QQQ').click()
+  await expect(button(p, '매도 호가 $540.12, 잔량 1.125주')).toBeDisabled()
+  await expect(button(p, '매수 호가 $0.3215, 잔량 25.5주')).toBeDisabled()
+  await expect(p.locator('.book-total b')).toHaveText(['1.125', '25.5'])
+  await expect(p.locator('.ticket, .book input, [data-action="price"]')).toHaveCount(0)
 })

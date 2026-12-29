@@ -2,8 +2,9 @@ import { Icon } from '../shell/Controls'
 import { exchange, type MarketRates } from './quotes'
 import { koreaDateTime } from './clock'
 import { InfoTip } from './InfoTip'
-import { money, signed, won, hundredths, rateLabel, type Account, type Security } from './model'
+import { hundredths, rateLabel } from './model'
 import { terms } from './terms'
+import { hasAppliedRate, type RateAccount } from './live'
 
 export interface Unit {
   converted: boolean
@@ -23,15 +24,8 @@ export function CurrencySwitch({ converted, toggle }: Unit) {
   )
 }
 
-export function displayAmount(n: bigint, s: Security, applied: bigint, converted: boolean, profit = false) {
-  const format = profit ? signed : money
-  return s.us && converted ? format(won(n, applied)) : format(n, s)
-}
-
-type RateAccount = Pick<Account, 'name' | 'isOpenapiOrderable' | 'buyRate' | 'sellRate'>
-
 function quote(account?: RateAccount) {
-  if (!account?.isOpenapiOrderable || !account.buyRate || !account.sellRate) return null
+  if (!account || !hasAppliedRate(account)) return null
   return [account.buyRate, account.sellRate].map((rate) => rateLabel(hundredths(rate)))
 }
 
@@ -86,13 +80,17 @@ export function ExchangeRates({ base, account, accounts = [], receivedAt }: Rate
                             <td>{rates[1]}</td>
                           </>
                         ) : (
-                          <td colSpan={2}>조회 불가 · 고시환율 기준</td>
+                          <td colSpan={2}>미제공 · {current?.[1]} 적용</td>
                         )}
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                <p>원화환산에는 각 계좌의 달러 매도 환율을 사용합니다.</p>
+                <p>
+                  각 계좌의 달러 매도 환율로 환산합니다.
+                  {rows.some((row) => !row.rates) &&
+                    ' 환율이 없는 계좌는 ' + account?.name + '의 매도 환율을 사용합니다.'}
+                </p>
               </>
             )}
           </InfoTip>
@@ -118,7 +116,6 @@ export function ExchangeRates({ base, account, accounts = [], receivedAt }: Rate
 export function MarketExchange({ rates }: { rates: MarketRates }) {
   const account = {
     name: '대표 주식계좌',
-    isOpenapiOrderable: true,
     buyRate: rates.buyRate,
     sellRate: rates.sellRate,
   }

@@ -1,17 +1,12 @@
-import { dashboardFixture } from './accounts'
+import { dashboardFixture, sharedRateFixture } from './accounts'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon } from '../src/shell/Controls'
 import { AppShell } from '../src/shell/AppShell'
-import { TradingWorkspace } from './SimulatedWorkspace'
+import { TradingWorkspace } from '../src/trading/TradingWorkspace'
 import { TradingAuthentication } from '../src/trading/Authentication'
-import { marketRules } from '../src/trading/ticket'
-import { reload } from '../src/trading/account'
-import daily from './fixtures/daily.json'
-import examples from './fixtures/m1.jsonl?raw'
-import type { Snapshot } from '../src/trading/model'
 import type { TokenSession } from '../src/desktop'
 import { prices } from '../src/trading/quotes'
 import { instrumentInfo } from '../src/trading/model'
@@ -20,12 +15,10 @@ import { marketFixture, savedLists } from './market'
 import { liveFixture, traceFixture } from './accounts'
 import '../src/style.css'
 
-const demo: Snapshot = JSON.parse(examples.split('\n')[0]).result
 const commands: string[] = []
 const calls: { command: string; args: Record<string, unknown> }[] = []
-let revision = 1
 let keyStatus = {
-  registered: location.search === '?keychain-error' || location.search.startsWith('?token-'),
+  registered: location.search === '?token-keychain-error' || location.search.startsWith('?token-'),
   revision: 0,
 }
 let session: TokenSession | null = null
@@ -89,8 +82,7 @@ mockIPC(
           await new Promise<void>((resolve) =>
             window.addEventListener('finish-startup', () => resolve(), { once: true }),
           )
-        if (location.search === '?keychain-error') issue = { reason: 'KEYCHAIN_ACCESS' }
-        else if (keyStatus.registered && !attempts) {
+        if (keyStatus.registered && !attempts) {
           try {
             connect(true)
           } catch {
@@ -107,10 +99,10 @@ mockIPC(
         return { registered: keyStatus.registered, session, error: issue }
       }
       const first = commands.filter((name) => name === command).length === 1
-      if (location.search === '?invalid-window' && first) throw { reason: 'INVALID_WINDOW' }
-      if (location.search === '?keychain-error' && first) throw { reason: 'KEYCHAIN_ACCESS' }
+      if (location.search === '?token-invalid-window' && first) throw { reason: 'INVALID_WINDOW' }
+      if (location.search === '?token-keychain-error' && first) throw { reason: 'KEYCHAIN_ACCESS' }
       if (command === 'credential_status') return keyStatus
-      if (args.revision !== keyStatus.revision || location.search === '?keychain-changed')
+      if (args.revision !== keyStatus.revision || location.search === '?token-keychain-changed')
         throw { reason: 'KEYCHAIN_CHANGED' }
       if (command === 'credential_connect') {
         connect(args.allowIssue)
@@ -131,19 +123,6 @@ mockIPC(
       return keyStatus
     }
     if (command === 'close_workspace_window') return
-    if (command === 'mock_traces') {
-      const existing = sessionStorage.getItem('mock-traces')
-      const data = JSON.parse(existing ?? '[]')
-      if (args.action === 'read') return data
-      if (args.action === 'append' || (args.action === 'seed' && existing === null)) {
-        sessionStorage.setItem(
-          'mock-traces',
-          JSON.stringify([...(args.samples as unknown[])].reverse().concat(data).slice(0, 1000)),
-        )
-      }
-      if (args.action === 'clear') sessionStorage.setItem('mock-traces', '[]')
-      return []
-    }
     if (command === 'account_traces' || command === 'account_trace_response') {
       if (!session || args.issuedAt !== session.issuedAt || session.expiresAt <= Date.now())
         throw { reason: 'EXPIRED_TOKEN' }
@@ -205,9 +184,34 @@ mockIPC(
         await new Promise<void>((resolve) =>
           window.addEventListener('finish-live', () => resolve(), { once: true }),
         )
-      const result = location.search === '?token-home' ? dashboardFixture()
-        : location.search === '?token-large' ? dashboardFixture(1150) : liveFixture()
-      if (location.search === '?token-empty') result.accounts.forEach(a=>a.positions=[])
+      const result =
+        location.search === '?token-home'
+          ? dashboardFixture()
+          : location.search === '?token-large'
+            ? dashboardFixture(1150)
+            : location.search === '?token-shared-rate'
+              ? sharedRateFixture()
+              : liveFixture()
+      if (location.search === '?token-shared-rate' && n === 3) {
+        result.accounts[1].buyRate = null
+        result.accounts[1].sellRate = null
+      }
+      if (location.search === '?token-us-sort') {
+        const [a, b] = result.accounts
+        const sample = b.positions[0]
+        a.isOpenapiOrderable = true
+        a.buyRate = '1420'
+        a.sellRate = '1410'
+        b.sellRate = '1390'
+        for (const [account, symbol, price] of [
+          [a, 'ONE', '100'],
+          [b, 'TWO', '101'],
+        ] as const)
+          account.positions = [
+            { ...sample, symbol, name: symbol, quantity: '1', lastPrice: price, marketValue: price },
+          ]
+      }
+      if (location.search === '?token-empty') result.accounts.forEach((a) => (a.positions = []))
       firstFetched ??= result.fetchedAt
       if (location.search === '?token-missing') {
         result.accounts = []
@@ -225,8 +229,8 @@ mockIPC(
       if (location.search === '?token-full' && n === 1) {
         for (let i = 0; i < 250; i++) accountLog.record(result)
       }
-      if (args.screen !== 'home' && args.screen !== 'accounts') throw {reason:'INVALID_COMMAND'}
-      accountLog.record(result,args.screen)
+      if (args.screen !== 'home' && args.screen !== 'accounts') throw { reason: 'INVALID_COMMAND' }
+      accountLog.record(result, args.screen)
       if (location.search === '?token-diagnostics') accountLog.failures()
       if (location.search === '?token-status') accountLog.statuses()
       await emit('account-traces-changed')
@@ -238,7 +242,7 @@ mockIPC(
       return
     }
     if (command === 'settings_read' || command === 'settings_save') {
-      if (location.search === '?newer') throw { code: 'UNSUPPORTED_VERSION' }
+      if (location.search === '?token-newer') throw { code: 'UNSUPPORTED_VERSION' }
       const db = JSON.parse(localStorage.getItem(settingsKey) ?? '{"mode":null,"watch":null}')
       if (command === 'settings_read') return db
       const { kind, value } = args.setting as { kind: string; value: unknown }
@@ -260,7 +264,7 @@ mockIPC(
       return 'test.sqlite3'
     }
     if (command === 'workspace_restore') {
-      if (location.search === '?newer') throw { code: 'UNSUPPORTED_VERSION' }
+      if (location.search === '?token-newer') throw { code: 'UNSUPPORTED_VERSION' }
       return JSON.parse(sessionStorage.getItem('tabs') ?? '[]')
     }
     if (command === 'workspace_save') {
@@ -270,89 +274,11 @@ mockIPC(
           window.addEventListener('fail-save', () => reject({ code: 'STORAGE_UNAVAILABLE' }), { once: true }),
         )
       }
-      if (location.search === '?readonly') throw { code: 'STORAGE_UNAVAILABLE' }
+      if (location.search === '?token-readonly') throw { code: 'STORAGE_UNAVAILABLE' }
       sessionStorage.setItem('tabs', JSON.stringify(args.tabs))
       return
     }
-    if (command === 'market_watch' || command === 'market_unwatch') return
-    if (command === 'market_chart') {
-      if (location.search === '?chart-error' && commands.filter((name) => name === command).length === 2)
-        throw Error('CHART_UNAVAILABLE')
-      if (location.search === '?late' && args.symbol === 'QQQ' && args.range === '3m') {
-        await new Promise<void>((resolve) =>
-          window.addEventListener('finish-chart', () => resolve(), { once: true }),
-        )
-      }
-      const count = { '1m': 21, '3m': 62, '6m': 126, '1y': 250 }[String(args.range)]!
-      const offset = Number(args.nextKey)
-      const key = String(args.market) + ':' + args.symbol
-      const candles = daily[key as keyof typeof daily].slice(-count)
-      return {
-        candles: candles.slice(offset, offset + 100),
-        nextKey: offset + 100 < count ? String(offset + 100) : null,
-      }
-    }
-    if (command === 'initial_display_mode' && location.search !== '?mode-error') return 'system'
-    if (command === 'workspace_snapshot' && location.search !== '?error') {
-      const snapshot = { ...structuredClone(demo), workspaceId: args.workspaceId, revision }
-      const attempt = commands.filter((name) => name === command).length
-      if (location.search === '?timer') snapshot.nextPollInMs = attempt === 1 ? 7500 : 3500
-      if (location.search === '?fx-sequence') snapshot.portfolios[0].accountSequence = 10
-      if (location.search === '?fx-failed' && attempt === 1) {
-        snapshot.portfolios[0].buyRate = null
-        snapshot.portfolios[0].sellRate = null
-      }
-      if (location.search === '?fx-cash') {
-        snapshot.portfolios[0].deposits[0] = ['0', '74.9134']
-        snapshot.portfolios[0].deposits[1] = ['-100', '-283.3072']
-        snapshot.portfolios[1].deposits[0] = ['0', '-0.0034']
-      }
-      if (location.search === '?fx-mixed' || location.search === '?fx-unavailable') {
-        snapshot.portfolios.forEach((a, i) => {
-          if (i === 0 || location.search === '?fx-unavailable') {
-            a.isOpenapiOrderable = false
-            a.buyRate = null
-            a.sellRate = null
-          }
-        })
-      }
-      if (location.search === '?manual' && attempt === 2) {
-        await new Promise<void>((resolve) =>
-          window.addEventListener('finish-refresh', () => resolve(), { once: true }),
-        )
-        return { ...snapshot, dataAt: '2026-12-23T15:21:24+09:00' }
-      }
-      if (location.search === '?refresh-error' && attempt === 2) throw Error('INVALID_SNAPSHOT')
-      if (location.search === '?shallow')
-        return {
-          ...snapshot,
-          instruments: demo.instruments.map((s) => ({ ...s, book: s.book?.slice(9, 12) })),
-        }
-      if (location.search === '?empty' && attempt === 1) {
-        return { ...snapshot, instruments: demo.instruments.map((s) => ({ ...s, book: [] })) }
-      }
-      if (location.search === '?timeout' && attempt === 1) {
-        await new Promise<void>((resolve) =>
-          window.addEventListener('finish-first', () => resolve(), { once: true }),
-        )
-        return {
-          ...snapshot,
-          instruments: demo.instruments.map((i) => ({ ...i, price: '1000' })),
-          summary: { ...snapshot.summary, total: '1000' },
-        }
-      }
-      if (location.search === '?recover') {
-        await new Promise<void>((resolve) => {
-          window.addEventListener('respond', () => resolve(), { once: true })
-        })
-        if (attempt === 1) throw Error('INVALID_SNAPSHOT')
-      }
-      if (location.search === '?hts' && attempt > 1) {
-        if (attempt === 2) shiftQQQ()
-        return { ...snapshot, instruments: demo.instruments.map((i) => ({ ...i })) }
-      }
-      return snapshot
-    }
+    if (command === 'initial_display_mode' && location.search !== '?token-mode-error') return 'system'
     throw Error(command)
   },
   { shouldMockEvents: true },
@@ -372,16 +298,12 @@ Object.assign(window, {
       limit: search('합성종목').length,
     }
   },
-  removeBids: () => {
-    const s = demo.instruments.find((i) => i.symbol === 'QQQ')!
-    s.book = s.book?.filter((l) => l.side === 'ASK')
-    reload()
-  },
-  changeOffset: (bps: number) => {
-    marketRules.usOffsetBps = bps
-    reload()
-  },
   commands,
+  removeRegistration: () => {
+    session = null
+    keyStatus = { registered: false, revision: keyStatus.revision + 1 }
+    return emit('credential-changed')
+  },
   renewSession: () => {
     if (session) session = { ...session, issuedAt: session.issuedAt + 1 }
     return emit('credential-changed')
@@ -389,40 +311,21 @@ Object.assign(window, {
   connectionAttempts: () => attempts,
   calls,
   emit,
-  setRevision: (n: number) => {
-    revision = n
-  },
   menu: (action: string) => emit('shell-action', action),
 })
 
-function shiftQQQ() {
-  const s = demo.instruments.find((i) => i.symbol === 'QQQ')!
-  s.price = '540.01'
-  s.change = '-3.39'
-  s.book = s.book?.map((l) => ({ ...l, price: (Number(l.price) + 0.01).toFixed(2) }))
-}
 function Counter() {
   const [n, set] = useState(0)
   return <button onClick={() => set(n + 1)}>값 {n}</button>
 }
 
-const production =
-  (location.search.startsWith('?token-') && location.search !== '?token-trade') || location.search === '?gate'
-const demoFavorites = production
-  ? ['KOSPI:005930', 'NASDAQ:QQQ', 'KOSPI:069500']
-  : ['005930', 'QQQ', '069500', 'AAPL', '000660', 'NVDA']
+const production = location.search !== '?counter' && location.search !== '?token-modules'
 if (!localStorage.getItem('fomo.watch.v1') && location.search !== '?gate') {
   localStorage.setItem(
     'fomo.watch.v1',
     JSON.stringify({
-      favorites: demoFavorites,
-      groups: production
-        ? []
-        : [
-            { id: 'g1', name: '반도체', members: ['005930', '000660', 'NVDA'] },
-            { id: 'g2', name: '장기 투자', members: ['005930', 'QQQ', '069500'] },
-            { id: 'g3', name: '미국 기술주', members: ['AAPL', 'NVDA'] },
-          ],
+      favorites: ['KOSPI:005930', 'NASDAQ:QQQ', 'KOSPI:069500'],
+      groups: [],
     }),
   )
 }
@@ -437,14 +340,9 @@ if (production) {
     icon: <Icon name="chart" size={16} />,
     View: TradingWorkspace,
   }
-  const modules =
-    location.search === '?counter'
-      ? [counter]
-      : ['?recover', '?modules'].includes(location.search)
-        ? [trading, counter]
-        : [trading]
+  const modules = location.search === '?counter' ? [counter] : [trading, counter]
   const shell = <AppShell modules={modules} />
   createRoot(document.getElementById('root')!).render(
-    modules.includes(trading) ? <TradingAuthentication simulation>{shell}</TradingAuthentication> : shell,
+    modules.includes(trading) ? <TradingAuthentication>{shell}</TradingAuthentication> : shell,
   )
 }

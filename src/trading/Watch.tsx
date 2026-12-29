@@ -2,24 +2,17 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { watchList } from '../preferences'
 import type { WatchGroup } from '../desktop'
 import { Icon, Modal } from '../shell/Controls'
-import { CurrencySwitch, ExchangeRates, displayAmount, type Unit } from './Exchange'
 import { useReorder } from './useReorder'
 import { fixedPages } from './terms'
 import { InstrumentLabel } from './InstrumentLabel'
 import {
   compare,
   instrumentInfo,
-  krw,
-  pct,
-  valuationRate,
-  type Account,
   tint,
   toggle,
   unsorted,
-  type Catalog,
   type Directory,
   type NamedStock,
-  type Security,
   type Sort,
 } from './model'
 
@@ -290,36 +283,26 @@ const columns = [
   ['change', '전일 대비'],
   ['rate', '등락률'],
 ]
-export const watchDefaults = { market: '전체', group: 'all', sort: unsorted }
+export const watchDefaults = { market: '전체', group: 'all' }
 export function Watchlist({
-  catalog = {},
   live,
   go,
-  fx = 0n,
-  account,
   state,
   change,
-  ...unit
-}: Partial<Unit> & {
-  account?: Account
-  catalog?: Catalog
-  live?: { directory: Directory; quotes?: Map<string, Quote | null> }
+}: {
+  live: { directory: Directory; quotes?: Map<string, Quote | null> }
   go: (id: string) => void
-  fx?: bigint
   state: typeof watchDefaults
   change: (value: typeof watchDefaults) => void
 }) {
-  const { groups, favorites, sort: savedSort, error } = useWatch()
+  const { groups, favorites, sort, error } = useWatch()
   const [open, show] = useState(false)
   const { market } = state
-  const sort = live ? savedSort : state.sort
-  const setSort = (sort: Sort) => (live ? save(groups, favorites, sort) : change({ ...state, sort }))
-  const applied = valuationRate(account, fx)
-  const directory: Directory = live?.directory ?? catalog
+  const setSort = (sort: Sort) => save(groups, favorites, sort)
+  const { directory } = live
   const membership = (id: string) => groups.filter((g) => g.members.includes(id))
   const listed = favorites.flatMap((id): NamedStock[] => {
     if (directory[id]) return [directory[id]]
-    if (!live) return []
     // 목록 장애가 로컬 관심 종목과 그룹을 숨기지 않도록 저장된 식별자로 표시한다.
     const [market, symbol] = id.split(':')
     return [{ id, info: instrumentInfo({ market, symbol, name: symbol }) }]
@@ -333,38 +316,21 @@ export function Watchlist({
   const group = filters.find((g) => g.id === state.group) ?? filters[0]
   const rows = items.filter((s) => group.members.includes(s.id))
   function value(entry: NamedStock) {
-    if (live) {
-      const quote = directory[entry.id] && live.quotes?.get(entry.info.key)
-      switch (sort.key) {
-        case 'price':
-        case 'change': {
-          if (!quote) return null
-          return fixed(quote[sort.key])
-        }
-        case 'rate':
-          return quote ? fixed(quote.rate) : null
-        case 'id':
-          return entry.info.symbol
-        case 'market':
-          return entry.info.market
-        default:
-          return entry.info.name
-      }
-    }
-    const s = catalog[entry.id]
+    const quote = directory[entry.id] && live.quotes?.get(entry.info.key)
     switch (sort.key) {
       case 'price':
-        return krw(s.price, s, applied)
-      case 'change':
-        return krw(s.change, s, applied)
+      case 'change': {
+        if (!quote) return null
+        return fixed(quote[sort.key])
+      }
       case 'rate':
-        return (s.change * 1000000000n) / (s.price - s.change)
+        return quote ? fixed(quote.rate) : null
       case 'id':
-        return s.info.symbol
+        return entry.info.symbol
       case 'market':
-        return s.info.market
+        return entry.info.market
       default:
-        return s.info.name
+        return entry.info.name
     }
   }
   if (sort.key)
@@ -378,18 +344,6 @@ export function Watchlist({
     rows.map((s) => s.id),
   )
   function cells(entry: NamedStock) {
-    if (!live) {
-      const s = catalog[entry.id]
-      return (
-        <>
-          <b>{displayAmount(s.price, s, applied, !!unit.converted)}</b>
-          <span className={tint(s.change)}>
-            {displayAmount(s.change, s, applied, !!unit.converted, true)}
-          </span>
-          <b className={tint(s.change)}>{pct(s)}</b>
-        </>
-      )
-    }
     const quote = directory[entry.id] && live.quotes?.get(entry.info.key)
     if (!quote)
       return (
@@ -418,12 +372,11 @@ export function Watchlist({
     bar.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [group.id])
   return (
-    <div className={'page watch-page' + (live ? ' saved-watch' : '')}>
+    <div className="page watch-page saved-watch">
       <div className="page-title">
         <h1>
           {watchTitle} <span>{listed.length}</span>
         </h1>
-        {!live && <ExchangeRates base={fx} account={account} />}
         <div className="row">
           <div className="switches">
             {['전체', '한국', '미국'].map((m) => (
@@ -432,14 +385,10 @@ export function Watchlist({
               </button>
             ))}
           </div>
-          {live ? (
-            <button className="manage-groups" onClick={() => show(true)}>
-              <Icon name="folder" size={16} />
-              그룹 관리
-            </button>
-          ) : (
-            <CurrencySwitch {...(unit as Unit)} />
-          )}
+          <button className="manage-groups" onClick={() => show(true)}>
+            <Icon name="folder" size={16} />
+            그룹 관리
+          </button>
         </div>
       </div>
       <div className="group-bar row">
@@ -466,12 +415,6 @@ export function Watchlist({
             )
           })}
         </div>
-        {!live && (
-          <button onClick={() => show(true)}>
-            <Icon name="folder" size={16} />
-            그룹 관리
-          </button>
-        )}
       </div>
       {error && (
         <p className="unpriced" role="alert">
@@ -489,7 +432,7 @@ export function Watchlist({
           </SortHeader>
         </div>
         {rows.map((s, index) => (
-          <div className="watch-row" key={s.id} data-stock={s.id} data-reorder={live ? true : undefined}>
+          <div className="watch-row" key={s.id} data-stock={s.id} data-reorder>
             <Star s={s} />
             <button
               data-id={s.id}
@@ -508,7 +451,7 @@ export function Watchlist({
               />
               {cells(s)}
             </button>
-            {live && <Reorder rows={rows} index={index} start={start} />}
+            <Reorder rows={rows} index={index} start={start} />
           </div>
         ))}
         {!rows.length && (
@@ -516,18 +459,8 @@ export function Watchlist({
         )}
       </section>
       <div className="sorting-hint row">
-        <span>
-          {['price', 'change'].includes(sort.key)
-            ? live
-              ? '표시 금액 기준 정렬'
-              : '원화 환산 기준 정렬'
-            : ''}
-        </span>
-        {sort.key && (
-          <button onClick={() => setSort(unsorted)}>
-            {live ? '직접 정한 순서로 보기' : '등록순으로 보기'}
-          </button>
-        )}
+        <span>{['price', 'change'].includes(sort.key) ? '표시 금액 기준 정렬' : ''}</span>
+        {sort.key && <button onClick={() => setSort(unsorted)}>직접 정한 순서로 보기</button>}
       </div>
       {open && <Editor close={() => show(false)} />}
     </div>

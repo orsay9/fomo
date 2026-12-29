@@ -1,18 +1,6 @@
 import { useMemo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from '../shell/Controls'
-import {
-  money,
-  num,
-  pct,
-  type Account,
-  signed,
-  tint,
-  units,
-  type Candle,
-  type NamedStock,
-  type Security,
-} from './model'
-import { ExchangeRates } from './Exchange'
+import { tint, type NamedStock } from './model'
 import { terms } from './terms'
 import { amount, quoteText } from './quotes'
 import { InstrumentLabel } from './InstrumentLabel'
@@ -138,11 +126,7 @@ export function Search({ items, go }: { items: NamedStock[]; go: (id: string) =>
               onClick={() => choose(s.id)}
             >
               <InstrumentLabel info={s.info} layout="inline" />
-              {'price' in s ? (
-                <strong>{money((s as Security).price, s as Security)}</strong>
-              ) : (
-                <small>{s.info.securityType === 'STOCK' ? '주식' : s.info.securityType}</small>
-              )}
+              <small>{s.info.securityType === 'STOCK' ? '주식' : s.info.securityType}</small>
             </button>
           ))}
         {!matches.length && <p className="empty">검색 결과가 없습니다</p>}
@@ -151,81 +135,21 @@ export function Search({ items, go }: { items: NamedStock[]; go: (id: string) =>
   )
 }
 
-export function Summary({
-  s,
-  account,
-  fx,
-  day,
-  star,
-}: {
-  s: Security
-  account: Account
-  fx: bigint
-  day?: Candle
-  star: ReactNode
-}) {
-  const metrics = [
-    ['시가', day ? money(units(day.open, s.currency), s) : '—', ''],
-    ['고가', day ? money(units(day.high, s.currency), s) : '—', 'up'],
-    ['저가', day ? money(units(day.low, s.currency), s) : '—', 'down'],
-    ['거래량', day ? num(BigInt(day.volume)) + '주' : '—', ''],
-  ]
-  return (
-    <div className="identity">
-      <div className="instrument-summary">
-        <div className="instrument-name">
-          <h1>
-            {s.info.name}
-            {star}
-          </h1>
-          <small>{s.info.listing}</small>
-        </div>
-        <div className="price">
-          <strong>{money(s.price, s)}</strong>
-          <span className={tint(s.change)}>
-            전일 대비　{signed(s.change, s)} ({pct(s)})
-          </span>
-        </div>
-      </div>
-      <div className="metrics">
-        {metrics.map(([label, value, style]) => (
-          <div key={label}>
-            <small>{label}</small>
-            <b className={style}>{value}</b>
-          </div>
-        ))}
-      </div>
-      <ExchangeRates base={fx} account={account} />
-    </div>
-  )
+interface BookData {
+  us: boolean
+  price?: bigint
+  change?: bigint
+  book?: { side: 'ASK' | 'BID'; price: bigint; size: bigint }[]
 }
 
-type BookData = Pick<Security, 'book' | 'us'> & { price?: bigint; change?: bigint }
-export function Book({
-  s,
-  locked,
-  choose,
-  reload,
-  empty,
-  updated,
-}: {
-  updated?: string
-  s: BookData
-  locked?: boolean
-  choose?: (n: bigint) => void
-  reload?: () => void
-  empty?: ReactNode
-}) {
-  const qty = (n: bigint) => (choose ? num(n) : amount(n))
-  const format = (n: bigint, suffix = true) =>
-    choose ? money(n, s, suffix) : quoteText(n, s.us, 'price', suffix)
+export function Book({ s, empty, updated }: { s: BookData; empty: ReactNode; updated?: string }) {
+  const format = (n: bigint, suffix = true) => quoteText(n, s.us, 'price', suffix)
   const base = s.price !== undefined && s.change !== undefined ? s.price - s.change : undefined
   const asks = s.book?.filter((l) => l.side === 'ASK').slice(-10) ?? []
   const bids = s.book?.filter((l) => l.side === 'BID').slice(0, 10) ?? []
   const levels = [...asks, ...bids]
   const max = levels.reduce((m, l) => (l.size > m ? l.size : m), 1n)
-  const sum = (rows: typeof asks) =>
-    !levels.length && !choose ? '—' : qty(rows.reduce((v, l) => v + l.size, 0n))
+  const sum = (rows: typeof asks) => (!levels.length ? '—' : amount(rows.reduce((v, l) => v + l.size, 0n)))
   return (
     <section className="book" aria-label="호가">
       <div className="row panel-head">
@@ -248,7 +172,7 @@ export function Book({
               className="depth"
               style={{ '--fill': Number((l.size * 10000n) / max) / 100 + '%' } as CSSProperties}
             >
-              {qty(l.size)}
+              {amount(l.size)}
             </span>
           )
           return (
@@ -256,13 +180,10 @@ export function Book({
               key={l.side + l.price}
               className={'book-row level ' + (ask ? 'ask' : 'bid') + (s.price === l.price ? ' last' : '')}
               style={{ gridRowStart: 11 - asks.length + index }}
-              data-action={choose ? 'price' : undefined}
-              disabled={!choose || locked}
+              disabled
               aria-label={
-                (ask ? '매도' : '매수') + ' 호가 ' + format(l.price) + ', 잔량 ' + qty(l.size) + '주'
+                (ask ? '매도' : '매수') + ' 호가 ' + format(l.price) + ', 잔량 ' + amount(l.size) + '주'
               }
-              title={!choose ? undefined : locked ? '시장가는 가격을 지정할 수 없습니다' : '지정가에 반영'}
-              onClick={choose && (() => choose(l.price))}
             >
               {ask ? bar : <span />}
               <strong className={base === undefined ? '' : tint(l.price - base)}>
@@ -272,18 +193,7 @@ export function Book({
             </button>
           )
         })}
-        {!levels.length &&
-          (empty ?? (
-            <p className="empty">
-              {s.book ? (
-                <>
-                  <Icon name="moon" size={18} /> 호가가 없습니다. <button onClick={reload}>다시 조회</button>
-                </>
-              ) : (
-                '호가를 불러오는 중입니다.'
-              )}
-            </p>
-          ))}
+        {!levels.length && empty}
       </div>
       <div className="book-row book-total">
         <b className="down">{sum(asks)}</b>

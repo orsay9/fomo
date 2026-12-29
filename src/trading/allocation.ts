@@ -31,14 +31,12 @@ function compact(n: bigint, scale: bigint, dollars: boolean, exact: string, form
 
 export function portfolioMetrics(scale: bigint, format: Format, converted: boolean) {
   const square = scale * scale
-  // 표시 금액은 보유 자산 표와 같이 계좌·종목별로 환산한다.
-  // 수익률은 표시 통화의 손익과 원금을 원 단위 반올림 전에 누적한다.
+  // 손익과 수익률은 같은 정밀도로 합산한다. 비중·평가액은 행별 환산액을 유지한다.
   function performance<S extends Scope>(rows: Holding[], scope: S) {
     const dollars = scope === 'us' && !converted
     let cost = 0n,
       market = 0n,
-      won = 0n,
-      gain = 0n
+      won = 0n
     let pricedCost = 0n,
       pricedGain = 0n,
       priced = 0
@@ -54,23 +52,28 @@ export function portfolioMetrics(scale: bigint, format: Format, converted: boole
       market += display(r.value)
       if (r.gain === null) missing = true
       else {
-        gain += display(r.gain)
         const factor = dollars ? scale : r.fx
         pricedGain += r.gain * factor
         pricedCost += r.investment * factor
       }
     }
     const available = !missing && priced > 0
+    const gain = dollars
+      ? stockMoney(pricedGain / scale, scale, true, 'change')
+      : pricedGain !== 0n && pricedGain > -square && pricedGain < square
+        ? '1원 미만 ' + (pricedGain < 0n ? '손실' : '이익')
+        : stockMoney(round(pricedGain, square), 1n, false, 'change')
     const valuation = !priced && rows.length ? '—' : stockMoney(market, scale, dollars, 'amount')
     return {
       scope,
       won,
+      marketValue: priced ? market : null,
       valuation,
       count: rows.length,
       priced,
       compact: compact(market, scale, dollars, valuation, format),
       investment: stockMoney(cost, scale, dollars, 'investment'),
-      gain: available ? stockMoney(gain, scale, dollars, 'change') : '—',
+      gain: available ? gain : '—',
       direction: available ? pricedGain : 0n,
       returnBase: pricedCost,
       percent: available ? rate(pricedGain, pricedCost) : '—',
@@ -136,6 +139,8 @@ export function portfolioMetrics(scale: bigint, format: Format, converted: boole
         info,
         region,
         keys,
+        dollarKeys:
+          region === 'us' && !converted ? { ...keys, price: last, value: result.marketValue } : undefined,
         price,
         change,
         returnBase,

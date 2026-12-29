@@ -152,13 +152,11 @@ export function Modal({
     document.body,
   )
 }
-export const dot = <i className="draft-dot" title="주문 작성 중" aria-label="주문 작성 중" />
 type TabEntry = {
   id: string
   title: string
   info: string
   icon?: ReactNode
-  dirty?: boolean
   closeNote?: string
 }
 type Group = { name: string; limit: number; count: number }
@@ -211,16 +209,10 @@ export function TabManager({
   if (entry)
     return (
       <Modal key="confirm" title={entry.title + ' ' + name + '을 닫을까요?'} close={dismiss}>
-        {(entry.closeNote || entry.dirty) && (
-          <p>
-            {entry.closeNote}
-            {entry.closeNote && entry.dirty && <br />}
-            {entry.dirty && '작성 중인 주문 초안이 사라집니다.'}
-          </p>
-        )}
+        {entry.closeNote && <p>{entry.closeNote}</p>}
         <div className="actions">
           <button className="keep-tab" data-focus onClick={dismiss}>
-            {entry.dirty ? '계속 작성' : '취소'}
+            취소
           </button>
           <button
             className="danger"
@@ -229,7 +221,7 @@ export function TabManager({
               remove(entry.id)
             }}
           >
-            {entry.dirty ? '초안 버리고 닫기' : name + ' 닫기'}
+            {name + ' 닫기'}
           </button>
         </div>
       </Modal>
@@ -263,13 +255,8 @@ export function TabManager({
               {t.icon}
               <b>{t.title}</b>
               <small>{t.info}</small>
-              {t.dirty && <em>주문 작성 중</em>}
             </button>
-            <button
-              className="icon"
-              aria-label={t.title + ' 닫기'}
-              onClick={() => (t.dirty ? ask(t.id) : remove(t.id))}
-            >
+            <button className="icon" aria-label={t.title + ' 닫기'} onClick={() => remove(t.id)}>
               <Icon name="close" size={16} />
             </button>
           </div>

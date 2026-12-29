@@ -110,7 +110,7 @@ function LoadingBalances({
       }
     >
       {Array.from({ length: count ?? 1 }, (_, i) => (
-        <AccountPanel key={i} live funds={<PortfolioSummary detailed converted={converted} />}>
+        <AccountPanel key={i} funds={<PortfolioSummary detailed converted={converted} />}>
           <div className="holding-row labels">
             {columns.map(([key, label]) => (
               <span key={key}>{label}</span>
@@ -132,7 +132,6 @@ function LoadingBalances({
 }
 
 function LiveBalances({ view, summary, state, change, openStock, ...unit }: Props) {
-  const reference = view.accounts.find((a) => a.isOpenapiOrderable)
   return (
     <AssetFrame
       {...unit}
@@ -140,7 +139,7 @@ function LiveBalances({ view, summary, state, change, openStock, ...unit }: Prop
       rates={
         <ExchangeRates
           base={summary.base}
-          account={reference}
+          account={summary.reference}
           accounts={view.accounts}
           receivedAt={koreaDateTime(Date.parse(view.receivedAt))}
         />
@@ -157,7 +156,6 @@ function LiveBalances({ view, summary, state, change, openStock, ...unit }: Prop
         return (
           <AccountPanel
             key={key}
-            live
             name={account.name}
             accountNumber={account.accountNumber}
             details={<CountryDetails data={funds} />}

@@ -1,5 +1,5 @@
 import daily from './fixtures/daily.json'
-import demo from './fixtures/workspace.json'
+import { instruments } from './instruments'
 import type { Id, Listing } from '../src/trading/quotes'
 
 const other = [
@@ -22,9 +22,12 @@ export async function marketFixture(q: {
   const n = (once.get(q.kind) ?? 0) + 1
   once.set(q.kind, n)
   if (
-    (location.search === '?token-first-failure' && n === 1 && ['prices', 'detail', 'book'].includes(q.kind)) ||
+    (location.search === '?token-first-failure' &&
+      n === 1 &&
+      ['prices', 'detail', 'book'].includes(q.kind)) ||
     (location.search === '?token-detail-error' && n === 2 && q.kind === 'detail')
-  ) throw { reason: 'NETWORK' }
+  )
+    throw { reason: 'NETWORK' }
   if (q.kind === 'list') {
     if (location.search === '?token-list-offline') throw { reason: 'NETWORK' }
     if (q.market === 'NASDAQ') {
@@ -43,7 +46,7 @@ export async function marketFixture(q: {
       market: q.market,
       list_date: '2026-12-23',
       fetched_at: Date.now(),
-      stocks: [...demo.instruments, ...other]
+      stocks: [...instruments, ...other]
         .filter((s) => s.market === q.market)
         .map(({ market, symbol, name, securityType }) => ({
           market,
@@ -86,6 +89,14 @@ export async function marketFixture(q: {
   if (q.kind === 'book') {
     if (location.search === '?token-depth-error' && n === 2) throw { reason: 'NETWORK' }
     if (location.search === '?token-closed') return { levels: [], closing: true }
+    if (us(q.id) && location.search === '?token-book-units')
+      return {
+        levels: [
+          { side: 'ASK', price: '540.12', quantity: '1.1250' },
+          { side: 'BID', price: '0.3215', quantity: '25.5' },
+        ],
+        closing: false,
+      }
     if (us(q.id)) return { levels: [], closing: false }
     return {
       levels: Array.from({ length: 20 }, (_, i) => ({
@@ -98,6 +109,16 @@ export async function marketFixture(q: {
   }
   if (q.kind === 'chart') {
     const data = us(q.id) ? daily['NASDAQ:QQQ'] : daily['KOSPI:005930']
+    if (us(q.id) && location.search.startsWith('?token-opening-')) {
+      const mode = location.search.slice('?token-opening-'.length)
+      const attempt = (once.get('opening') ?? 0) + 1
+      once.set('opening', attempt)
+      if (mode.startsWith('late') && attempt === 1)
+        await new Promise((done) => window.addEventListener('release-chart', done, { once: true }))
+      const date = mode === 'holiday' ? '2026-12-24' : mode === 'summer' ? '2027-07-06' : '2026-12-28'
+      const last = { ...data.at(-1)!, date, volume: attempt === 1 ? '31000' : '72000' }
+      return { candles: [...data.slice(-100, -1), last], nextKey: null }
+    }
     if (location.search === '?token-chart-failure' && n === 2) throw { reason: 'NETWORK' }
     if (location.search.startsWith('?token-chart-race-') && n > 1) {
       const side = q.nextKey ? 'older' : 'latest'
