@@ -56,6 +56,8 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range, refresh 
         } while (fill && !windowHidden() && needsPast())
       } catch {
         if (active) redraw((n) => n + 1)
+      } finally {
+        if (active && !windowHidden() && history.openingDue && !history.latest) void load('latest')
       }
     }
     const check = (initial = false) => {
@@ -101,7 +103,7 @@ export function LiveChart({ currentPrice, cache, issuedAt, item, range, refresh 
       )}
       {last && candles ? (
         <DailyPlot
-          item={{ ...item, us, raw: { currency: us ? 'USD' : 'KRW', tick: us ? '0.0001' : '1' } }}
+          item={item}
           range={range}
           candles={candles}
           start={candles.findIndex((c) => c.date >= start)}

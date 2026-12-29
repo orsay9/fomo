@@ -13,17 +13,24 @@ function PerformanceDetails({ data }: { data: Summary }) {
     <InfoTip label="평가손익 계산 기준" autoFlip>
       <strong>주가 변동 기준</strong>
       환차손익은 제외해요. 평가 가능한 잔고의 손익 합계를 해당 잔고의 매입 원금 합계로 나눠 수익률을 구해요.
+      원화 손익은 합산 후 반올림해 개별 표시액의 합과 다를 수 있어요.
       {count > priced && (
-        <p>시세가 없는 잔고 {count - priced}건은 투자 금액에만 포함하고 평가 금액과 손익·수익률 계산에서 제외해요.</p>
+        <p>
+          시세가 없는 잔고 {count - priced}건은 투자 금액에만 포함하고 평가 금액과 손익·수익률 계산에서
+          제외해요.
+        </p>
       )}
       {data.applied.length > 0 && (
         <>
           <strong>원화 환산 기준</strong>
-          계좌별 달러 매도 환율을 쓰고, 매수·매도 환율 중 하나라도 없으면 고시환율을 써요.
+          미국 주식과 달러 현금은 계좌별 매도 환율로 환산해요. 환율이 없는 계좌는 다른 계좌의 매도 환율을
+          쓰고, 모든 계좌에 없을 때만 고시환율을 써요.
           {data.applied.map((r, i) => (
             <div className="performance-fx" key={i}>
               <span>{r.name}</span>
-              <span>{r.source} · {r.amount}</span>
+              <span>
+                {r.source} · {r.amount}
+              </span>
             </div>
           ))}
         </>

@@ -1,7 +1,4 @@
 mod backup;
-#[cfg(test)]
-#[path = "../../tests/simulation/mock_trace.rs"]
-mod mock_trace;
 pub mod settings;
 #[cfg(test)]
 mod upgrades;

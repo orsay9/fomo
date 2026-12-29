@@ -1,7 +1,4 @@
 pub mod exchange;
-#[cfg(test)]
-#[path = "../../tests/simulation/domain.rs"]
-pub mod simulation;
 
 use serde::Serialize;
 

@@ -20,10 +20,16 @@ import {
   type ViewLocation,
   type SavedTab,
 } from '../desktop'
-import { backupPreferences, flushPreferences, preparePreferences, syncPreferences, theme } from '../preferences'
+import {
+  backupPreferences,
+  flushPreferences,
+  preparePreferences,
+  syncPreferences,
+  theme,
+} from '../preferences'
 import { workspaceWrites } from './workspaceWrites'
 import { listenToFlush, reportFlush } from '../desktop'
-import { Icon, Modal, TabManager, ManagerButton, useManager, dot } from './Controls'
+import { Icon, Modal, TabManager, ManagerButton, useManager } from './Controls'
 
 const Licenses = lazy(() => import('./Licenses'))
 
@@ -33,7 +39,6 @@ interface WorkspaceMenu {
 }
 
 interface WorkspaceStatus {
-  dirty: boolean
   info: string
   closeNote?: string
 }
@@ -218,12 +223,17 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
     await Promise.all([writes.flush(), flushPreferences()])
   }
   const onFlush = useEffectEvent(async (id: string) => {
-    const ok = await flush().then(() => true, () => false)
+    const ok = await flush().then(
+      () => true,
+      () => false,
+    )
     await reportFlush(id, ok)
   })
   useEffect(() => {
     const stop = listenToFlush((id) => void onFlush(id).catch(() => {}))
-    return () => { void stop.then((off) => off()) }
+    return () => {
+      void stop.then((off) => off())
+    }
   }, [])
 
   const onNavigate = useCallback((id: string, view: ViewLocation) => {
@@ -260,10 +270,6 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
     if (id === active) select(remaining[Math.min(index, remaining.length - 1)].id)
   }
 
-  function requestClose(id: string) {
-    if (tabs.find((t) => t.id === id)?.dirty) manager.ask(id)
-    else close(id)
-  }
   function handle(action: Action) {
     if (document.querySelector('dialog[open]')) return
     if (action === 'new-tab') {
@@ -319,13 +325,12 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
               >
                 {tab.module?.icon ?? <Icon name="blank" />}
                 {tab.title}
-                {tab.dirty && dot}
               </button>
               <button
                 className="icon close"
                 title="작업 공간 닫기"
                 aria-label={tab.title + ' 닫기'}
-                onClick={() => requestClose(tab.id)}
+                onClick={() => close(tab.id)}
               >
                 <Icon name="close" />
               </button>
@@ -362,7 +367,6 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
           id: t.id,
           title: t.title,
           icon: t.module?.icon,
-          dirty: t.dirty,
           info: t.info ?? '',
           closeNote: t.closeNote,
         }))}

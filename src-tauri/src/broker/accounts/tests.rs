@@ -125,6 +125,34 @@ fn rejects_missing_days_and_does_not_lookup_rates_without_stock_account() {
     assert!(serde_json::from_str::<Decimal>("1e6").is_err());
 }
 
+impl Session {
+    fn snapshot_with(
+        &mut self,
+        issued: u64,
+        requested: Instant,
+        reuse: bool,
+        screen: AccountScreen,
+        fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
+            + Sync,
+    ) -> Result<Snapshot> {
+        let mut read = self.start_accounts(issued)?;
+        let result = read.snapshot_with(requested, reuse, screen, fetch);
+        self.finish_accounts(read, result)
+    }
+
+    fn market_rates_with(
+        &mut self,
+        issued: u64,
+        requested: Instant,
+        fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
+            + Sync,
+    ) -> Result<MarketRates> {
+        let mut read = self.start_accounts(issued)?;
+        let result = read.market_rates_with(requested, fetch);
+        self.finish_accounts(read, result)
+    }
+}
+
 fn connected() -> (Session, u64) {
     let now = now_ms();
     let token = parse_token(&serde_json::to_vec(&json!({
@@ -329,23 +357,26 @@ fn login_list_is_shared_and_groups_overlap_without_bursting() {
     let requests = Mutex::new(Vec::new());
     let both_started = Condvar::new();
     let start = Instant::now();
-    let snapshot = session
-        .snapshot_with(id, start, true, Home, |builder, _, receipt| {
-            receipt.unwrap().head(200, &Default::default());
-            let q = query(builder);
-            assert_ne!(q, Query::List);
-            let mut calls = requests.lock().unwrap();
-            calls.push((q, Instant::now()));
-            both_started.notify_all();
-            // 두 그룹이 동시에 요청을 시작해야 두 응답 모두 반환된다.
-            let (guard, wait) = both_started
-                .wait_timeout_while(calls, Duration::from_secs(3), |v| v.len() < 2)
-                .unwrap();
-            drop(guard);
-            assert!(!wait.timed_out());
-            example(q)
-        })
-        .unwrap();
+    let mut read = session.start_accounts(id).unwrap();
+    let result = read.snapshot_with(start, true, Home, |builder, _, receipt| {
+        receipt.unwrap().head(200, &Default::default());
+        let q = query(builder);
+        assert_ne!(q, Query::List);
+        let mut calls = requests.lock().unwrap();
+        calls.push((q, Instant::now()));
+        both_started.notify_all();
+        // 두 그룹이 동시에 요청을 시작해야 두 응답 모두 반환된다.
+        let (guard, wait) = both_started
+            .wait_timeout_while(calls, Duration::from_secs(3), |v| v.len() < 2)
+            .unwrap();
+        drop(guard);
+        assert!(!wait.timed_out());
+        example(q)
+    });
+    // 계좌 결과를 반영하기 전에도 다른 창에서 인증 기록과 시세에 접근할 수 있다.
+    assert_eq!(session.account_traces(id, false).unwrap().entries.len(), 1);
+    session.market_access(id).unwrap();
+    let snapshot = session.finish_accounts(read, result).unwrap();
     let calls = requests.into_inner().unwrap();
     assert_eq!(calls.len(), 7);
     let index = session.account_traces(id, false).unwrap();
@@ -606,7 +637,7 @@ fn measure_market_access_wait() {
                 let (started, ready) = sync_channel(0);
                 thread::scope(|scope| {
                     let worker = scope.spawn(|| {
-                        let mut a = shared.lock().unwrap();
+                        let mut a = shared.lock().unwrap().start_accounts(issued).unwrap();
                         let fetch = |req, _: &mut RetryAfter, _: Option<&mut trace::Receipt>| {
                             let q = query(req);
                             if q == target {
@@ -616,10 +647,11 @@ fn measure_market_access_wait() {
                             example(q)
                         };
                         if area == "account" {
-                            a.snapshot_with(issued, Instant::now(), false, Home, fetch)
-                                .unwrap();
+                            let result = a.snapshot_with(Instant::now(), false, Home, fetch);
+                            shared.lock().unwrap().finish_accounts(a, result).unwrap();
                         } else {
-                            a.market_rates_with(issued, Instant::now(), fetch).unwrap();
+                            let result = a.market_rates_with(Instant::now(), fetch);
+                            shared.lock().unwrap().finish_accounts(a, result).unwrap();
                         }
                     });
                     ready.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -627,10 +659,49 @@ fn measure_market_access_wait() {
                     let mut b = shared.lock().unwrap();
                     waits.push(start.elapsed().as_micros());
                     b.market_access(issued).unwrap();
+                    drop(b);
                     worker.join().unwrap();
                 });
             }
             println!("{area} delay_ms={delay} wait_us={waits:?}");
         }
     }
+}
+
+#[test]
+fn replaced_or_expired_session_discards_results_and_pending_traces() {
+    for replace in [true, false] {
+        let (mut session, issued) = connected();
+        let mut read = session.start_accounts(issued).unwrap();
+        let result = read.market_rates_with(Instant::now(), |req, _, _| example(query(req)));
+        assert!(result.is_ok());
+        if replace {
+            session = connected().0;
+            session.token.as_mut().unwrap().info.issued_at = issued;
+        } else {
+            session.token.as_mut().unwrap().info.expires_at = 0;
+        }
+        assert!(matches!(
+            session.finish_accounts(read, result),
+            Err(EXPIRED)
+        ));
+        assert!(session.assets.market_rates.is_none() && session.assets.listing.is_none());
+        assert_eq!(session.trace_version(), 0);
+        assert_eq!(session.info().is_some(), replace);
+    }
+}
+
+#[test]
+fn outstanding_read_stops_after_key_removal_and_preserves_new_session() {
+    let (mut session, issued) = connected();
+    let mut read = session.start_accounts(issued).unwrap();
+    session.market_access(issued).unwrap();
+    session = Session::default();
+    let result = read.snapshot_with(Instant::now(), false, Accounts, |_, _, _| unreachable!());
+    assert!(matches!(
+        session.finish_accounts(read, result),
+        Err(EXPIRED)
+    ));
+    assert!(session.failure.is_none());
+    assert_eq!(session.trace_version(), 0);
 }
