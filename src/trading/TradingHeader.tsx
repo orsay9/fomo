@@ -86,7 +86,8 @@ function RefreshCountdown({ nextAt, intervalMs, busy }: Pick<Props, 'nextAt' | '
           </dl>
           <p>
             보고 있는 탭만 갱신하고 조회가 끝나면 다시 시간을 셉니다. 일봉은 새로고침, {resumeMinutes}분 이상
-            지난 뒤 복귀, 현지 날짜 변경 때도 갱신해요. 당일 봉이 없으면 평일 개장 시각에 다시 확인해요.
+            지난 뒤 복귀, 현지 날짜 변경 때도 갱신해요. 평일 개장 시각에는 미국은 당일 봉이 있어도, 한국은
+            없을 때 다시 확인해요.
           </p>
         </div>,
         document.body,
@@ -148,7 +149,7 @@ export function TradingHeader({
           page={page}
           catalog={catalog}
           select={go}
-          close={(t) => (t.dirty ? manager.ask(t.id) : remove(t.id))}
+          close={(t) => remove(t.id)}
           move={move}
         />
         <div className="trading-tools">
@@ -163,7 +164,9 @@ export function TradingHeader({
           <Authentication />
           <span className="tool-divider" aria-hidden="true" />
           <div className={'refresh' + (timestampFailed ? ' retry' : '')}>
-            <small title={navigation.tab ? '현재가 마지막 조회 시각 · 한국 시간' : '마지막 갱신 시각 · 한국 시간'}>
+            <small
+              title={navigation.tab ? '현재가 마지막 조회 시각 · 한국 시간' : '마지막 갱신 시각 · 한국 시간'}
+            >
               {received === undefined ? '‒‒:‒‒:‒‒' : koreaTime(received)} KST
             </small>
             <RefreshCountdown nextAt={nextAt} intervalMs={intervalMs} busy={busy} />
@@ -192,7 +195,6 @@ export function TradingHeader({
           id: t.id,
           title: catalog[t.id].info.name,
           info: catalog[t.id].info.listing,
-          dirty: t.dirty,
         }))}
       />
     </>

@@ -280,33 +280,63 @@ impl Auth {
     }
 }
 
+fn with_auth<T>(window: &WebviewWindow, task: impl FnOnce(&mut Auth) -> Result<T>) -> Result<T> {
+    static AUTH: LazyLock<Mutex<Auth>> = LazyLock::new(Default::default);
+    let mut auth = AUTH.lock().map_err(|_| UNAVAILABLE)?;
+    auth.directory = window.path().app_data_dir().ok();
+    let revision = auth.revision;
+    let previous = auth.state();
+    let trace_version = auth.session.trace_version();
+    let result = task(&mut auth);
+    let changed = revision != auth.revision || previous != auth.state();
+    let traces_changed = trace_version != auth.session.trace_version();
+    drop(auth);
+    if traces_changed {
+        let _ = window.emit("account-traces-changed", ());
+    }
+    if changed {
+        let _ = window.emit("credential-changed", ());
+    }
+    result
+}
+
 async fn auth_task<T: Send + 'static>(
     window: WebviewWindow,
     task: impl FnOnce(&mut Auth) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     crate::check_app_page(&window)?;
-    // 키 교체와 발급·조회는 모든 창에서 한 번에 한 작업만 수행한다.
-    static AUTH: LazyLock<Mutex<Auth>> = LazyLock::new(Default::default);
+    tauri::async_runtime::spawn_blocking(move || with_auth(&window, task))
+        .await
+        .map_err(|_| UNAVAILABLE)?
+}
+
+// 계좌 목록을 갱신하는 인증과 잔고·환율 조회만 순서대로 실행한다.
+// 인증 잠금을 얻기 전에 기다려 시세·키 삭제·세션 만료 처리를 막지 않는다.
+async fn account_task<T: Send + 'static>(
+    window: WebviewWindow,
+    task: impl FnOnce(&WebviewWindow) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    crate::check_app_page(&window)?;
+    static ACCOUNTS: Mutex<()> = Mutex::new(());
     tauri::async_runtime::spawn_blocking(move || {
-        let mut auth = AUTH.lock().map_err(|_| UNAVAILABLE)?;
-        auth.directory = window.path().app_data_dir().ok();
-        let revision = auth.revision;
-        let previous = auth.state();
-        let trace_version = auth.session.trace_version();
-        let result = task(&mut auth);
-        let changed = revision != auth.revision || previous != auth.state();
-        let traces_changed = trace_version != auth.session.trace_version();
-        drop(auth);
-        if traces_changed {
-            let _ = window.emit("account-traces-changed", ());
-        }
-        if changed {
-            let _ = window.emit("credential-changed", ());
-        }
-        result
+        let _guard = ACCOUNTS.lock().map_err(|_| UNAVAILABLE)?;
+        task(&window)
     })
     .await
     .map_err(|_| UNAVAILABLE)?
+}
+
+async fn account_read<T: Send + 'static>(
+    window: WebviewWindow,
+    issued_at: u64,
+    task: impl FnOnce(&mut broker::accounts::AccountRead) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    account_task(window, move |window| {
+        let mut read = with_auth(window, |auth| auth.session.start_accounts(issued_at))?;
+        let result = task(&mut read);
+        with_auth(window, |auth| auth.session.finish_accounts(read, result))
+    })
+    .await
 }
 
 async fn keychain_task(window: WebviewWindow, request: Request) -> Result<Status> {
@@ -333,9 +363,11 @@ async fn keychain_task(window: WebviewWindow, request: Request) -> Result<Status
 pub async fn credential_startup(window: WebviewWindow) -> Result<()> {
     let main = window.label() == "main";
     let request = ConnectRequest::new(true);
-    auth_task(window, move |auth| {
-        auth.startup(main, |auth| auth.connect(request, true));
-        Ok(())
+    account_task(window, move |window| {
+        with_auth(window, |auth| {
+            auth.startup(main, |auth| auth.connect(request, true));
+            Ok(())
+        })
     })
     .await
 }
@@ -389,10 +421,7 @@ pub async fn market_rates(
     issued_at: u64,
 ) -> Result<broker::accounts::MarketRates> {
     let requested = std::time::Instant::now();
-    auth_task(window, move |auth| {
-        auth.session.market_rates(issued_at, requested)
-    })
-    .await
+    account_read(window, issued_at, move |read| read.market_rates(requested)).await
 }
 
 #[tauri::command]
@@ -446,9 +475,8 @@ pub async fn account_snapshot(
     screen: broker::accounts::AccountScreen,
 ) -> Result<broker::accounts::Snapshot> {
     let requested = std::time::Instant::now();
-    auth_task(window, move |auth| {
-        auth.session
-            .account_snapshot(issued_at, requested, reuse, screen)
+    account_read(window, issued_at, move |read| {
+        read.account_snapshot(requested, reuse, screen)
     })
     .await
 }
@@ -460,18 +488,20 @@ pub async fn credential_connect(
     allow_issue: bool,
 ) -> Result<Status> {
     let request = ConnectRequest::new(allow_issue);
-    auth_task(window, move |auth| {
-        if revision != auth.revision {
-            return Err(CHANGED);
-        }
-        auth.started = true;
-        let result = auth.connect(request, false);
-        auth.session.failure = result.err();
-        result?;
-        Ok(Status {
-            trace_cleanup_failed: false,
-            registered: true,
-            revision,
+    account_task(window, move |window| {
+        with_auth(window, |auth| {
+            if revision != auth.revision {
+                return Err(CHANGED);
+            }
+            auth.started = true;
+            let result = auth.connect(request, false);
+            auth.session.failure = result.err();
+            result?;
+            Ok(Status {
+                trace_cleanup_failed: false,
+                registered: true,
+                revision,
+            })
         })
     })
     .await

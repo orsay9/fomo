@@ -1,22 +1,25 @@
 import type { SavedTab } from '../desktop'
 
 // UI에 표시하는 오류와 별개로 마지막 쓰기 결과를 백업 요청자에게 전달한다.
-export function workspaceWrites(write: (tabs: SavedTab[]) => Promise<void>, report: (error?: unknown) => void) {
+export function workspaceWrites(
+  write: (tabs: SavedTab[]) => Promise<void>,
+  report: (error?: unknown) => void,
+) {
   let committed = ''
-  let latest: { key: string; tabs: SavedTab[] } | undefined
+  let latest: { key: string; tabs: SavedTab[]; failed: boolean } | undefined
   let pending = false
   let tail = Promise.resolve(true)
 
   function enqueue(tabs: SavedTab[], retry = false) {
     const key = JSON.stringify(tabs)
     if (!retry && latest?.key === key) return
-    if (!pending && committed === key) {
+    if (!retry && !pending && committed === key) {
       latest = undefined
       tail = Promise.resolve(true)
       report()
       return
     }
-    const entry = { key, tabs }
+    const entry = { key, tabs, failed: false }
     latest = entry
     pending = true
     tail = tail.then(async () => {
@@ -26,6 +29,7 @@ export function workspaceWrites(write: (tabs: SavedTab[]) => Promise<void>, repo
         report()
         return true
       } catch (error) {
+        entry.failed = true
         report(error)
         return false
       } finally {
@@ -41,7 +45,7 @@ export function workspaceWrites(write: (tabs: SavedTab[]) => Promise<void>, repo
     enqueue,
     async flush() {
       // 이미 실패한 마지막 상태는 다음 백업 요청에서 재시도한다.
-      if (!pending && latest && committed !== latest.key) enqueue(latest.tabs, true)
+      if (!pending && latest?.failed) enqueue(latest.tabs, true)
       for (;;) {
         const current = tail
         const saved = await current

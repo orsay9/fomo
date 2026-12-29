@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evaluate } from '../src/trading/live'
-import { dashboardFixture, liveFixture } from './accounts'
+import { dashboardFixture, liveFixture, sharedRateFixture } from './accounts'
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 async function open(p: Page, mode = 'home') {
@@ -164,7 +164,9 @@ test('UI-49 계좌별 통화와 매입 원금을 반영해 합산 수익률을 �
       profitLoss: { amount: '-60', rate: '-0.2' },
     },
   ]
-  view.baseRate = '1400'
+  a.isOpenapiOrderable = true
+  a.buyRate = '1410'
+  a.sellRate = '1400'
   b.sellRate = '1300'
   const standard = evaluate(view, false)
   const converted = evaluate(view, true)
@@ -199,25 +201,36 @@ test('UI-49 계좌별 환율 때문에 손익 부호가 바뀌어도 표시 통�
   const view = liveFixture()
   const [a, b] = view.accounts
   const stock = b.positions[0]
-  view.baseRate = '1410'
+  a.isOpenapiOrderable = true
+  a.buyRate = '1420'
+  a.sellRate = '1410'
   b.sellRate = '1390'
   for (const sign of [1, -1]) {
-    for (const [account, symbol, gain] of [[a, 'ONE', -99 * sign], [b, 'TWO', 100 * sign]] as const) {
+    for (const [account, symbol, gain] of [
+      [a, 'ONE', -99 * sign],
+      [b, 'TWO', 100 * sign],
+    ] as const) {
       const cost = gain > 0 ? 100 : 200
-      account.positions = [{
-        ...stock, symbol, quantity: '1', averagePurchasePrice: String(cost),
-        lastPrice: String(cost + gain), marketValue: String(cost + gain),
-        profitLoss: { amount: String(gain), rate: String(gain / cost) },
-      }]
+      account.positions = [
+        {
+          ...stock,
+          symbol,
+          quantity: '1',
+          averagePurchasePrice: String(cost),
+          lastPrice: String(cost + gain),
+          marketValue: String(cost + gain),
+          profitLoss: { amount: String(gain), rate: String(gain / cost) },
+        },
+      ]
     }
     const usd = evaluate(view, false).funds.breakdown
     const krw = evaluate(view, true).funds.breakdown
-    expect(usd.us).toMatchObject(sign > 0
-      ? { gain: '+$1.00', percent: '+0.33%' }
-      : { gain: '−$1.00', percent: '−0.33%' })
-    expect(krw.us).toMatchObject(sign > 0
-      ? { gain: '−590원', percent: '−0.14%' }
-      : { gain: '+590원', percent: '+0.14%' })
+    expect(usd.us).toMatchObject(
+      sign > 0 ? { gain: '+$1.00', percent: '+0.33%' } : { gain: '−$1.00', percent: '−0.33%' },
+    )
+    expect(krw.us).toMatchObject(
+      sign > 0 ? { gain: '−590원', percent: '−0.14%' } : { gain: '+590원', percent: '+0.14%' },
+    )
     expect(usd.us.direction > 0n).toBe(sign > 0)
     expect(krw.us.direction > 0n).toBe(sign < 0)
     expect(usd.all).toEqual(krw.all)
@@ -235,11 +248,12 @@ test('UI-49 보유 자산의 전체·계좌별 국가 비교와 손익 정렬은
   const account = p.locator('.live-positions').last()
   const us = '[data-region="us"] td'
   await expect(top.locator('.capital b')).toHaveText('1,818,657원')
-  await expect(top.locator('.profit')).toHaveText('+137,745원 (+7.57%)')
+  // 149997.5 + (1.1875 − 10) × 1390.25 = 137745.921875
+  await expect(top.locator('.profit')).toHaveText('+137,746원 (+7.57%)')
   await expect(top.locator('[data-region="kr"] td')).toHaveText([
     '1,650,002원',
     '1,800,000원',
-    '+149,997원',
+    '+149,998원',
     '+9.09%',
   ])
   for (const section of [top, account])
@@ -288,7 +302,7 @@ test('UI-49 홈과 보유 자산에서 평가 대상과 실제 환산 기준을 
     await button(p, '평가손익 계산 기준').first().focus()
     await expect(tip).toContainText('환차손익은 제외')
     await expect(tip).toContainText('시세가 없는 잔고 1건')
-    await expect(tip).toContainText('고시환율 · 1,400.501원')
+    await expect(tip).toContainText('주식계좌 매도 · 1,390.25원')
     await expect(tip).toContainText('달러 매도 · 1,390.25원')
     await p.keyboard.press('Escape')
     await button(p, '원화환산').click()
@@ -425,4 +439,106 @@ test('UI-51 표시액이 같아도 원본으로 정렬하며 달러 잔액의 �
   expect(rows.map((r) => r.price)).toEqual(['$1.00', '$1.00'])
   expect(rows[0]).toMatchObject({ value: '$0.12', profit: '−$0.01' })
   expect(view.funds.breakdown.us).toMatchObject({ valuation: '$0.25', gain: '−$0.03' })
+})
+
+test('UI-49 달러 표시 가격과 평가액 정렬은 미국 화면에서 환율 영향을 받지 않는다', async ({ page: p }) => {
+  await open(p, 'us-sort')
+  const row = p.locator('.home-holdings tbody tr').first()
+  for (const column of ['현재가', '평가 금액']) {
+    await button(p, column).click()
+    await expect(row).toHaveAttribute('data-stock', 'NASDAQ:ONE')
+    await button(p, '미국').click()
+    await expect(row).toHaveAttribute('data-stock', 'NASDAQ:TWO')
+    await button(p, '원화환산').click()
+    await expect(row).toHaveAttribute('data-stock', 'NASDAQ:ONE')
+    await button(p, '원화환산').click()
+    await button(p, '전체').click()
+  }
+})
+
+test('UI-49 소액 원화 손익은 원본 합산 후 방향과 금액을 표시한다', () => {
+  const data = liveFixture()
+  const [a, b] = data.accounts
+  a.positions = []
+  b.sellRate = '1400'
+  const sample = b.positions[0]
+  for (const sign of [1, -1, 0]) {
+    b.positions = [40, 40, -81].map((units, index) => ({
+      ...sample,
+      symbol: 'TEST' + index,
+      quantity: '1',
+      averagePurchasePrice: '0.1',
+      marketValue: String((1000 + units * sign) / 10000),
+      profitLoss: { amount: String((units * sign) / 10000), rate: String((units * sign) / 1000) },
+    }))
+    const view = evaluate(data, true)
+    for (const totals of [view.funds, view.accounts[1].funds]) {
+      for (const summary of [totals.breakdown.all, totals.breakdown.us]) {
+        expect(summary.gain).toBe(sign > 0 ? '1원 미만 손실' : sign < 0 ? '1원 미만 이익' : '0원')
+        expect(summary.percent).toBe(sign > 0 ? '−0.03%' : sign < 0 ? '+0.03%' : '0.00%')
+      }
+    }
+  }
+})
+
+test('UI-49 적용환율 공유는 계좌 순서와 무관하며 전체 미제공 시에만 고시환율로 바뀐다', () => {
+  const view = sharedRateFixture()
+  const [a, b] = view.accounts
+  const native = evaluate(view, false)
+  expect(native.funds.dollarValue).toBe('$30')
+  expect(native.funds.breakdown.all.valuation).toBe('390,000원')
+  expect(native.holdings[0]).toMatchObject({ price: '$100.00', valuation: '$300.00' })
+  for (const accounts of [
+    [a, b],
+    [b, a],
+  ]) {
+    const converted = evaluate({ ...view, accounts }, true)
+    expect(converted.funds.breakdown.us).toMatchObject({
+      investment: '351,000원',
+      valuation: '390,000원',
+      gain: '+39,000원',
+      percent: '+11.11%',
+    })
+    expect(converted.funds.dollarValue).toBe('39,000원')
+    expect(converted.funds.daily).toEqual(native.funds.daily)
+    expect(converted.funds.krwCash).toBe(native.funds.krwCash)
+    expect(converted.holdings[0]).toMatchObject({ price: '130,000원', valuation: '390,000원' })
+  }
+  const c = { ...b, accountRef: 'example-c', name: '추가계좌', sellRate: '1400' }
+  const mixed = evaluate({ ...view, accounts: [a, b, c] }, true)
+  expect(mixed.accounts.map((r) => r.funds.dollarValue)).toEqual(['13,000원', '26,000원', '28,000원'])
+  expect(mixed.funds.breakdown.all.valuation).toBe('670,000원')
+  b.sellRate = b.buyRate = null
+  const base = evaluate(view, true)
+  expect(base.funds.dollarValue).toBe('45,000원')
+  expect(base.funds.breakdown.all.valuation).toBe('450,000원')
+  expect(base.funds.applied.map((r) => r.source)).toEqual(['고시환율', '고시환율'])
+})
+
+test('UI-49 홈과 보유 자산에서 적용환율 공유로 미국 주식과 달러 현금을 함께 환산한다', async ({
+  page: p,
+}) => {
+  await open(p, 'shared-rate')
+  await button(p, '원화환산').click()
+  const home = p.locator('[data-widget="summary"]')
+  await expect(home.locator('.valuation .figure')).toHaveText('390,000원')
+  await expect(home.locator('.dollars b')).toHaveText('39,000원')
+  await expect(p.locator('.home-holdings tbody tr')).toContainText('130,000원')
+  await button(p, '보유 자산').click()
+  const top = p.locator('.account-overview')
+  await expect(top.locator('.valuation .figure')).toHaveText('390,000원')
+  await expect(top.locator('.dollars b')).toHaveText('39,000원')
+  await expect(p.locator('.live-positions .valuation .figure')).toHaveText(['130,000원', '260,000원'])
+  await expect(p.locator('.live-positions .dollars b')).toHaveText(['13,000원', '26,000원'])
+  await button(p, '환율 안내').focus()
+  await expect(p.getByRole('tooltip')).toContainText('주식계좌의 매도 환율')
+  await expect(p.getByRole('tooltip')).not.toContainText('고시환율 기준')
+  await p.keyboard.press('Escape')
+  await button(p, '새로고침').click()
+  await expect(top.locator('.valuation .figure')).toHaveText('450,000원')
+  await expect(top.locator('.dollars b')).toHaveText('45,000원')
+  await expect(p.locator('.exchange-rates')).toContainText('고시환율 기준')
+  await button(p, '홈').click()
+  await expect(home.locator('.dollars b')).toHaveText('39,000원')
+  await expect(home.locator('.valuation .figure')).toHaveText('390,000원')
 })

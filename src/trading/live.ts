@@ -28,13 +28,22 @@ interface Position extends Instrument {
   profitLoss: { amount: string | null; rate: string | null }
 }
 
-interface Portfolio {
-  accountRef: string
-  accountNumber: string
+export interface RateAccount {
   name: string
-  isOpenapiOrderable: boolean
   buyRate: string | null
   sellRate: string | null
+}
+
+export function hasAppliedRate(
+  account: RateAccount,
+): account is RateAccount & { buyRate: string; sellRate: string } {
+  return !!account.buyRate && !!account.sellRate
+}
+
+interface Portfolio extends RateAccount {
+  accountRef: string
+  accountNumber: string
+  isOpenapiOrderable: boolean
   positions: Position[]
   krw: Deposit[]
   usd: Deposit[]
@@ -78,6 +87,8 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
   }
   const metrics = portfolioMetrics(scale, format, converted)
   const base = read(view.baseRate)
+  // 계좌 순번대로 받은 이번 조회 결과에서만 공통 환산 기준을 고른다.
+  const reference = view.accounts.find(hasAppliedRate)
   type Day = { value: bigint; korea: Set<string>; usa: Set<string> }
   const days = (size: number): Day[] =>
     Array.from({ length: size }, () => ({ value: 0n, korea: new Set<string>(), usa: new Set<string>() }))
@@ -109,11 +120,11 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
   let unpriced = 0
   const identify = instrumentDirectory()
   const accounts = view.accounts.map((account) => {
-    const sell = account.buyRate && account.sellRate
-    const fx = sell ? read(sell) : base
+    const provider = hasAppliedRate(account) ? account : reference
+    const fx = provider?.sellRate ? read(provider.sellRate) : base
     const applied = {
       name: account.name,
-      source: sell ? '달러 매도' : '고시환율',
+      source: !provider ? '고시환율' : provider === account ? '달러 매도' : provider.name + ' 매도',
       amount: format(fx, 2) + '원',
     }
     rates.push(applied)
@@ -211,6 +222,7 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
   })
   return {
     base: round(base * 100n, scale),
+    reference,
     unpriced,
     funds: summary(total, combined, rates),
     holdings: metrics.combine(total.holdings),

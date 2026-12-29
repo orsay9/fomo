@@ -8,6 +8,7 @@ export type History = {
   page?: DailyPage
   latest?: Promise<void>
   older?: Promise<void>
+  openingDue?: boolean
   boundary?: Boundary
   activeAt?: number
   receivedAt?: number
@@ -29,21 +30,31 @@ const clock = (timeZone: string) =>
 const seoul = clock('Asia/Seoul')
 const newYork = clock('America/New_York')
 
-export function needsLatest(history: History, us: boolean) {
-  const now = Date.now()
+function boundaryAt(now: number, us: boolean) {
   const local = (us ? newYork : seoul).format(now)
   const day = local.slice(0, 10)
   const weekday = new Date(day).getUTCDay()
   const open = weekday > 0 && weekday < 6 && local.slice(-5) >= (us ? '09:30' : '09:00')
+  return { day, open }
+}
+
+export function needsLatest(history: History, us: boolean) {
+  const now = Date.now()
+  const { day, open } = boundaryAt(now, us)
   const previous = history.boundary
   const resumed = history.activeAt !== undefined && now - history.activeAt >= resumeMinutes * 60_000
   history.activeAt = now
   history.boundary = { day, open }
-  return (
-    resumed ||
-    previous?.day !== day ||
-    (open && !previous.open && (history.page?.candles.at(-1)?.date ?? '') < day)
-  )
+  // 개장 전부터 진행 중인 요청으로 개장 후 확인을 대신하지 않는다.
+  if (
+    open &&
+    previous?.day === day &&
+    !previous.open &&
+    (us || (history.page?.candles.at(-1)?.date ?? '') < day)
+  ) {
+    history.openingDue = true
+  }
+  return resumed || previous?.day !== day || !!history.openingDue
 }
 
 // 최신 페이지와 과거 페이지가 동시에 도착해도 응답을 적용하는 시점의 캐시에 병합한다.
@@ -52,6 +63,11 @@ export function loadPage(history: History, side: Direction, issuedAt: number, it
   if (pending) return pending
   const nextKey = side === 'latest' ? null : history.page?.nextKey
   if (nextKey === undefined || (side === 'older' && !nextKey)) return
+  if (side === 'latest') {
+    // 자동 검사 전에 사용자가 직접 조회한 경우에도 그 시작 시각을 기준으로 삼는다.
+    history.boundary = boundaryAt(Date.now(), item.info.region === 'US')
+    history.openingDue = false
+  }
   history[side] = marketRead(issuedAt, 'chart', { id: pairOf(item.info), nextKey })
     .then((result) => {
       const page = history.page

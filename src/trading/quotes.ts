@@ -48,7 +48,7 @@ export async function prices(
   return quotes
 }
 
-// 시세의 단위는 원과 달러 모두 1/10,000이다. 주문 입력용 센트와 분리한다.
+// 시세의 단위는 원과 달러 모두 1/10,000이다.
 export function fixed(text: string) {
   const [whole, frac = ''] = text.split('.')
   return BigInt(whole + frac.padEnd(4, '0'))

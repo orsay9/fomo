@@ -266,6 +266,32 @@ export function traceFixture() {
 }
 
 // 두 계좌에 나뉜 종목과 서로 다른 환율이 있는 홈·국가별 비교용 잔고.
+// A 계좌에는 자체 환율이 없고 B 계좌만 매도 환율을 제공한다.
+export function sharedRateFixture() {
+  const view = liveFixture()
+  const [a, b] = view.accounts
+  view.baseRate = '1500'
+  a.isOpenapiOrderable = true
+  b.sellRate = '1300'
+  const stock = b.positions[0]
+  for (const [account, shares] of [
+    [a, 1],
+    [b, 2],
+  ] as const) {
+    account.usd[0] = { ...account.usd[0], deposit: String(shares * 10), krwDeposit: String(shares * 15000) }
+    account.positions = [
+      {
+        ...stock,
+        quantity: String(shares),
+        averagePurchasePrice: '90',
+        marketValue: String(shares * 100),
+        profitLoss: { amount: String(shares * 10), rate: '0.1111' },
+      },
+    ]
+  }
+  return view
+}
+
 export function dashboardFixture(multiplier = 1) {
   const view = liveFixture()
   const [a, b] = view.accounts

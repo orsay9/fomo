@@ -572,29 +572,92 @@ impl Session {
         self.assets.traces.response(id)
     }
 
+    // 호출자는 계좌 작업을 직렬화한다. 저장소는 시세 기록과 조회가 계속 사용하므로 세션에 남긴다.
+    pub fn start_accounts(&mut self, issued_at: u64) -> Result<AccountRead> {
+        let info = self
+            .info()
+            .filter(|info| info.issued_at == issued_at)
+            .ok_or(EXPIRED)?;
+        let client = self.client()?;
+        let bearer = self.token.as_ref().ok_or(EXPIRED)?.bearer.clone();
+        let mut assets = std::mem::take(&mut self.assets);
+        std::mem::swap(&mut assets.traces, &mut self.assets.traces);
+        Ok(AccountRead {
+            client,
+            bearer,
+            info,
+            assets,
+            owner: std::sync::Arc::downgrade(&self.market_session),
+            retry_after: self.retry_after,
+            batch: None,
+        })
+    }
+
+    pub fn finish_accounts<T>(&mut self, mut read: AccountRead, result: Result<T>) -> Result<T> {
+        // 같은 밀리초에 새 토큰이 발급된 경우에도 세션 자체가 다르면 결과를 버린다.
+        if !read
+            .owner
+            .ptr_eq(&std::sync::Arc::downgrade(&self.market_session))
+            || !self
+                .info()
+                .is_some_and(|info| info.issued_at == read.info.issued_at)
+        {
+            return Err(EXPIRED);
+        }
+        if let Err(error) = &result {
+            if super::connection_lost(*error) {
+                self.invalidate(*error);
+                return result;
+            }
+        }
+        self.retry_after = read.retry_after;
+        if let Some(batch) = read.batch {
+            let accounts = read
+                .assets
+                .listing
+                .as_ref()
+                .map(|(_, list)| list.as_slice())
+                .unwrap_or_default();
+            self.assets.traces.flush(batch, accounts);
+            if result.is_ok() {
+                self.failure = None;
+            }
+        }
+        std::mem::swap(&mut read.assets.traces, &mut self.assets.traces);
+        self.assets = read.assets;
+        self.token.as_mut().ok_or(EXPIRED)?.info = read.info;
+        result
+    }
+}
+
+pub struct AccountRead {
+    client: Client,
+    bearer: Zeroizing<String>,
+    info: super::SessionInfo,
+    owner: std::sync::Weak<()>,
+    assets: Reader,
+    retry_after: RetryAfter,
+    batch: Option<TraceBatch>,
+}
+
+impl AccountRead {
     pub fn account_snapshot(
         &mut self,
-        issued_at: u64,
         requested: Instant,
         reuse: bool,
         screen: AccountScreen,
     ) -> Result<Snapshot> {
-        self.snapshot_with(issued_at, requested, reuse, screen, send_observed)
+        self.snapshot_with(requested, reuse, screen, send_observed)
     }
 
     fn snapshot_with(
         &mut self,
-        issued_at: u64,
         requested: Instant,
         reuse: bool,
         screen: AccountScreen,
         fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
             + Sync,
     ) -> Result<Snapshot> {
-        let info = self
-            .info()
-            .filter(|s| s.issued_at == issued_at)
-            .ok_or(EXPIRED)?;
         if let Some((finished, response)) = &self.assets.previous {
             let max_age = if reuse { REVISIT_TTL } else { Duration::ZERO };
             if requested <= *finished
@@ -609,37 +672,29 @@ impl Session {
             }
         }
         let result = self.read_with(
-            info.expires_at,
             trace::Batch::portfolio(screen),
             fetch,
             |list, refs, log, balances, exchange| collect(list, refs, log, balances, exchange),
         );
-        if let Some(token) = self.token.as_mut() {
-            if let Ok(view) = &result {
-                token.info.account_count = Some(view.accounts.len());
-                token.info.stock_count = Some(view.accounts.iter().filter(|a| a.stock).count());
-                self.assets.market_rates = Some((Instant::now(), Ok(MarketRates::from(view))));
-            }
-            self.assets.previous = Some((Instant::now(), result.clone()));
+        if let Ok(view) = &result {
+            self.info.account_count = Some(view.accounts.len());
+            self.info.stock_count = Some(view.accounts.iter().filter(|a| a.stock).count());
+            self.assets.market_rates = Some((Instant::now(), Ok(MarketRates::from(view))));
         }
+        self.assets.previous = Some((Instant::now(), result.clone()));
         result
     }
 
-    pub fn market_rates(&mut self, issued_at: u64, requested: Instant) -> Result<MarketRates> {
-        self.market_rates_with(issued_at, requested, send_observed)
+    pub fn market_rates(&mut self, requested: Instant) -> Result<MarketRates> {
+        self.market_rates_with(requested, send_observed)
     }
 
     fn market_rates_with(
         &mut self,
-        issued_at: u64,
         requested: Instant,
         fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
             + Sync,
     ) -> Result<MarketRates> {
-        let info = self
-            .info()
-            .filter(|s| s.issued_at == issued_at)
-            .ok_or(EXPIRED)?;
         if let Some((finished, result)) = &self.assets.market_rates {
             if requested <= *finished
                 || (result.is_ok() && finished.elapsed() < REVISIT_TTL && self.assets.list_fresh())
@@ -648,7 +703,6 @@ impl Session {
             }
         }
         let result = self.read_with(
-            info.expires_at,
             trace::Batch::market(false),
             fetch,
             |list, _, log, _, exchange| {
@@ -667,16 +721,13 @@ impl Session {
                 })
             },
         );
-        if self.token.is_some() {
-            self.assets.market_rates = Some((Instant::now(), result.clone()));
-        }
+        self.assets.market_rates = Some((Instant::now(), result.clone()));
         result
     }
 
     // 계좌 목록·호출 간격·제한 응답은 화면에 관계없이 같은 세션이 관리한다.
     fn read_with<T>(
         &mut self,
-        expires_at: u64,
         batch: trace::Batch,
         fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
             + Sync,
@@ -688,8 +739,10 @@ impl Session {
             &mut Get<'_>,
         ) -> Result<T>,
     ) -> Result<T> {
-        let client = self.client()?;
-        let token = self.token.as_ref().ok_or(EXPIRED)?;
+        let client = &self.client;
+        let bearer = &self.bearer;
+        let expires_at = self.info.expires_at;
+        let owner = &self.owner;
         let start = Instant::now();
         let reader = &mut self.assets;
         let mut result = (|| {
@@ -713,12 +766,12 @@ impl Session {
                 if stopped.load(Ordering::Relaxed) {
                     return Err(CANCELLED);
                 }
-                if now_ms() >= expires_at {
+                if owner.strong_count() == 0 || now_ms() >= expires_at {
                     return Err(EXPIRED);
                 }
                 let left = DEADLINE.checked_sub(start.elapsed()).ok_or(TIMEOUT)?;
                 let request = q
-                    .request(&client, &token.bearer)
+                    .request(client, bearer)
                     .timeout(left.min(Duration::from_secs(10)));
                 let response = receipt.measure(|info| fetch(request, retry, Some(info)));
                 if response.as_ref().is_err_and(|e| {
@@ -758,13 +811,8 @@ impl Session {
                 },
             )
         })();
-        let accounts = reader
-            .listing
-            .as_ref()
-            .map(|(_, list)| list.as_slice())
-            .unwrap_or_default();
-        reader.traces.flush(batch, accounts);
-        if now_ms() >= expires_at {
+        self.batch = Some(batch);
+        if owner.strong_count() == 0 || now_ms() >= expires_at {
             result = Err(EXPIRED);
         }
         if let Err(error) = &result {
@@ -772,12 +820,6 @@ impl Session {
                 reader.listing = None;
                 reader.market_rates = None;
             }
-            if super::connection_lost(*error) {
-                self.invalidate(*error);
-                return result;
-            }
-        } else {
-            self.failure = None;
         }
         result
     }

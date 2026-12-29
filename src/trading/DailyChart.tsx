@@ -1,86 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CandlestickSeries, createChart, HistogramSeries } from 'lightweight-charts'
 import { amount, fixed, quoteText } from './quotes'
-import { chart } from '../desktop'
 import { ExternalLink, Modal, Icon } from '../shell/Controls'
-import { rate, tint, rangeCodes, units, type Security, type Range, type Candle } from './model'
+import { rate, tint, rangeCodes, type NamedStock, type Range, type Candle } from './model'
 import notice from '../../docs/licenses/lightweight-charts/NOTICE?raw'
 
 // NOTICE 앞 두 줄은 공식 출처 표기이며 뒤의 배포 정보는 번들에 함께 보관한다.
 const [chartName, attribution] = notice.split(/\r?\n/)
 const [copyright, website] = attribution.split(/ (?=https:\/\/)/)
-
-export type ChartCache = Map<string, { refresh: number; candles: Candle[] }>
-interface DailyChartProps {
-  cache: ChartCache
-  item: Security
-  range: Range
-  onDay: (day: Candle) => void
-  refresh: number
-  onLoading: (loading: boolean) => void
-}
-
-export function DailyChart(props: DailyChartProps) {
-  return <DailySeries key={props.item.info.key + ':' + props.range} {...props} />
-}
-
-function DailySeries({ item, range, refresh, cache, onDay, onLoading }: DailyChartProps) {
-  const key = item.info.key + ':' + range
-  const cached = cache.get(key)
-  const [candles, setCandles] = useState<Candle[] | undefined>(cached?.candles)
-  const [problem, setProblem] = useState('')
-  const [attempt, retry] = useState(0)
-  const loaded = useRef<number | undefined>(cached?.refresh)
-  const { market, symbol } = item.info
-  useEffect(() => {
-    if (loaded.current === refresh) return
-    const controller = new AbortController()
-    let pending = true
-    onLoading(true)
-    setProblem('')
-    function finish(rows?: Candle[]) {
-      if (!pending) return
-      pending = false
-      clearTimeout(timer)
-      onLoading(false)
-      if (!rows?.length) setProblem(rows ? '표시할 일봉이 없습니다.' : '차트를 불러올 수 없습니다.')
-      else {
-        loaded.current = refresh
-        cache.set(key, { refresh, candles: rows })
-        setCandles(rows)
-      }
-    }
-    const timer = window.setTimeout(() => {
-      controller.abort()
-      finish()
-    }, 5000)
-    void chart({ market, symbol }, rangeCodes[range], controller.signal).then(finish, () => finish())
-    return () => {
-      pending = false
-      clearTimeout(timer)
-      controller.abort()
-      onLoading(false)
-    }
-  }, [market, symbol, range, refresh, attempt, onLoading, cache, key])
-
-  return (
-    <>
-      {problem && (
-        <div className="chart-problem" role="alert">
-          {problem}{' '}
-          <button className="link" onClick={() => retry(attempt + 1)}>
-            다시 조회
-          </button>
-        </div>
-      )}
-      {candles ? (
-        <DailyPlot onDay={onDay} candles={candles} item={item} range={range} />
-      ) : (
-        !problem && <div className="center muted">차트를 불러오는 중입니다.</div>
-      )}
-    </>
-  )
-}
 
 function bar(day: Candle) {
   return {
@@ -93,17 +20,6 @@ function bar(day: Candle) {
   }
 }
 
-function withQuote(day: Candle, price: string, currency: string): Candle {
-  if (day.close === price) return day
-  const value = units(price, currency)
-  return {
-    ...day,
-    close: price,
-    high: value > units(day.high, currency) ? price : day.high,
-    low: value < units(day.low, currency) ? price : day.low,
-  }
-}
-
 type Bar = ReturnType<typeof bar>
 
 function mountPlot(
@@ -111,7 +27,7 @@ function mountPlot(
   currency: string,
   tick: string,
   point: (index: number | undefined) => void,
-  onEdge?: () => void,
+  onEdge: () => void,
 ) {
   const usd = currency === 'USD'
   const plot = createChart(node, {
@@ -120,18 +36,13 @@ function mountPlot(
     localization: {
       locale: 'ko-KR',
       dateFormat: 'yyyy.MM.dd',
-      priceFormatter: (n: number) =>
-        onEdge
-          ? quoteText(BigInt(Math.round(n * 10000)), usd, 'price', false)
-          : usd
-            ? '$' + n.toFixed(2)
-            : Math.round(n).toLocaleString('ko-KR'),
+      priceFormatter: (n: number) => quoteText(BigInt(Math.round(n * 10000)), usd, 'price', false),
     },
     grid: { vertLines: { visible: false } },
     timeScale: {
-      rightOffset: onEdge ? 0 : 2,
-      fixRightEdge: !!onEdge,
-      fixLeftEdge: !!onEdge,
+      rightOffset: 0,
+      fixRightEdge: true,
+      fixLeftEdge: true,
       minBarSpacing: 0.5,
       lockVisibleTimeRangeOnResize: true,
     },
@@ -142,7 +53,7 @@ function mountPlot(
     },
   })
   const prices = plot.addSeries(CandlestickSeries, {
-    priceFormat: { type: 'price', precision: onEdge ? 4 : usd ? 2 : 0, minMove: Number(tick) },
+    priceFormat: { type: 'price', precision: 4, minMove: Number(tick) },
     borderVisible: false,
   })
   const volume = plot.addSeries(HistogramSeries, {
@@ -173,17 +84,14 @@ function mountPlot(
   palette()
   const theme = new MutationObserver(palette)
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-  let fit = true
+  let ready = false
   function resize() {
     if (!node.clientWidth || !node.clientHeight) return
     // 일봉 축이 짝수 픽셀로 정렬될 때 소수점 높이의 패널을 넘어가지 않도록 한다.
     const height = node.getBoundingClientRect().height
     plot.resize(node.clientWidth, 2 * Math.floor(height / 2))
     schedule()
-    if (fit && data.length) {
-      if (!onEdge) plot.timeScale().fitContent()
-      fit = false
-    }
+    ready = data.length > 0
   }
   const observer = new ResizeObserver(resize)
   observer.observe(node)
@@ -215,12 +123,12 @@ function mountPlot(
       tag.style.top = (kind === 'high' ? y - tag.offsetHeight - 9 : y + 9) + 'px'
     }
   }
-  const high = onEdge && marker('high'),
-    low = onEdge && marker('low')
+  const high = marker('high'),
+    low = marker('low')
   function draw() {
     frame = 0
     const range = scale.getVisibleLogicalRange()
-    if (!range || !high || !low) return
+    if (!range) return
     const first = Math.max(0, Math.ceil(range.from)),
       last = Math.min(data.length - 1, Math.floor(range.to))
     let max = first,
@@ -233,7 +141,7 @@ function mountPlot(
     low(min)
   }
   function schedule() {
-    if (onEdge && !frame) frame = requestAnimationFrame(draw)
+    if (!frame) frame = requestAnimationFrame(draw)
   }
 
   // 라이브러리의 초기 맞춤·리사이즈도 범위 변경 이벤트를 보낸다.
@@ -242,9 +150,9 @@ function mountPlot(
   let startX = 0
   function checkEdge() {
     const range = scale.getVisibleLogicalRange()
-    if (exploring && range && range.from < 4 && !fit) {
+    if (exploring && range && range.from < 4 && ready) {
       exploring = false
-      onEdge?.()
+      onEdge()
     }
   }
   const explore = (event: PointerEvent) => {
@@ -260,25 +168,23 @@ function mountPlot(
     exploring = true
     if (event.deltaY > 0 || event.deltaX < 0) checkEdge()
   }
-  if (onEdge) {
-    node.addEventListener('pointerdown', explore, true)
-    node.addEventListener('pointerup', finish, true)
-    node.addEventListener('pointermove', schedule)
-    node.addEventListener('dblclick', schedule)
-    scale.subscribeSizeChange(schedule)
-    node.addEventListener('wheel', zoom, true)
-    scale.subscribeVisibleLogicalRangeChange(() => {
-      schedule()
-      checkEdge()
-    })
-  }
+  node.addEventListener('pointerdown', explore, true)
+  node.addEventListener('pointerup', finish, true)
+  node.addEventListener('pointermove', schedule)
+  node.addEventListener('dblclick', schedule)
+  scale.subscribeSizeChange(schedule)
+  node.addEventListener('wheel', zoom, true)
+  scale.subscribeVisibleLogicalRangeChange(() => {
+    schedule()
+    checkEdge()
+  })
   return {
     quote(value?: bigint) {
       reference = value
       schedule()
     },
     set(candles: Candle[], start = 0) {
-      const previous = onEdge && data.length ? scale.getVisibleLogicalRange() : null
+      const previous = data.length ? scale.getVisibleLogicalRange() : null
       // 최신 위치에서만 새 봉을 따라간다. 과거 구간은 중앙 날짜와 가로 축척을 고정한다.
       let offset = candles.length - rows.length
       if (previous && previous.to < rows.length - 1) {
@@ -292,12 +198,7 @@ function mountPlot(
       volume.setData(data.map(hist))
       resize()
       if (previous) scale.setVisibleLogicalRange({ from: previous.from + offset, to: previous.to + offset })
-      else if (onEdge) scale.setVisibleLogicalRange({ from: start - 0.5, to: rows.length - 0.5 })
-    },
-    last(day: Bar) {
-      data[data.length - 1] = day
-      prices.update(day)
-      volume.update(hist(day))
+      else scale.setVisibleLogicalRange({ from: start - 0.5, to: rows.length - 0.5 })
     },
     dispose() {
       node.removeEventListener('pointerdown', explore, true)
@@ -318,28 +219,25 @@ export function DailyPlot({
   item,
   range,
   candles,
-  onDay,
   onEdge,
   currentPrice,
   start = 0,
 }: {
-  item: Pick<Security, 'info' | 'us'> & { raw: { currency: string; tick: string; price?: string } }
+  item: NamedStock
   range: Range
-  onDay?: (day: Candle) => void
   candles: Candle[]
-  onEdge?: () => void
+  onEdge: () => void
   currentPrice?: bigint
   start?: number
 }) {
   const node = useRef<HTMLDivElement>(null)
   const api = useRef<ReturnType<typeof mountPlot> | null>(null)
   const [hover, point] = useState<number>()
-  const { currency, tick, price } = item.raw
+
+  const us = item.info.region === 'US'
+  const currency = us ? 'USD' : 'KRW'
+  const tick = us ? '0.0001' : '1'
   const last = candles[candles.length - 1]
-  const latest = useMemo(
-    () => (price === undefined ? last : withQuote(last, price, currency)),
-    [last, price, currency],
-  )
   useLayoutEffect(() => {
     const instance = mountPlot(node.current!, currency, tick, point, onEdge)
     api.current = instance
@@ -351,17 +249,13 @@ export function DailyPlot({
   useLayoutEffect(() => {
     api.current?.set(candles, start)
   }, [candles, currency, tick, onEdge, start])
-  useLayoutEffect(() => {
-    api.current?.last(bar(latest))
-    onDay?.(latest)
-  }, [latest, candles, currency, tick, onDay])
 
   useLayoutEffect(() => {
     api.current?.quote(currentPrice)
   }, [currentPrice, currency, tick, onEdge])
   const current =
-    hover !== undefined && candles[hover] && hover !== candles.length - 1 ? candles[hover] : latest
-  const format = (price: string) => quoteText(fixed(price), item.us, 'price', false)
+    hover !== undefined && candles[hover] && hover !== candles.length - 1 ? candles[hover] : last
+  const format = (price: string) => quoteText(fixed(price), us, 'price', false)
   const description = `${candles[0].date} ~ ${last.date} · ${candles.length}개 일봉`
   return (
     <>
@@ -387,7 +281,7 @@ export function DailyPlot({
         className="plot"
         ref={node}
         role="img"
-        aria-label={item.info.name + ' ' + range + (onEdge ? ' 일봉 차트' : ' 합성 일봉 차트')}
+        aria-label={item.info.name + ' ' + range + ' 일봉 차트'}
         aria-description={description}
       />
     </>

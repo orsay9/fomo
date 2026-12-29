@@ -57,7 +57,7 @@ export function TradingWorkspace(props: WorkspaceProps) {
             home={page === 'home' ? { state: home, change: setHome } : undefined}
             state={balances}
             change={balance}
-            openStock={(info) => go(info.key, undefined, { id: info.key, info })}
+            openStock={(info) => go(info.key, { id: info.key, info })}
           />
         )}
         {page === 'watch' && (

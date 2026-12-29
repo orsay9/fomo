@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useReorder } from './useReorder'
-import { dot, Icon } from '../shell/Controls'
+import { Icon } from '../shell/Controls'
 import { InstrumentLabel } from './InstrumentLabel'
 import type { Directory } from './model'
 import type { StockTab } from './useTradingTabs'
@@ -42,7 +42,6 @@ export function StockTabs({ tabs, page, catalog, select, close, move }: Props) {
               }}
             >
               <InstrumentLabel info={s.info} layout="tab" />
-              {tab.dirty && dot}
             </button>
             <button
               className="icon close"

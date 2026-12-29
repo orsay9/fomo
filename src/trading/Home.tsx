@@ -240,18 +240,17 @@ function HoldingsTable(
   } = props
   const panel = useRef<HTMLElement>(null)
   const widths = useMemo(() => holdingWidths(props.stocks), [props.stocks])
-  const sorted = useMemo(
-    () =>
-      rows.slice().sort((a, b) => {
-        if (sort.key === 'change' && a.change !== null && b.change !== null)
-          return compare(a.change * b.returnBase, b.change * a.returnBase, sort)
-        const left = a.keys[sort.key],
-          right = b.keys[sort.key]
-        if (left === null || right === null) return Number(left === null) - Number(right === null)
-        return compare(left, right, sort)
-      }),
-    [rows, sort],
-  )
+  const sorted = useMemo(() => {
+    const keys = (row: Stock) => (scope === 'us' && row.dollarKeys ? row.dollarKeys : row.keys)
+    return rows.slice().sort((a, b) => {
+      if (sort.key === 'change' && a.change !== null && b.change !== null)
+        return compare(a.change * b.returnBase, b.change * a.returnBase, sort)
+      const left = keys(a)[sort.key],
+        right = keys(b)[sort.key]
+      if (left === null || right === null) return Number(left === null) - Number(right === null)
+      return compare(left, right, sort)
+    })
+  }, [rows, scope, sort])
   useLayoutEffect(() => {
     const el = panel.current!
     el.scrollTop = 0

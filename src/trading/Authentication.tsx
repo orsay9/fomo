@@ -121,17 +121,11 @@ export function useAuthentication() {
   return connection
 }
 
-export function TradingAuthentication({
-  children,
-  simulation = false,
-}: {
-  children: ReactNode
-  simulation?: boolean
-}) {
+export function TradingAuthentication({ children }: { children: ReactNode }) {
   const auth = useConnection()
   const { session, problem, warning, open, show, sync } = auth
   const connected = session?.scope === 'openapi:read'
-  const [entered, allow] = useState(simulation)
+  const [entered, allow] = useState(false)
   useEffect(() => {
     if (connected) allow(true)
   }, [connected])
