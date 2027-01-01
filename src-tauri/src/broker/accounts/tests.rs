@@ -767,3 +767,27 @@ fn order_accounts_keep_numeric_sequence_and_only_eligible_stock_accounts_can_rev
     }
     assert_eq!(sequence, [(2, false), (3, false), (5, true), (10, true)]);
 }
+
+#[test]
+fn unavailable_after_order_access_expires_the_cached_list() {
+    let (mut session, issued) = connected();
+    session
+        .assets
+        .install_list(example(Query::List).unwrap())
+        .unwrap();
+    let mut read = session.start_accounts(issued).unwrap();
+    let accounts = read.order_accounts().unwrap();
+    let access = read.order_access(&accounts[1].account_ref, true).unwrap();
+    let access = session.finish_accounts(read, Ok(access)).unwrap();
+    assert!(session.assets.list_fresh());
+    let mut read = session.start_accounts(issued).unwrap();
+    assert_eq!(
+        read.reject_order::<()>(&std::sync::Weak::new()),
+        Err(EXPIRED)
+    );
+    assert!(read.assets.list_fresh());
+    let result = read.reject_order::<()>(&access.owner);
+    assert_eq!(session.finish_accounts(read, result), Err(UNAVAILABLE));
+    assert!(session.assets.listing.is_none());
+    assert!(session.info().is_some());
+}

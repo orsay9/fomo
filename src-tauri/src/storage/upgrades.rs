@@ -340,7 +340,7 @@ mod restore_command {
     #[test]
     fn fresh_install_and_upgrade_restore_the_entire_workspace() {
         let current = env!("CARGO_PKG_VERSION");
-        for initial in [current, "0.1.0", "0.1.1", "0.1.2", "0.1.3"] {
+        for initial in [current, "0.1.0", "0.1.1", "0.1.2", "0.1.3", "0.2.0"] {
             let home = Profile::new();
             let dir = profile(&home);
             let mut db = Storage::open_version(&dir, initial).unwrap();

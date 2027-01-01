@@ -556,10 +556,19 @@ async fn order_task(
         r.order_access(&account_ref, review)
     })
     .await?;
+    let owner = access.owner.clone();
     let result = tauri::async_runtime::spawn_blocking(move || run(access))
         .await
         .map_err(|_| Failure::new("BROKER", "INVALID_RESPONSE"))?;
+    // 주문 HTTP 대기 중에는 계좌 잠금을 잡지 않는다. 목록이 다른 조회로 이동해 있을 수 있어
+    // 제한 응답만 계좌 작업과 직렬화하고 원래 세션에서 캐시를 무효화한다.
+    if matches!(result, Err(broker::accounts::UNAVAILABLE)) {
+        return account_read(window, issued_at, move |read| read.reject_order(&owner)).await;
+    }
     auth_task(window, move |auth| {
+        if owner.strong_count() == 0 {
+            return Err(Failure::new("BROKER", "EXPIRED_TOKEN"));
+        }
         auth.session.market_access(issued_at)?;
         if let Err(e) = &result {
             if broker::connection_lost(*e) {

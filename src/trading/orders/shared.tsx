@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { orderAccounts } from '../../desktop'
 import { windowHidden, onVisibilityChange } from '../../visibility'
 import { accountLabel, type Account, type Draft, type Side } from './model'
@@ -7,11 +7,11 @@ import type { Cache } from './history'
 export type CardState = {
   account: string
   orderDay?: { local: string; value: string }
-  side: Side
+  sides: Map<string, Side>
   drafts: Map<string, Draft & { modified: boolean }>
   tab: '호가' | '주문' | '당일 내역'
 }
-export const newCard = (): CardState => ({ account: '', side: 'BUY', drafts: new Map(), tab: '호가' })
+export const newCard = (): CardState => ({ account: '', sides: new Map(), drafts: new Map(), tab: '호가' })
 export interface PanelProps {
   state: CardState
   save: (state: CardState) => void
@@ -29,6 +29,15 @@ export function useAccounts(issuedAt: number, preferred: string, { enabled = tru
   const [list, set] = useState<Account[]>()
   const [error, fail] = useState(false)
   const [attempt, retry] = useState(0)
+  const [blocked, block] = useState(false)
+  const rejected = useCallback((e: unknown) => {
+    const reason = (e as { reason?: string })?.reason
+    if (reason !== 'ACCOUNT_UNAVAILABLE' && reason !== 'ORDER_ACCOUNT') return false
+    block(true)
+    set(undefined)
+    retry((n) => n + 1)
+    return true
+  }, [])
   useLayoutEffect(() => {
     set(undefined)
     if (!enabled) return
@@ -48,16 +57,27 @@ export function useAccounts(issuedAt: number, preferred: string, { enabled = tru
   }, [issuedAt, enabled, attempt])
   // Rust가 계좌 순번순으로 전달한다. 화면용 이름이나 임시 참조로 정렬하지 않는다.
   const rows = useMemo(() => (review ? list?.filter((a) => a.orderable) : list), [list, review])
-  const selected =
-    rows?.find((a) => a.accountRef === preferred) ?? rows?.find((a) => a.orderable) ?? rows?.[0]
+  const selected = blocked
+    ? undefined
+    : (rows?.find((a) => a.accountRef === preferred) ?? rows?.find((a) => a.orderable) ?? rows?.[0])
   const unavailable = error
     ? '계좌를 다시 조회하세요.'
     : !rows
       ? '계좌 확인 중…'
-      : review
-        ? 'Open API 주문 가능 계좌가 없어요.'
-        : '조회 가능한 계좌가 없어요.'
-  return { rows, selected, error, unavailable, retry: () => retry((n) => n + 1) }
+      : blocked && rows.length
+        ? '계좌를 다시 선택하세요.'
+        : review
+          ? 'Open API 주문 가능 계좌가 없어요.'
+          : '조회 가능한 계좌가 없어요.'
+  return {
+    rows,
+    selected,
+    error,
+    unavailable,
+    rejected,
+    confirm: () => block(false),
+    retry: () => retry((n) => n + 1),
+  }
 }
 export function AccountSelect({
   accounts,
@@ -71,12 +91,15 @@ export function AccountSelect({
     <select
       aria-label="주문 계좌"
       value={accounts.selected?.accountRef ?? ''}
-      onChange={(e) => change(e.target.value)}
+      onChange={(e) => {
+        accounts.confirm()
+        change(e.target.value)
+      }}
       disabled={!accounts.rows?.length}
     >
       {!accounts.selected && (
         <option disabled value="">
-          {!accounts.rows ? '계좌 확인 중…' : '계좌 없음'}
+          {!accounts.rows ? '계좌 확인 중…' : accounts.rows.length ? '계좌 다시 선택' : '계좌 없음'}
         </option>
       )}
       {accounts.rows?.map((a) => (

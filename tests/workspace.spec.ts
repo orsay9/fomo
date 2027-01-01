@@ -1294,10 +1294,18 @@ test('UI-29 재진입 시 마지막 자료를 유지하고 즉시 조회한 뒤 
   await expect.poll(() => liveCount(p)).toBe(3)
 })
 
-test('UI-29 탭 전환 직후 늦은 실잔고 응답을 폐기한다', async ({ page: p }) => {
+test('UI-29 대기와 실제 시각의 글자 폭이 달라도 인증 버튼 위치가 유지된다', async ({ page: p }) => {
   await openLive(p, '?token-late')
   const auth = p.locator('.auth-button')
+  await expect(p.locator('.refresh small')).toContainText('‒‒')
   const waiting = (await auth.boundingBox())!
+  await button(p, '홈').click()
+  await expect(p.locator('.refresh small')).toHaveText(/\d\d:\d\d:\d\d KST/)
+  expect(Math.abs((await auth.boundingBox())!.x - waiting.x)).toBeLessThan(1)
+})
+
+test('UI-29 탭 전환 직후 늦은 실잔고 응답을 폐기한다', async ({ page: p }) => {
+  await openLive(p, '?token-late')
   await expect(p.getByRole('timer')).toHaveText('갱신 중')
   await expect.poll(() => liveCount(p)).toBe(1)
   await expect(p.locator('.balance-loading')).toBeVisible()
@@ -1308,7 +1316,6 @@ test('UI-29 탭 전환 직후 늦은 실잔고 응답을 폐기한다', async ({
   await button(p, '원화환산').click()
   await expect(button(p, '원화환산')).toHaveAttribute('aria-pressed', 'true')
   await button(p, '홈').click()
-  expect(Math.abs((await auth.boundingBox())!.x - waiting.x)).toBeLessThan(1)
   await p.evaluate(() => window.dispatchEvent(new Event('finish-live')))
   await expect(p.locator('.mock')).toHaveCount(0)
   await expect(p.locator('main')).not.toContainText(/000-0000-0002|000-00-000002/)
