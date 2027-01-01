@@ -219,3 +219,43 @@ fn a07_a10_history_yields_to_interactive_reads_across_windows() {
     assert_eq!(normalized("540.12000"), "540.12");
     assert_eq!(normalized("540.12001"), "540.12001");
 }
+
+#[test]
+fn official_warrant_warning_includes_last_trading_day() {
+    let warning = serde_json::from_value(json!({
+        "warning_type": "STOCK_WARRANTS", "end_date":"2026-12-24"
+    }))
+    .unwrap();
+    assert_eq!(
+        warning_text(warning),
+        "신주인수권증서 · 마지막 거래 가능일 2026-12-24"
+    );
+    let mut unsupported = sample("100", "1");
+    unsupported.symbol = "123456789".into();
+    assert!(unsupported.body().is_err());
+}
+
+#[test]
+fn inconsistent_history_is_kept_for_confirmation() {
+    let mut row: Record = decode(br#"{"result":{"order_id":"example","market":"KOSPI","symbol":"005930","ordered_at":"2026-12-23T01:15:11+09:00","side":"BUY","order_action":"NEW_ORDER","status":"FILLED","order_type":"LIMIT","order_quantity":3,"open_quantity":1}}"#).unwrap();
+    row.validate().unwrap();
+    row.check_status(Some(true));
+    assert!(row.uncertain);
+    row.open_quantity = Some(Decimal("0.00".into()));
+    row.check_status(None);
+    assert!(row.uncertain);
+    row.status = "PARTIAL_FILLED".into();
+    row.execution = Some(serde_json::from_str(r#"{"filled_at":"2026-12-23T01:16:00+09:00","filled_quantity":1,"filled_price":1,"filled_amount":1}"#).unwrap());
+    row.check_status(Some(false));
+    assert!(!row.uncertain);
+    row.check_status(Some(true));
+    assert!(row.uncertain);
+    for status in ["CANCELED", "EXPIRED", "FILLED"] {
+        row.status = status.into();
+        row.check_status(Some(false));
+        assert!(row.uncertain);
+    }
+    row.order_quantity = Decimal("1.00".into());
+    row.check_status(Some(false));
+    assert!(!row.uncertain);
+}

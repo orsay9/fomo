@@ -2,8 +2,9 @@ import { formatAccountNumber, num } from '../model'
 import { fixed, type Id } from '../quotes'
 
 export type Side = 'BUY' | 'SELL'
-export type Draft = { price: string; quantity: string; orderType: 'LIMIT' | 'MARKET' }
-export type Input = Id & Draft & { side: Side; securityType?: string }
+type OrderFields = { price: string; quantity: string; orderType: 'LIMIT' | 'MARKET' }
+export type Draft = OrderFields & { priceInvalid?: boolean; quantityInvalid?: boolean }
+export type Input = Id & OrderFields & { side: Side; securityType?: string }
 export type Account = { accountRef: string; name: string; accountNumber: string; orderable: boolean }
 export const accountLabel = (a: Account) => a.name + ' · ' + formatAccountNumber(a.accountNumber)
 export type Capacity = { data_at: string; buying_power?: string; sellable_quantity?: string }
@@ -25,6 +26,7 @@ type Fill = {
   tax?: string
 }
 export type Order = Id & {
+  uncertain?: boolean
   order_id: string
   original_order_id?: string
   order_action: string
@@ -47,6 +49,7 @@ export type Orders = { data_at: string; orders: Order[]; has_next: boolean; next
 export const emptyDraft = (): Draft => ({ orderType: 'LIMIT', price: '', quantity: '0' })
 export const sideName = (side: Side) => (side === 'BUY' ? '매수' : '매도')
 export const currency = (id: Pick<Id, 'market'>) => (id.market.startsWith('KOS') ? 'KRW' : 'USD')
+export const supportedCode = (id: Id) => currency(id) === 'USD' || /^\d{6}$/.test(id.symbol)
 export function format(value?: string | null, unit = '') {
   if (value == null) return '—'
   const [whole, fraction = ''] = value.split('.')

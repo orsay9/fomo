@@ -2070,7 +2070,8 @@ button.holding-row:hover {
   font-variant-numeric: tabular-nums;
 }
 .refresh small {
-  font-size: 11.5px;
+  font-family: ui-monospace, Menlo, 'DejaVu Sans Mono', monospace;
+  font-size: 11px;
   white-space: nowrap;
 }
 .refresh button[data-action] {
