@@ -79,6 +79,10 @@ function RefreshCountdown({ nextAt, intervalMs, busy }: Pick<Props, 'nextAt' | '
             <dd>{accountInterval / 1000}초</dd>
             <dt>대표 환율</dt>
             <dd>{accountInterval / 1000}초간 공유</dd>
+            <dt>당일 진행 중 주문</dt>
+            <dd>내역 탭에서 30초</dd>
+            <dt>기간별 주문내역</dt>
+            <dd>직접 새로고침</dd>
             <dt>일봉 차트</dt>
             <dd>첫 표시 · 과거 구간 탐색</dd>
             <dt>종목 목록</dt>
@@ -97,6 +101,7 @@ function RefreshCountdown({ nextAt, intervalMs, busy }: Pick<Props, 'nextAt' | '
 }
 
 interface Props {
+  draft?: (id: string) => boolean
   toolbar: HTMLElement | null
   navigation: ReturnType<typeof useTradingTabs>
   catalog: Directory
@@ -111,6 +116,7 @@ interface Props {
 }
 
 export function TradingHeader({
+  draft,
   toolbar,
   navigation,
   catalog,
@@ -195,6 +201,7 @@ export function TradingHeader({
           id: t.id,
           title: catalog[t.id].info.name,
           info: catalog[t.id].info.listing,
+          closeNote: draft?.(t.id) ? '작성 중인 주문 초안이 삭제됩니다.' : undefined,
         }))}
       />
     </>

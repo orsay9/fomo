@@ -40,7 +40,12 @@ function connect(allowIssue: unknown) {
     }
     if (!session || session.expiresAt <= Date.now()) {
       session = {
-        scope: location.search === '?token-trade' ? 'openapi:read openapi:trade' : 'openapi:read',
+        scope:
+          location.search === '?token-without-trade'
+            ? 'openapi:read'
+            : location.search === '?token-excess'
+              ? 'openapi:read openapi:trade extra'
+              : 'openapi:read openapi:trade',
         issuedAt: Date.now(),
         expiresAt:
           Date.now() +
@@ -121,6 +126,19 @@ mockIPC(
       session = null
       if (location.search === '?token-cleanup') return { ...keyStatus, traceCleanupFailed: true }
       return keyStatus
+    }
+    if (
+      command.startsWith('order_') ||
+      (location.search === '?token-order-demo' &&
+        ['market_read', 'account_snapshot', 'market_rates'].includes(command))
+    ) {
+      if (!session || args.issuedAt !== session.issuedAt) throw { reason: 'EXPIRED_TOKEN' }
+      const test = Reflect.get(window, 'onOrder')
+      const result = await test?.(command, args)
+      if (result !== undefined) return result
+      const { simulate } = await import('../src/demo')
+      const demoSession = simulate('credential_session', {}) as { session: TokenSession }
+      return simulate(command, { ...args, issuedAt: demoSession.session.issuedAt })
     }
     if (command === 'close_workspace_window') return
     if (command === 'account_traces' || command === 'account_trace_response') {
@@ -265,7 +283,30 @@ mockIPC(
     }
     if (command === 'workspace_restore') {
       if (location.search === '?token-newer') throw { code: 'UNSUPPORTED_VERSION' }
-      return JSON.parse(sessionStorage.getItem('tabs') ?? '[]')
+      const saved = sessionStorage.getItem('tabs')
+      if (saved) return JSON.parse(saved)
+      if (
+        location.search === '?gate' ||
+        location.search === '?token-fresh' ||
+        location.search === '?token-order-demo' ||
+        location.search === '?token-readonly'
+      )
+        return []
+      // 기존 시세·탭 회귀 시나리오는 종목을 열어 둔 사용자의 저장 화면에서 출발한다.
+      return [
+        {
+          moduleId: 'trading',
+          title: '주식 거래',
+          view: {
+            page: 'stock',
+            selected: 'KOSPI:005930',
+            stocks: [
+              { market: 'KOSPI', symbol: '005930', range: '3m' },
+              { market: 'NASDAQ', symbol: 'QQQ', range: '3m' },
+            ],
+          },
+        },
+      ]
     }
     if (command === 'workspace_save') {
       if (sessionStorage.getItem('delay-save')) {

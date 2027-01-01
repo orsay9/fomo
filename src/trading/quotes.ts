@@ -19,6 +19,8 @@ export type Level = { side: 'ASK' | 'BID'; price: string; quantity: string }
 export type Depth = { levels: Level[]; closing: boolean }
 export type DailyPage = { candles: Candle[]; nextKey: string | null }
 export type Stats = Record<'open' | 'high' | 'low' | 'volume' | 'value', string | null> & {
+  upperLimit?: string | null
+  lowerLimit?: string | null
   securityType?: string
   leverage?: string | null
 }

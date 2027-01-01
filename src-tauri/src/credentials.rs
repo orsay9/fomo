@@ -1,5 +1,5 @@
 use crate::broker::accounts::{erase_traces, TraceKey};
-use crate::broker::{self, ConnectRequest, Session, SessionInfo};
+use crate::broker::{self, orders, ConnectRequest, Session, SessionInfo};
 use crate::domain::{Failure, Result};
 use core_foundation::data::CFData;
 use security_framework::{
@@ -537,6 +537,90 @@ pub async fn credential_delete(window: WebviewWindow, revision: u64) -> Result<S
     keychain_task(window, Request::Delete { revision }).await
 }
 
+#[tauri::command]
+pub async fn order_accounts(
+    window: WebviewWindow,
+    issued_at: u64,
+) -> Result<Vec<broker::accounts::OrderAccount>> {
+    account_read(window, issued_at, |read| read.order_accounts()).await
+}
+
+async fn order_task(
+    window: WebviewWindow,
+    issued_at: u64,
+    account_ref: String,
+    review: bool,
+    run: impl FnOnce(orders::Access) -> Result<serde_json::Value> + Send + 'static,
+) -> Result<serde_json::Value> {
+    let access = account_read(window.clone(), issued_at, move |r| {
+        r.order_access(&account_ref, review)
+    })
+    .await?;
+    let result = tauri::async_runtime::spawn_blocking(move || run(access))
+        .await
+        .map_err(|_| Failure::new("BROKER", "INVALID_RESPONSE"))?;
+    auth_task(window, move |auth| {
+        auth.session.market_access(issued_at)?;
+        if let Err(e) = &result {
+            if broker::connection_lost(*e) {
+                auth.session.market_rejected(issued_at, *e)
+            }
+        }
+        result
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn order_capacity(
+    window: WebviewWindow,
+    issued_at: u64,
+    account_ref: String,
+    instrument: orders::Instrument,
+    side: orders::Side,
+) -> Result<serde_json::Value> {
+    order_task(window, issued_at, account_ref, true, move |a| {
+        a.capacity(instrument, side)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn order_check(
+    window: WebviewWindow,
+    issued_at: u64,
+    account_ref: String,
+    input: orders::Input,
+) -> Result<serde_json::Value> {
+    order_task(window, issued_at, account_ref, true, move |a| {
+        a.check(input)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn order_list(
+    window: WebviewWindow,
+    issued_at: u64,
+    account_ref: String,
+    query: orders::Query,
+) -> Result<serde_json::Value> {
+    order_task(window, issued_at, account_ref, false, move |a| {
+        a.list(query)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn order_detail(
+    window: WebviewWindow,
+    issued_at: u64,
+    account_ref: String,
+    order_id: String,
+) -> Result<serde_json::Value> {
+    order_task(window, issued_at, account_ref, false, move |a| {
+        a.detail(order_id)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,7 +922,7 @@ mod tests {
                     ("grant_type".into(), "client_credentials".into()),
                     ("client_id".into(), id.as_str().into()),
                     ("client_secret".into(), secret.as_str().into()),
-                    ("scope".into(), "openapi:read".into()),
+                    ("scope".into(), "openapi:read openapi:trade".into()),
                 ]));
             }
         }));

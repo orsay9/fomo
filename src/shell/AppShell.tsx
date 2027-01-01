@@ -12,6 +12,7 @@ import {
   type Ref,
 } from 'react'
 import {
+  demoMode,
   closeWorkspaceWindow,
   listenToMenu,
   restore,
@@ -47,7 +48,6 @@ export interface WorkspaceProps {
   workspaceId: string
   active: boolean
   toolbar: HTMLElement | null
-  first: boolean
   menuRef?: Ref<WorkspaceMenu>
   onStatus: (id: string, status: WorkspaceStatus) => void
   initialView?: ViewLocation
@@ -64,7 +64,6 @@ export interface WorkspaceModule {
 interface Tab extends Partial<WorkspaceStatus> {
   id: string
   title: string
-  first?: boolean
   module?: WorkspaceModule
   view?: ViewLocation
 }
@@ -140,7 +139,7 @@ function BackupPanel({ flush }: { flush: () => Promise<void> }) {
         <p role="alert">백업하지 못했어요. 설정 저장 상태와 디스크 공간을 확인해 주세요.</p>
       )}
       {result === 'done' && <p role="status">백업을 완료했어요.</p>}
-      <code>~/Library/Application Support/local.fomo.macos/backups/</code>
+      <code>~/Library/Application Support/local.fomo.macos{demoMode ? '.demo' : ''}/backups/</code>
     </div>
   )
 }
@@ -190,7 +189,7 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
         const module = modules.find((m) => m.id === record.moduleId)
         return module ? [{ ...makeTab(module), title: record.title, view: record.view ?? undefined }] : []
       })
-      const initial = loaded.length ? loaded : [{ ...makeTab(modules[0]), first: true }]
+      const initial = loaded.length ? loaded : [makeTab(modules[0])]
       setTabs((existing) => [...initial, ...existing])
       select((id) => id || initial[0].id)
       writes.restore(saved)
@@ -381,11 +380,10 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
                 : '설정을 저장할 수 없어 변경 사항은 현재 창에만 반영돼요.')}
         </div>
       )}
-      {tabs.map(({ id, module, view, first }) => (
+      {tabs.map(({ id, module, view }) => (
         <div key={id} className="workspace" hidden={id !== active}>
           {module ? (
             <module.View
-              first={!!first}
               toolbar={id === active ? toolbar : null}
               menuRef={id === active ? moduleMenu : undefined}
               onStatus={onStatus}
@@ -447,7 +445,9 @@ export function AppShell({ modules }: { modules: WorkspaceModule[] }) {
             증권사 연결
           </h3>
           <p>
-            앱을 열면 등록한 키로 자동 연결해요. 만료되면 주식 거래 상단의 인증에서 조회 연결을 눌러 주세요.
+            {demoMode
+              ? '데모는 합성 데이터를 사용합니다. 인증이나 증권사 연결이 필요하지 않습니다.'
+              : '앱을 열면 등록한 키로 자동 연결해요. 만료되면 주식 거래 상단의 인증에서 조회·거래 연결을 눌러 주세요.'}
           </p>
           <BackupPanel flush={flush} />
         </Modal>

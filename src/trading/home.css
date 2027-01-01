@@ -301,8 +301,24 @@
 .home-holdings .entry {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   font-weight: 650;
+}
+.home-holdings .open-holding {
+  margin-left: auto;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.home-holdings tr:is(.marked, .pinned) .open-holding {
+  color: var(--brand);
+  background: var(--panel);
+}
+.home-holdings .entry .open-holding:is(:hover, :focus-visible) {
+  color: var(--brand);
+  background: var(--selected);
 }
 .home-holdings .entry .instrument-label > span {
   white-space: nowrap;

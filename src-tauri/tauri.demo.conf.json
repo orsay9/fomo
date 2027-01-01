@@ -1,0 +1,8 @@
+{
+  "productName": "fomo Demo",
+  "identifier": "local.fomo.macos.demo",
+  "build": {
+    "beforeBuildCommand": "pnpm build:demo",
+    "frontendDist": "../dist-demo"
+  }
+}

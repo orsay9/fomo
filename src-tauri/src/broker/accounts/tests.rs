@@ -705,3 +705,65 @@ fn outstanding_read_stops_after_key_removal_and_preserves_new_session() {
     assert!(session.failure.is_none());
     assert_eq!(session.trace_version(), 0);
 }
+
+#[test]
+fn order_accounts_do_not_require_balances_and_reject_foreign_references() {
+    let (mut s, issued) = connected();
+    s.assets
+        .install_list(example(Query::List).unwrap())
+        .unwrap();
+    let mut read = s.start_accounts(issued).unwrap();
+    let accounts = read.order_accounts().unwrap();
+    assert_eq!(accounts.len(), 2);
+    let rows = serde_json::to_value(&accounts).unwrap();
+    assert_eq!(rows[0]["accountNumber"], "00000000001");
+    assert_eq!(rows[1]["accountNumber"], "000-0000-0002");
+    assert_eq!(rows[1]["name"], "주식계좌");
+    assert_ne!(accounts[0].account_ref, "00000000001");
+    assert!(read.order_access(&accounts[0].account_ref, true).is_err());
+    assert_eq!(
+        read.order_access(&accounts[0].account_ref, false)
+            .unwrap()
+            .sequence,
+        1
+    );
+    assert_eq!(
+        read.order_access(&accounts[1].account_ref, true)
+            .unwrap()
+            .sequence,
+        2
+    );
+    assert!(read.assets.previous.is_none());
+    s.finish_accounts(read, Ok(())).unwrap();
+    let (mut other, issued2) = connected();
+    other
+        .assets
+        .install_list(example(Query::List).unwrap())
+        .unwrap();
+    let mut other = other.start_accounts(issued2).unwrap();
+    assert!(other.order_access(&accounts[1].account_ref, true).is_err());
+    assert!(other.order_access(&accounts[0].account_ref, false).is_err());
+}
+
+#[test]
+fn order_accounts_keep_numeric_sequence_and_only_eligible_stock_accounts_can_review() {
+    let (mut session, issued) = connected();
+    session.assets.install_list(body(json!({"accounts":[
+        {"account_sequence":10,"account_type":"STOCK","account_number":"00000000001","is_openapi_orderable":true},
+        {"account_sequence":3,"account_type":"STOCK","account_number":"00000000002","is_openapi_orderable":false},
+        {"account_sequence":2,"account_type":"MONEY_TWO","account_number":"00000000003","is_openapi_orderable":true},
+        {"account_sequence":5,"account_type":"STOCK","account_number":"00000000004","is_openapi_orderable":true}
+    ]}))).unwrap();
+    let mut read = session.start_accounts(issued).unwrap();
+    let rows = read.order_accounts().unwrap();
+    let mut sequence = vec![];
+    for row in &rows {
+        let actual = read.order_access(&row.account_ref, false).unwrap().sequence;
+        assert_eq!(
+            read.order_access(&row.account_ref, true).is_ok(),
+            row.orderable
+        );
+        sequence.push((actual, row.orderable));
+    }
+    assert_eq!(sequence, [(2, false), (3, false), (5, true), (10, true)]);
+}

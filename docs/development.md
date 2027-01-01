@@ -8,6 +8,9 @@
 | --- | --- |
 | [src/shell](../src/shell/) | 창 안의 작업 공간, 설정, 앱 정보 |
 | [src/trading](../src/trading/) | 홈, 보유 자산, 관심 종목, 시세와 차트 |
+| [src/trading/orders](../src/trading/orders/) | 종목별 입력과 검토, 당일 내역, 기간 조회, 화면 복귀와 페이지 탐색 |
+| [src-tauri/src/broker/orders.rs](../src-tauri/src/broker/orders.rs) | 검증 본문, 가용값, 내역과 상세의 고정 요청, 공용 호출 간격 |
+| [src/demo.ts](../src/demo.ts) | 데모 전용 합성 시세와 계좌, 미접수 검토, 주문내역 |
 | [src/desktop.ts](../src/desktop.ts) | 화면에서 사용하는 Tauri 명령과 이벤트 |
 | [src-tauri/src](../src-tauri/src/) | macOS 창, 키체인, 증권사 통신, SQLite와 백업 |
 | [tests](../tests/) | 합성 응답과 WebKit·macOS 회귀 테스트 |
@@ -18,6 +21,7 @@
 
 ```sh
 pnpm exec playwright install webkit
+pnpm build
 pnpm test
 ./tests/scripts.sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml
@@ -29,7 +33,41 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo run --locked --manifest-path src-tauri/Cargo.toml --example window_lifecycle
 ```
 
+## v0.2.0 배포 후보 검증
+
+[작업 순서와 선행 이슈](orders.md#9-구현-순서와-완료-조건) · [인수 조건](orders.md#91-인수-테스트) · [첫 실행과 복원](specification.md#첫-실행과-복원) · [권한](orders.md#71-사용-권한)
+
+개발 중 화면은 [데모 실행 안내](../README.md#인증-없는-데모)에 따라 확인합니다. `pnpm demo`는 데모 기능과 전용 앱 식별자를 함께 설정합니다. 일반 앱과 데모의 출력 경로가 다르며 네이티브 중간 산출물을 공유하므로 순서대로 빌드합니다.
+
+```sh
+pnpm demo
+./scripts/release.sh
+(cd src-tauri/target/release/bundle/dmg && shasum -a 256 -c fomo-0.2.0-macos-arm64.dmg.sha256)
+```
+
+| 인수 조건 | 범위와 검증 방법 |
+| --- | --- |
+| A01~A05 | [WebKit](../tests/orders.spec.ts)에서 국내·미국, 두 창 크기와 두 테마, [기본 계좌 선택과 내역 자동 조회](orders.md#22-계좌와-초안), 전체 계좌번호 표시, 양쪽 10호가 스크롤, 방향별 1호가와 [수량 상한·미국 가격 경계](orders.md#23-가격수량비용), 창별 초안 격리를 확인합니다. [숫자 계약](../src-tauri/src/broker/orders/tests.rs)은 실제 JSON 숫자와 본문을 비교합니다. |
+| A06~A08 | [토큰 계약](../src-tauri/src/broker.rs)과 [인증 화면](../tests/workspace.spec.ts)에서 권한 누락·초과, 재발급 방지, 세션 교체와 만료를 확인합니다. 지연 응답 폐기와 [인증 잠금](#인증-잠금)은 합성 데이터로 검증합니다. |
+| A09~A11 | [페이지 입력 예시](examples/order-cases.json)로 날짜·커서·호출 상한과 재개를 검사합니다. 검색, 하단 스크롤, 빠른 키 이동, 429 대기를 확인합니다. |
+| A12~A15 표시 | [합성 기록](../tests/orders.spec.ts)으로 [당일 종목 범위와 목록 확인 실패](orders.md#4-당일-내역과-잔량-취소), [주문 유형별 가격](orders.md#주문-유형과-가격), 주문번호별 체결·잔량, 취소 확인 중과 거부, 직전 번호, 미국 주문일과 한국 접수 시각, 종목 왕복을 확인합니다. |
+| UI-49 | [홈 보유 종목 이동](specification.md#홈-보유-종목-이동)과 국가·종목 비중 선택을 [홈 테스트](../tests/dashboard.spec.ts)에서 확인합니다. |
+| UI-37 · A14 | [종목 표시명](specification.md#종목-표시명)을 [잔고·관심·탭·검색](../tests/workspace.spec.ts)과 [주문내역·상세·당일 내역](../tests/orders.spec.ts)에서 확인합니다. |
+| A18 · UI-43 | [최초 인증](../tests/market.spec.ts)과 [임시 저장소](../src-tauri/src/storage/upgrades.rs)로 신규 설치·v0.1.3 이전·백업 복구, 저장된 탭과 설정을 검사합니다. 주문 초안은 복원 대상에서 제외합니다. |
+
+[데모 빌드](../scripts/demo.sh)는 운영 API와 키체인 경로의 혼입을 검사합니다. [일반 빌드](../scripts/release.sh)는 데모 데이터 혼입, 앱 ID·버전·서명, 마운트한 DMG의 앱·리소스와 체크섬을 검사합니다. 두 앱은 `src-tauri/target/release/bundle/macos/`에 생성됩니다. 일반 앱을 열면 기존 인증 정보를 사용할 수 있습니다.
+
+### 2027-01-01 로컬 검증 결과
+
+- [#56](https://github.com/orsay9/fomo/issues/56)에서 WebKit 196개, Rust 기본 77개와 데모 구성 22개를 통과했습니다. Rust 기본 실행에서 제외된 다중 창 잠금과 로컬 HTTP 연결 만료 테스트도 별도로 통과했습니다. 위 표의 주문 검증 범위에는 A15의 **상태 표시**만 포함합니다.
+- 스크립트 경로 검사, Rust 포맷과 Clippy, 두 앱의 빌드·서명, 일반 앱의 DMG 마운트·리소스 대조·SHA-256 검사를 통과했습니다. 임시 저장소에서 신규 설치와 v0.1.3 설정 이전 및 복구를 확인했습니다.
+- macOS 데모를 실행해 홈과 종목 탭 0개, 보유 자산에서 종목으로 이동, 지정가 검토와 미접수 표시, 초안 폐기 후 홈 복귀를 확인했습니다. 데모 빌드의 화면 파일을 외부 통신이 차단된 WebKit에서도 열어 [네 자리 호가와 수량](images/orders/precision-020.png), 검토 금액과 당일 진행 중·완료 내역을 확인했습니다. 인증·시세·계좌·주문에 대한 네이티브 요청은 0건이었습니다.
+- 일반 앱은 기존 키로 연결을 시도할 수 있어 실행하지 않았습니다. 로그인 키체인·임시 키체인, 실제 토큰 발급·실계좌 API, 외부 브라우저 열기, Apple 공증 및 공개 배포는 검증에서 제외했습니다. [증권사 안내와 macOS 키체인 보관 방식의 차이](security.md#인증-정보의-이동)를 확인했습니다. 개인 Mac에 대한 별도 예외는 확인되지 않았습니다.
+- 취소 전송과 경합, 미확인 결과 대조, 복구 후 재전송 차단은 v0.3.0에서 검증합니다.
+
 ## v0.1.3 배포 전 실사용 테스트
+
+다음은 v0.1.3의 이전 검증 기록입니다. v0.2.0은 위 검증 절차를 따릅니다.
 
 [#47](https://github.com/orsay9/fomo/issues/47) · [인수 조건](specification.md#v013-조회-안정화와-회귀-검증) · [설정 백업과 복구](update.md#백업과-복구)
 

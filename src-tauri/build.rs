@@ -3,7 +3,9 @@ fn main() {
     if std::env::var("PROFILE").as_deref() == Ok("debug") {
         println!("cargo:rustc-cfg=fomo_debug_profile");
     }
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+    if std::env::var_os("CARGO_FEATURE_DEMO").is_none()
+        && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+    {
         println!("cargo:rerun-if-changed=src/token_password.m");
         cc::Build::new()
             .file("src/token_password.m")

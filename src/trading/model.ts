@@ -25,15 +25,16 @@ const regionByMarket = new Map([
 ])
 export function instrumentInfo({ market, symbol, name, securityType }: Instrument) {
   const region = regionByMarket.get(market) ?? market
+  const ticker = region === 'US' && securityType && securityType !== 'STOCK'
   return {
     key: stockKey({ market, symbol }),
     market,
     symbol,
-    name,
+    name: ticker ? symbol : name,
+    officialName: name,
     region,
     securityType,
-    tabTitle: region === 'US' && securityType !== 'STOCK' ? symbol : name,
-    listing: market + ' · ' + symbol,
+    listing: market + ' · ' + (ticker ? securityType : symbol),
   }
 }
 export type InstrumentInfo = ReturnType<typeof instrumentInfo>
@@ -41,13 +42,14 @@ export type NamedStock = { id: string; info: InstrumentInfo; alias?: string }
 export type Directory = Record<string, NamedStock>
 
 // 한 스냅샷의 여러 계좌가 같은 종목 정보를 공유한다. 시세와 잔고는 보관하지 않는다.
-export function instrumentDirectory() {
+export function instrumentDirectory(directory?: Directory) {
   const entries = new Map<string, InstrumentInfo>()
   return (stock: Instrument) => {
     const key = stockKey(stock)
     const existing = entries.get(key)
     if (existing) return existing
-    const info = instrumentInfo(stock)
+    const securityType = directory?.[key]?.info.securityType ?? stock.securityType
+    const info = instrumentInfo({ ...stock, securityType })
     entries.set(key, info)
     return info
   }
