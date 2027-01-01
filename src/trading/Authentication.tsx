@@ -10,10 +10,12 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  canRead,
+  demoMode,
   startConnection,
   credentialStatus,
   credentialSession,
-  connectReadOnly,
+  connectBroker,
   deleteCredentials,
   listenToCredentials,
   setCredentials,
@@ -26,12 +28,10 @@ import { useInstruments } from './Instruments'
 import { koreaDateTime, koreaTime } from './clock'
 
 function access(session: TokenSession | null) {
-  const scopes = session?.scope.split(' ') ?? []
-  if (scopes.includes('openapi:trade')) return 'trade'
-  return scopes.includes('openapi:read') ? 'read' : 'none'
+  return canRead(session) ? 'trade' : 'none'
 }
 
-const accessNames = { none: '토큰 미발급', read: '조회 전용', trade: '거래 권한' }
+const accessNames = { none: '토큰 미발급', trade: '조회 + 거래' }
 
 const warningTime = 10 * 60 * 1000
 const expired = { reason: 'EXPIRED_TOKEN' }
@@ -72,7 +72,7 @@ function useConnection() {
     }
   }, [sync])
 
-  const session = state?.registered ? state.session : null
+  const session = state?.registered && canRead(state.session) ? state.session : null
   const [toast, notify] = useState(0)
   const disconnected = useCallback(() => notify((n) => n + 1), [])
   useEffect(() => {
@@ -99,7 +99,7 @@ function useConnection() {
     return () => clearTimeout(timer)
   }, [session, sync])
 
-  const instruments = useInstruments(session?.scope === 'openapi:read' ? session.issuedAt : undefined)
+  const instruments = useInstruments(canRead(session) ? session?.issuedAt : undefined)
   return {
     instruments,
     toast,
@@ -124,7 +124,7 @@ export function useAuthentication() {
 export function TradingAuthentication({ children }: { children: ReactNode }) {
   const auth = useConnection()
   const { session, problem, warning, open, show, sync } = auth
-  const connected = session?.scope === 'openapi:read'
+  const connected = canRead(session)
   const [entered, allow] = useState(false)
   useEffect(() => {
     if (connected) allow(true)
@@ -133,7 +133,7 @@ export function TradingAuthentication({ children }: { children: ReactNode }) {
   const [dismissed, dismiss] = useState('')
   const alert = problem ? connectionMessage(problem) : ''
   const upcoming =
-    session && warning ? '조회 연결이 ' + koreaTime(session.expiresAt) + ' KST에 만료됩니다.' : ''
+    session && warning ? '조회·거래 연결이 ' + koreaTime(session.expiresAt) + ' KST에 만료됩니다.' : ''
   const message = alert || upcoming
   const id = message + ':' + (session?.issuedAt ?? '')
   useEffect(() => {
@@ -154,7 +154,20 @@ export function TradingAuthentication({ children }: { children: ReactNode }) {
           조회할 수 없습니다. 인증에서 다시 연결해 주세요.
         </aside>
       )}
-      {open || (required && auth.registered !== undefined) ? (
+      {demoMode && open ? (
+        <Modal className="auth" title="데모 권한 안내" close={() => show(false)}>
+          <dl className="token-details">
+            <dt>권한 예시</dt>
+            <dd data-access="trade">
+              조회 + 거래 <small>{session?.scope}</small>
+            </dd>
+          </dl>
+          <p className="auth-note" data-access="trade">
+            거래 권한은 주문내역 조회에 필요합니다. 데모는 키체인과 증권사에 연결하지 않으며 실제 토큰을
+            발급하지 않습니다.
+          </p>
+        </Modal>
+      ) : open || (required && auth.registered !== undefined) ? (
         <KeyDialog
           required={required}
           close={() => show(false)}
@@ -192,11 +205,11 @@ export function Authentication() {
       disabled={pending}
       aria-busy={pending}
       aria-haspopup="dialog"
-      title={pending ? '조회 연결 확인 중' : '인증 · ' + accessNames[level]}
+      title={pending ? '조회·거래 연결 확인 중' : '인증 · ' + accessNames[level]}
       onClick={() => show(true)}
     >
       <Icon name="key" size={16} />
-      인증
+      {demoMode ? '데모 인증' : '인증'}
     </button>
   )
 }
@@ -234,12 +247,12 @@ function TokenDetails({ session }: { session: TokenSession }) {
 export const connectionErrors: Record<string, string> = {
   KEYCHAIN_CHANGED: '다른 창에서 키가 변경되었습니다. 등록 상태를 다시 확인해 주세요.',
   INVALID_WINDOW: '이 화면에서는 인증 키를 관리할 수 없습니다. fomo 앱의 주식 거래에서 다시 열어 주세요.',
-  PASSWORD_REQUIRED: 'Mac 암호 확인을 완료하지 못했습니다. 조회 연결을 다시 시도해 주세요.',
+  PASSWORD_REQUIRED: 'Mac 암호 확인을 완료하지 못했습니다. 조회·거래 연결을 다시 시도해 주세요.',
   KEYCHAIN_ACCESS: '키체인 접근이 거절되었습니다. 잠금과 접근 권한을 확인해 주세요.',
   INVALID_CLIENT: '증권사에서 키를 확인하지 못했습니다. 키의 발급 상태를 확인해 주세요.',
   KEY_FORMAT: '저장된 키 형식을 확인할 수 없습니다. 두 값을 다시 등록해 주세요.',
   ACCOUNT_UNAVAILABLE: '계좌 상태가 변경되었습니다. 다시 조회해 주세요.',
-  INVALID_SCOPE: '조회 전용 권한을 확인할 수 없습니다. 카카오페이 앱에서 권한을 확인해 주세요.',
+  INVALID_SCOPE: '조회·거래 권한을 확인할 수 없습니다. 카카오페이 앱에서 권한을 확인해 주세요.',
   IP_NOT_ALLOWED: '허용되지 않은 IP입니다. 커넥트에서 현재 공인 IP 등록을 확인해 주세요.',
   REVOKED_TOKEN: '토큰이 무효화되었습니다. 다른 곳에서 재발급했거나 키 상태가 바뀌었는지 확인해 주세요.',
   EXPIRED_TOKEN: '토큰이 만료되었습니다. 다시 연결해 주세요.',
@@ -384,15 +397,15 @@ function KeyDialog({
           ) : (
             <div className="token-empty">
               <b>액세스 토큰 미발급</b>
-              <p>조회 전용 토큰을 발급하고 계좌 목록을 확인합니다.</p>
+              <p>조회·거래 권한을 한 토큰으로 요청합니다. 거래 권한은 주문내역 조회에 필요합니다.</p>
             </div>
           )}
           <button
             disabled={pending}
             className="return"
-            onClick={() => run(connectReadOnly(status.revision, !session))}
+            onClick={() => run(connectBroker(status.revision, !session))}
           >
-            {pending ? '연결 확인 중' : session ? '계좌 조회 다시 확인' : '조회 연결'}
+            {pending ? '연결 확인 중' : session ? '계좌 조회 다시 확인' : '조회·거래 연결'}
           </button>
           <div className="key-actions">
             <button disabled={pending} className="remove-key" onClick={() => show('delete')}>
@@ -406,11 +419,11 @@ function KeyDialog({
           </div>
         </>
       )}
-      <small className="auth-note">
+      <small className="auth-note" data-access={access(session)}>
         <Icon name="info" size={15} />
         {session
-          ? '보유 자산과 시세를 조회합니다. 실제 주문은 지원하지 않습니다.'
-          : '키를 저장하면 다음 실행부터 조회 전용으로 자동 연결합니다. 새 토큰을 발급하면 기존 토큰은 만료됩니다.'}
+          ? '거래 권한은 주문내역 조회에 사용합니다. 주문 검토는 접수되지 않으며 실제 매매·취소·환전은 지원하지 않습니다.'
+          : '키를 저장하면 다음 실행부터 조회·거래 권한으로 연결을 시도합니다. 새 토큰을 발급하면 기존 토큰은 만료됩니다.'}
       </small>
     </Modal>
   )

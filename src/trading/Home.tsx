@@ -14,7 +14,7 @@ import { PortfolioSummary } from './PortfolioSummary'
 import { countries, portion, regions, type Scope } from './allocation'
 import { sector } from './donut'
 import type { evaluate } from './live'
-import { compare, tint } from './model'
+import { compare, tint, type InstrumentInfo } from './model'
 import { fixedPages, terms } from './terms'
 
 type Portfolio = ReturnType<typeof evaluate>
@@ -97,7 +97,11 @@ function link(target: Target, { preview, select }: Linked) {
     onBlur: () => preview(),
     onClick: activate,
     onKeyDown: (event: KeyboardEvent) => {
-      if (event.currentTarget instanceof HTMLButtonElement || (event.key !== 'Enter' && event.key !== ' '))
+      if (
+        event.target !== event.currentTarget ||
+        event.currentTarget instanceof HTMLButtonElement ||
+        (event.key !== 'Enter' && event.key !== ' ')
+      )
         return
       event.preventDefault()
       const chart = event.currentTarget.closest('.home-grid')
@@ -219,7 +223,7 @@ function holdingWidths(stocks: Stock[]): Record<Column, string> {
     return `max(${minimum}px, ${digits}ch + ${padding}px)`
   }
   return {
-    name: '168px',
+    name: stocks.some((stock) => stock.status) ? '210px' : '186px',
     weight: '86px',
     quantity: width('quantity', 103),
     price: width('price', 110),
@@ -228,8 +232,9 @@ function holdingWidths(stocks: Stock[]): Record<Column, string> {
   }
 }
 
+type OpenHolding = { openStock: (info: InstrumentInfo) => void }
 function HoldingsTable(
-  props: Linked & Pick<HomeState, 'sort'> & { stocks: Stock[]; sortBy: (key: Column) => void },
+  props: Linked & OpenHolding & Pick<HomeState, 'sort'> & { stocks: Stock[]; sortBy: (key: Column) => void },
 ) {
   const {
     mix: { rows, scope },
@@ -302,6 +307,17 @@ function HoldingsTable(
                   <div className="entry">
                     <span className="marker" />
                     <InstrumentLabel info={r.info} layout="holding" status={r.status} />
+                    <button
+                      className="open-holding"
+                      aria-label={r.info.name + ' 종목 정보 열기'}
+                      title={r.info.name + ' 종목 정보 열기'}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        props.openStock(r.info)
+                      }}
+                    >
+                      <Icon name="chart" size={16} />
+                    </button>
                   </div>
                 </td>
                 <td>{r.weight}</td>
@@ -319,8 +335,8 @@ function HoldingsTable(
   )
 }
 
-type Props = HomeControls & Unit & { summary?: Portfolio; actions?: ReactNode }
-export function Home({ summary, state, change, actions, ...unit }: Props) {
+type Props = HomeControls & Unit & OpenHolding & { summary?: Portfolio; actions?: ReactNode }
+export function Home({ summary, state, change, actions, openStock, ...unit }: Props) {
   const { scope, sort } = state
   const mix = useMemo(() => summary && allocation(summary, scope), [summary, scope])
   const [hover, preview] = useState<Target>()
@@ -366,7 +382,13 @@ export function Home({ summary, state, change, actions, ...unit }: Props) {
         {linked && summary ? (
           <>
             <AllocationChart {...linked} />
-            <HoldingsTable {...linked} stocks={summary.holdings} sort={sort} sortBy={sortBy} />
+            <HoldingsTable
+              {...linked}
+              openStock={openStock}
+              stocks={summary.holdings}
+              sort={sort}
+              sortBy={sortBy}
+            />
           </>
         ) : (
           <div role="status" className="home-loading card">

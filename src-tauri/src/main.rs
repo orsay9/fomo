@@ -1,6 +1,6 @@
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "demo")))]
 mod broker;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "demo")))]
 mod credentials;
 mod domain;
 mod flush;
@@ -190,6 +190,12 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    assert_eq!(
+        context.config().identifier == "local.fomo.macos.demo",
+        cfg!(feature = "demo"),
+        "데모 기능과 앱 식별자를 함께 설정하세요"
+    );
     tauri::Builder::default()
         .on_window_event(windows::on_event)
         .menu(menu)
@@ -219,30 +225,40 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(target_os = "macos")]
             links::open_external_link,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::credential_status,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::credential_startup,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::credential_session,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::account_snapshot,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::instrument_catalog,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::market_read,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::market_rates,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::account_traces,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::account_trace_response,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::credential_connect,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::credential_set,
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
             credentials::credential_delete,
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
+            credentials::order_accounts,
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
+            credentials::order_capacity,
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
+            credentials::order_check,
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
+            credentials::order_list,
+            #[cfg(all(target_os = "macos", not(feature = "demo")))]
+            credentials::order_detail,
             close_workspace_window,
             workspace_restore,
             workspace_save,
@@ -253,7 +269,7 @@ fn main() {
             flush::settings_flushed,
             initial_display_mode
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("앱을 시작할 수 없습니다.")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]

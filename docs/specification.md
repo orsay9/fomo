@@ -1,6 +1,15 @@
 # 금융 계산과 데이터 처리 명세
 
-[v0.1.1](https://github.com/orsay9/fomo/milestone/1) · [v0.1.2](https://github.com/orsay9/fomo/milestone/2) · [v0.1.3](https://github.com/orsay9/fomo/milestone/3) · [테스트 실행 방법](development.md) · [백업과 복구 절차](update.md#백업과-복구)
+[v0.1.1](https://github.com/orsay9/fomo/milestone/1) · [v0.1.2](https://github.com/orsay9/fomo/milestone/2) · [v0.1.3](https://github.com/orsay9/fomo/milestone/3) · [v0.2.0](https://github.com/orsay9/fomo/milestone/4) · [v0.3.0](https://github.com/orsay9/fomo/milestone/5) · [테스트 실행 방법](development.md) · [백업과 복구 절차](update.md#백업과-복구)
+
+## 종목 표시명
+
+- 미국주식은 `STOCK`이면 기존 종목명을 쓴다. ETF·ETN·ETP·WTN·WARRANT 등 그 외 유형은 티커로 표시한다. 국내 종목명은 그대로 둔다. 종목 유형은 거래소와 코드가 모두 일치하는 종목 목록에서 확인한다. 유형 정보가 없을 때는 제공된 이름이나 코드를 사용한다.
+- 홈의 종목·비중, 보유 자산, 관심 종목, 검색 결과, 탭과 탭 관리, 종목·차트, 주문 검토와 내역, 접근성 이름과 이름순 정렬에 같은 규칙을 쓴다. 종목 검색과 주문내역 검색에서는 원래 이름으로도 찾을 수 있다. 저장·조회 키는 계속 거래소와 코드다.
+
+## 홈 보유 종목 이동
+
+홈 보유 자산의 각 종목 옆 차트 버튼을 클릭하거나 키보드로 실행하면 해당 종목 화면을 연다. 같은 거래소와 코드의 탭이 있으면 재사용한다. 여러 계좌가 합쳐진 행에서 임의로 계좌를 지정하지 않는다. 버튼 바깥의 행 선택은 기존 국가별 비중 탐색과 종목 고정을 유지한다. 홈으로 돌아와도 필터·정렬·고정 상태가 유지된다. 최소 창에서도 차트 버튼이 ‘마지막 종가’와 ‘평가 불가’ 표시를 가리지 않는다. [UI-49](../tests/dashboard.spec.ts)에서 확인한다.
 
 ## 평가손익과 수익률
 
@@ -120,3 +129,13 @@
 - [#45](https://github.com/orsay9/fomo/issues/45) · [작업 공간](../tests/workspace.spec.ts)과 [시세](../tests/market.spec.ts)의 합성 조회로 검색, 창과 탭 이동·닫기·복원, 단축키, 다크 모드, 차트, 관심 종목과 인증을 검증한 후 모의 화면을 정리한다.
 - [#46](https://github.com/orsay9/fomo/issues/46) · 제품 코드가 합성 계좌·주문 타입이나 모의 IPC에 의존하지 않는다. 호가는 가격과 잔량 모두 1/10,000 단위로 받아 조회만 제공한다. 기존 설정과 트레이스를 보존한다. 주문 관련 검토 사항은 [v0.2.0](https://github.com/orsay9/fomo/milestone/4)에서 관리한다.
 - [#47](https://github.com/orsay9/fomo/issues/47) · [검증 안내](development.md#확인-방법)에 따라 동일한 후보를 검증한다. 격리된 초기 설정과 v0.1.2에서의 탭·관심 종목·화면 모드 보존, 백업 복구를 확인하고 [배포 전 실사용 테스트](development.md#v013-배포-전-실사용-테스트)에서 실제 연결로 확인할 항목을 구분한다.
+
+## v0.2.0 주문 검토와 주문내역
+
+[릴리스 범위](orders.md#1-개발-순서와-제품-범위) · [기본 계좌와 주문창 선택 범위](orders.md#22-계좌와-초안) · [화면과 Rust 계약](orders.md#81-화면과-rust의-최소-계약) · [인수 테스트](orders.md#91-인수-테스트)
+
+v0.1.3의 호가 조회 전용 조건은 해당 버전에 적용한다. v0.2.0은 O1~O4와 인증 없는 격리 데모를 대상으로 A01~A14, A15의 표시 조건과 A18을 검증한다. [통합 권한 정책](orders.md#71-사용-권한)을 적용하고 신규·취소·환전 명령은 등록하지 않는다. A15의 전송 경합과 A16~A17은 v0.3.0 O5~O6에서 다룬다.
+
+### 첫 실행과 복원
+
+[#59](https://github.com/orsay9/fomo/issues/59) · 최초 키 등록 후와 저장된 화면이 없는 작업 공간은 종목 탭 없이 홈에서 시작한다. 일반 앱과 데모에 같은 기준을 적용한다. 저장된 화면이 있으면 사용자가 열었던 탭 순서·선택·차트 기간을 그대로 복원한다. 인증 키 변경은 저장된 화면을 지우지 않는다. [UI-43](../tests/market.spec.ts)과 [작업 공간 회귀 테스트](../tests/workspace.spec.ts)로 확인한다.

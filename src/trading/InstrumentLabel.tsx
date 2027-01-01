@@ -12,20 +12,20 @@ export function InstrumentLabel(props: Props) {
   if (props.layout === 'tab')
     return (
       <span className="tab-title" title={info.listing}>
-        {info.tabTitle}
+        {info.name}
       </span>
     )
   if (props.layout === 'inline')
     return (
       <>
         <b>{info.name}</b>
-        <small>{info.listing}</small>
+        <small>{info.name === info.symbol ? info.market : info.listing}</small>
       </>
     )
   const watch = props.layout === 'watch'
   return (
     <>
-      <b className="instrument-label" title={info.name}>
+      <b className="instrument-label" title={info.officialName}>
         <span className={watch ? 'watch-name' : undefined}>
           {info.name}
           <small>

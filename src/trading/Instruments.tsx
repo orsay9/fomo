@@ -193,7 +193,7 @@ export function InstrumentsButton({ data, disconnected }: { data: Instruments; d
             <Icon name="info" size={15} />
             {enabled
               ? '기준일은 거래소 현지 영업일이에요. 휴장일에는 바뀌지 않을 수 있어요.'
-              : '조회 연결 후 종목 목록을 갱신할 수 있어요.'}
+              : '조회·거래 연결 후 종목 목록을 갱신할 수 있어요.'}
           </small>
         </Modal>
       )}

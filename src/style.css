@@ -1,3 +1,4 @@
+@import "./trading/orders/orders.css";
 @import './trading/portfolio.css';
 @import './trading/home.css';
 
@@ -16,6 +17,7 @@
   --line: #e9edf3;
   --border: #dfe5ed;
   --brand: #385fba;
+  --trade: #a24407;
   --selected: #eaf1ff;
   --rise: #b22f4f;
   --fall: #245db1;
@@ -54,6 +56,7 @@
   --line: #2a3442;
   --border: #344051;
   --brand: #a0bbff;
+  --trade: #ffab63;
   --selected: #253755;
   --rise: #ff7388;
   --fall: #76acff;
@@ -728,7 +731,7 @@ select {
   font-weight: 550;
   padding: 6px 21px 6px 8px;
 }
-.book .level:disabled:hover {
+.book .level:hover {
   background: none;
 }
 .return,
@@ -2291,13 +2294,11 @@ footer [role='alert'] {
   background: color-mix(in srgb, currentColor 10%, var(--panel));
   border-radius: 8px;
 }
-.auth-button[data-access='read'],
-.token-details [data-access='read'] {
-  color: var(--brand);
-}
 .auth-button[data-access='trade'],
-.token-details [data-access='trade'] {
-  color: var(--rise);
+.token-details [data-access='trade'],
+.token-details [data-access='trade'] small,
+.auth .auth-note[data-access='trade'] {
+  color: var(--trade);
 }
 .auth-button:hover {
   background: color-mix(in srgb, currentColor 18%, var(--panel));

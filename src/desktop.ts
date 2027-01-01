@@ -1,6 +1,17 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke as nativeInvoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import type { RangeCode } from './trading/model'
+import type { Account, Capacity, Input, Order, Orders, Query, Review, Side } from './trading/orders/model'
+import type { Id } from './trading/quotes'
+
+export const tradingScope = 'openapi:read openapi:trade'
+export const demoMode = import.meta.env.MODE === 'demo'
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (import.meta.env.MODE === 'demo' && /^(credential_|order_|account_|market_|instrument_)/.test(command)) {
+    return import('./demo').then(({ simulate }) => simulate(command, args ?? {}) as T)
+  }
+  return nativeInvoke<T>(command, args)
+}
 
 export type Action = 'about' | 'settings' | 'new-tab' | 'close-tab' | 'refresh'
 export type Mode = 'light' | 'dark' | 'system'
@@ -84,7 +95,7 @@ export type Connection = {
 export const startConnection = () => invoke<void>('credential_startup')
 export const credentialSession = () => invoke<Connection>('credential_session')
 export const listenToCredentials = (handle: () => void) => listen('credential-changed', handle)
-export const connectReadOnly = (revision: number, allowIssue: boolean) =>
+export const connectBroker = (revision: number, allowIssue: boolean) =>
   invoke<CredentialStatus>('credential_connect', { revision, allowIssue })
 export const credentialStatus = () => invoke<CredentialStatus>('credential_status')
 export const setCredentials = (clientId: string, clientSecret: string, status: CredentialStatus) =>
@@ -108,3 +119,14 @@ export const marketRead = <K extends keyof Reads>(
 
 export const marketRates = (issuedAt: number) =>
   invoke<import('./trading/quotes').MarketRates>('market_rates', { issuedAt })
+
+export const canRead = (session: TokenSession | null) => session?.scope === tradingScope
+export const orderAccounts = (issuedAt: number) => invoke<Account[]>('order_accounts', { issuedAt })
+export const orderCapacity = (issuedAt: number, accountRef: string, instrument: Id, side: Side) =>
+  invoke<Capacity>('order_capacity', { issuedAt, accountRef, instrument, side })
+export const checkOrder = (issuedAt: number, accountRef: string, input: Input) =>
+  invoke<Review>('order_check', { issuedAt, accountRef, input })
+export const listOrders = (issuedAt: number, accountRef: string, query: Query) =>
+  invoke<Orders>('order_list', { issuedAt, accountRef, query })
+export const orderDetail = (issuedAt: number, accountRef: string, orderId: string) =>
+  invoke<Order>('order_detail', { issuedAt, accountRef, orderId })

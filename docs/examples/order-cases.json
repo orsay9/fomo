@@ -1,0 +1,408 @@
+{
+  "formatVersion": 1,
+  "usage": "합성 테스트의 입력과 기대값. 브로커 전체 응답·사용자 계좌·제품 런타임 데이터가 아니다. 금액과 수량은 십진 문자열이며 wireBody만 실제 JSON 숫자다.",
+  "asOf": "2026-12-23",
+  "checks": [
+    {
+      "id": "A03-KR",
+      "displayPrice": "82,600원",
+      "quoteFixed4": "826000000",
+      "direction": "BUY",
+      "quantity": "3",
+      "wireBody": {
+        "symbol": "005930",
+        "market": "KOSPI",
+        "side": "BUY",
+        "order_type": "LIMIT",
+        "quantity": 3,
+        "price": 82600
+      },
+      "expected": {
+        "currency": "KRW",
+        "expected_order_amount": "247800",
+        "buying_power": "4956000",
+        "referenceShares": "60",
+        "createdOrders": 0
+      }
+    },
+    {
+      "id": "A03-US",
+      "displayPrice": "$540.12",
+      "quoteFixed4": "5401200",
+      "direction": "SELL",
+      "quantity": "2",
+      "wireBody": {
+        "symbol": "QQQ",
+        "market": "NASDAQ",
+        "side": "SELL",
+        "order_type": "LIMIT",
+        "quantity": 2,
+        "price": 540.12
+      },
+      "expected": {
+        "currency": "USD",
+        "expected_order_amount": "1080.24",
+        "sellable_quantity": "5",
+        "createdOrders": 0
+      }
+    },
+    {
+      "id": "A03-precise",
+      "displayPrice": "$0.3215",
+      "quoteFixed4": "3215",
+      "depthQuantity": "25.5",
+      "wireBody": {
+        "symbol": "QQQ",
+        "market": "NASDAQ",
+        "side": "BUY",
+        "order_type": "LIMIT",
+        "quantity": 4,
+        "price": 0.3215
+      },
+      "expected": {
+        "expected_order_amount": "1.2860",
+        "autoFill": true,
+        "autoRound": false,
+        "copyDepthQuantity": false,
+        "checkCallsOnSelection": 0,
+        "createdOrders": 0
+      }
+    },
+    {
+      "id": "A04-market",
+      "stage": 2,
+      "wireBody": {
+        "symbol": "QQQ",
+        "market": "NASDAQ",
+        "side": "BUY",
+        "order_type": "MARKET",
+        "quantity": 1,
+        "price": 0
+      },
+      "expected": {
+        "priceInputEnabled": false,
+        "createdOrders": 0
+      }
+    },
+    {
+      "id": "A04-invalid",
+      "inputQuantities": [
+        "0",
+        "-1",
+        "1.2",
+        "1e3",
+        "99999999999999999999999999999999999999999999999999999999"
+      ],
+      "expected": {
+        "checkCalls": 0,
+        "createdOrders": 0
+      }
+    }
+  ],
+  "paging": [
+    {
+      "id": "A09-sparse",
+      "mode": "recent",
+      "closedPages": [
+        {
+          "window": 0,
+          "rows": 0,
+          "has_next": false
+        },
+        {
+          "window": 1,
+          "rows": 0,
+          "has_next": false
+        },
+        {
+          "window": 2,
+          "rows": 12,
+          "has_next": false
+        }
+      ],
+      "expected": {
+        "closedCalls": 3,
+        "rows": 12
+      }
+    },
+    {
+      "id": "A09-bounded",
+      "mode": "recent",
+      "closedPages": [
+        {
+          "window": 0,
+          "rows": 0,
+          "has_next": false
+        },
+        {
+          "window": 1,
+          "rows": 0,
+          "has_next": false
+        },
+        {
+          "window": 2,
+          "rows": 0,
+          "has_next": false
+        },
+        {
+          "window": 3,
+          "rows": 0,
+          "has_next": false
+        }
+      ],
+      "expected": {
+        "closedCallsBeforeUserAction": 3,
+        "firstUnqueriedWindow": 3,
+        "showFindOlder": true
+      }
+    },
+    {
+      "id": "A09-fixed",
+      "mode": "fixed90",
+      "closedPages": [
+        {
+          "window": 0,
+          "rows": 0,
+          "has_next": false
+        }
+      ],
+      "expected": {
+        "closedCalls": 1,
+        "rows": 0
+      }
+    },
+    {
+      "id": "A10-short",
+      "mode": "recent",
+      "closedPages": [
+        {
+          "window": 0,
+          "rows": 3,
+          "has_next": true,
+          "next_cursor": "opaque-A"
+        },
+        {
+          "window": 0,
+          "cursor": "opaque-A",
+          "rows": 10,
+          "has_next": false
+        }
+      ],
+      "expected": {
+        "closedCalls": 2,
+        "rows": 13
+      }
+    },
+    {
+      "id": "A10-loop",
+      "mode": "recent",
+      "closedPages": [
+        {
+          "window": 0,
+          "rows": 1,
+          "has_next": true,
+          "next_cursor": "opaque-A"
+        },
+        {
+          "window": 0,
+          "cursor": "opaque-A",
+          "rows": 1,
+          "duplicateOfPrevious": true,
+          "has_next": true,
+          "next_cursor": "opaque-A"
+        }
+      ],
+      "expected": {
+        "closedCalls": 2,
+        "rows": 1,
+        "stopWithRecoverableError": true
+      }
+    },
+    {
+      "id": "A11-many",
+      "mode": "recent",
+      "closedPages": [
+        {
+          "window": 0,
+          "rows": 20,
+          "has_next": true,
+          "next_cursor": "opaque-B"
+        }
+      ],
+      "expected": {
+        "closedCallsBeforeScroll": 1,
+        "rows": 20
+      }
+    }
+  ],
+  "historyTypes": [
+    {"order_type": "LIMIT", "name": "지정가", "order_price": "82600", "display": "82,600원"},
+    {"order_type": "MARKET", "name": "시장가", "order_price": "87900", "display": "—"},
+    {"order_type": "MIDPOINT", "name": "중간가", "order_price": "82250", "display": "—"},
+    {"order_type": "OPTIMAL", "name": "최적가", "order_price": "82500", "display": "—"},
+    {"order_type": "CONDITIONAL_LIMIT", "name": "조건부지정가", "order_price": "80000", "display": "80,000원"},
+    {"order_type": "PRE_HOURS_CLOSE", "name": "장전 시간외 종가", "order_price": "81200", "display": "—"},
+    {"order_type": "AFTER_HOURS_CLOSE", "name": "장후 시간외 종가", "order_price": "82200", "display": "—"},
+    {"order_type": "AFTER_HOURS_SINGLE", "name": "시간외 단일가", "order_price": "82500", "display": "82,500원"},
+    {"order_type": "LOC", "name": "LOC", "order_price": "540.12", "display": "$540.12"},
+    {"order_type": "MOC", "name": "MOC", "order_price": "540.12", "display": "—"},
+    {"order_type": "UNKNOWN", "name": "기타", "order_price": null, "display": "—"},
+    {"order_type": "FUTURE_TYPE", "name": "FUTURE_TYPE", "order_price": "0", "display": "—"}
+  ],
+  "records": {
+    "id": "A12",
+    "symbol": "005930",
+    "market": "KOSPI",
+    "side": "BUY",
+    "keyMeaning": "가독성을 위해 A~D로 줄인 주문번호다. 정렬은 접수 시각 역순이다.",
+    "rows": [
+      {
+        "order_id": "D",
+        "original_order_id": "B",
+        "order_action": "CANCEL",
+        "scope": "CLOSED",
+        "status": "CANCELED",
+        "ordered_at": "2026-12-23T09:09:04.000+09:00",
+        "order_price": "0",
+        "order_quantity": "20"
+      },
+      {
+        "order_id": "C",
+        "original_order_id": "A",
+        "order_action": "REPLACE",
+        "scope": "OPEN",
+        "status": "NEW",
+        "ordered_at": "2026-12-23T09:08:32.000+09:00",
+        "order_price": "82200",
+        "order_quantity": "10",
+        "open_quantity": "10"
+      },
+      {
+        "order_id": "B",
+        "original_order_id": "A",
+        "order_action": "REPLACE",
+        "scope": "CLOSED",
+        "status": "PARTIAL_FILLED",
+        "ordered_at": "2026-12-23T09:07:21.000+09:00",
+        "order_price": "82100",
+        "order_quantity": "30",
+        "open_quantity": "0",
+        "execution": {
+          "filled_quantity": "10",
+          "filled_price": "82100",
+          "filled_amount": "821000",
+          "fee": "123",
+          "tax": "0"
+        }
+      },
+      {
+        "order_id": "A",
+        "order_action": "NEW_ORDER",
+        "scope": "OPEN",
+        "status": "PARTIAL_FILLED",
+        "ordered_at": "2026-12-23T09:05:11.000+09:00",
+        "order_price": "82000",
+        "order_quantity": "100",
+        "open_quantity": "40",
+        "execution": {
+          "filled_quantity": "20",
+          "filled_price": "82000",
+          "filled_amount": "1640000"
+        }
+      }
+    ],
+    "details": {
+      "B": {
+        "executions": [
+          {
+            "filled_at": "2026-12-23T09:08:10.000+09:00",
+            "filled_price": "82100",
+            "filled_quantity": "6",
+            "destination": "KRX",
+            "fee": "74",
+            "tax": "0"
+          },
+          {
+            "filled_at": "2026-12-23T09:07:36.000+09:00",
+            "filled_price": "82100",
+            "filled_quantity": "4",
+            "destination": "NXT",
+            "fee": "49",
+            "tax": "0"
+          }
+        ]
+      }
+    },
+    "expected": {
+      "displayOrder": [
+        "D",
+        "C",
+        "B",
+        "A"
+      ],
+      "cancellableOnEligibleAccount": [
+        "C",
+        "A"
+      ],
+      "filledOnly": [
+        "B",
+        "A"
+      ],
+      "previousForD": "B",
+      "BLabel": "부분 체결 · 종료",
+      "DLabel": "취소 요청 수량 20주",
+      "deriveActualCanceled": false
+    }
+  },
+  "others": [
+    {
+      "id": "A13-close",
+      "before": {
+        "status": "PARTIAL_FILLED",
+        "open_quantity": "7"
+      },
+      "after": {
+        "scope": "CLOSED",
+        "status": "PARTIAL_FILLED",
+        "open_quantity": "0"
+      },
+      "expected": {
+        "label": "부분 체결 · 종료",
+        "synthesizeCancellation": false
+      }
+    },
+    {
+      "id": "A14-US",
+      "order_id": "US-20261222-000-0000000005",
+      "ordered_at": "2026-12-23T01:15:11.000+09:00",
+      "expected": {
+        "orderDate": "2026-12-22"
+      }
+    },
+    {
+      "id": "A15-race",
+      "reviewedOpen": "7",
+      "freshOpen": "5",
+      "expected": {
+        "cancelCallsBeforeReconfirm": 0
+      }
+    },
+    {
+      "id": "A16-duplicate",
+      "sameIntentConfirmCount": 2,
+      "expected": {
+        "mockPostCount": 1
+      }
+    },
+    {
+      "id": "A17-timeout",
+      "mockWrite": "TIMEOUT_AFTER_SEND",
+      "firstRead": [],
+      "expected": {
+        "automaticResends": 0,
+        "label": "접수 확인 중",
+        "restoreUnresolved": true
+      }
+    }
+  ]
+}

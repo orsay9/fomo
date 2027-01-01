@@ -49,7 +49,7 @@ bool fomo_confirm_token_password(void) {
         __block bool approved = false;
         [context evaluateAccessControl:rule
                              operation:LAAccessControlOperationUseItem
-                       localizedReason:@"카카오페이증권 조회 전용 토큰 발급"
+                       localizedReason:@"카카오페이증권 조회·거래 권한 토큰 발급 (주문 검토 및 내역 조회용)"
                                  reply:^(BOOL success, NSError *error) {
             approved = success && error == nil;
             dispatch_semaphore_signal(done);

@@ -1,15 +1,24 @@
-import { useMemo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  useMemo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import { Icon } from '../shell/Controls'
 import { tint, type NamedStock } from './model'
 import { terms } from './terms'
 import { amount, quoteText } from './quotes'
+import { priceFromQuote } from './orders/model'
 import { InstrumentLabel } from './InstrumentLabel'
 
 const normalized = (s: string) => s.replace(/\s+/g, '').toUpperCase()
 export function searchIndex(items: NamedStock[]) {
   const index = items.map((item) => ({
     item,
-    fields: [item.info.symbol, item.info.name, item.alias ?? ''].map(normalized),
+    fields: [item.info.symbol, item.info.officialName, item.alias ?? ''].map(normalized),
   }))
   return (query: string) => {
     const q = normalized(query)
@@ -135,38 +144,81 @@ export function Search({ items, go }: { items: NamedStock[]; go: (id: string) =>
   )
 }
 
-interface BookData {
+export interface BookData {
   us: boolean
   price?: bigint
   change?: bigint
   book?: { side: 'ASK' | 'BID'; price: bigint; size: bigint }[]
 }
 
-export function Book({ s, empty, updated }: { s: BookData; empty: ReactNode; updated?: string }) {
+export function Book({
+  s,
+  empty,
+  updated,
+  compact,
+  choose,
+}: {
+  s: BookData
+  empty: ReactNode
+  updated?: string
+  compact: boolean
+  choose: (n: bigint) => void
+}) {
   const format = (n: bigint, suffix = true) => quoteText(n, s.us, 'price', suffix)
   const base = s.price !== undefined && s.change !== undefined ? s.price - s.change : undefined
   const asks = s.book?.filter((l) => l.side === 'ASK').slice(-10) ?? []
   const bids = s.book?.filter((l) => l.side === 'BID').slice(0, 10) ?? []
   const levels = [...asks, ...bids]
+  const half = compact ? 3 : 10
+  const above = Math.max(half, asks.length)
+  const rows = above + Math.max(half, bids.length)
+  const viewport = useRef<HTMLDivElement>(null)
+  const distance = useRef(0)
+  // 최우선 매도·매수 사이를 기준으로 스크롤한다. 가격·잔량이 바뀌어도 위치를 유지한다.
+  useLayoutEffect(() => {
+    const element = viewport.current!
+    if (!compact || !levels.length) {
+      distance.current = 0
+      element.scrollTop = 0
+      return
+    }
+    const center = above - half
+    const place = () => {
+      element.scrollTop = ((center + distance.current) * element.clientHeight) / (2 * half)
+    }
+    const remember = () => {
+      if (element.clientHeight)
+        distance.current = (element.scrollTop * 2 * half) / element.clientHeight - center
+    }
+    place()
+    element.addEventListener('scroll', remember)
+    const observer = new ResizeObserver(place)
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+      element.removeEventListener('scroll', remember)
+    }
+  }, [compact, above, half, !!levels.length])
   const max = levels.reduce((m, l) => (l.size > m ? l.size : m), 1n)
   const sum = (rows: typeof asks) => (!levels.length ? '—' : amount(rows.reduce((v, l) => v + l.size, 0n)))
   return (
-    <section className="book" aria-label="호가">
-      <div className="row panel-head">
-        <h2>
-          <Icon name="book" />
-          호가
-        </h2>
-        <small title={updated}>잔량 (주)</small>
-      </div>
-      <div className="book-row book-label">
+    <>
+      <div className="book-row book-label" title={updated}>
         <span>매도 잔량</span>
-        <span>가격 ({s.us ? 'USD' : '원'})</span>
+        <span>
+          가격 ({s.us ? 'USD' : '원'})
+          {compact && rows > 6 && <span title="스크롤해서 최대 10호가 보기"> ↕</span>}
+        </span>
         <span>매수 잔량</span>
       </div>
-      <div className="levels">
+      <div
+        ref={viewport}
+        className="levels"
+        style={compact ? { gridTemplateRows: `repeat(${rows}, calc(100% / 6))` } : undefined}
+      >
         {levels.map((l, index) => {
           const ask = l.side === 'ASK'
+          const selectable = priceFromQuote(l.price, s.us) !== undefined
           const bar = (
             <span
               className="depth"
@@ -179,8 +231,14 @@ export function Book({ s, empty, updated }: { s: BookData; empty: ReactNode; upd
             <button
               key={l.side + l.price}
               className={'book-row level ' + (ask ? 'ask' : 'bid') + (s.price === l.price ? ' last' : '')}
-              style={{ gridRowStart: 11 - asks.length + index }}
-              disabled
+              style={{ gridRowStart: above + 1 - asks.length + index }}
+              disabled={!selectable}
+              title={
+                !selectable
+                  ? '주문 단위와 달라 자동 입력할 수 없어요. 가격을 직접 입력하세요.'
+                  : '지정가로 입력'
+              }
+              onClick={() => choose(l.price)}
               aria-label={
                 (ask ? '매도' : '매수') + ' 호가 ' + format(l.price) + ', 잔량 ' + amount(l.size) + '주'
               }
@@ -195,11 +253,13 @@ export function Book({ s, empty, updated }: { s: BookData; empty: ReactNode; upd
         })}
         {!levels.length && empty}
       </div>
-      <div className="book-row book-total">
-        <b className="down">{sum(asks)}</b>
-        <small>잔량 합계</small>
-        <b className="up">{sum(bids)}</b>
-      </div>
-    </section>
+      {!compact && (
+        <div className="book-row book-total">
+          <b className="down">{sum(asks)}</b>
+          <small>잔량 합계</small>
+          <b className="up">{sum(bids)}</b>
+        </div>
+      )}
+    </>
   )
 }

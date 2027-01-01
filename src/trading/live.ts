@@ -6,6 +6,7 @@ import {
   num,
   round,
   stockMoney,
+  type Directory,
   type Instrument,
   type Sort,
   type StockField,
@@ -57,7 +58,7 @@ export interface LiveSnapshot {
 }
 
 // 수량과 평균 단가를 곱한 결과까지 정확히 담을 수 있는 공통 정수 단위를 사용한다.
-export function evaluate(view: LiveSnapshot, converted: boolean) {
+export function evaluate(view: LiveSnapshot, converted: boolean, directory?: Directory) {
   let digits = 4
   const places = (value: string | null) => value?.split('.')[1]?.length ?? 0
   function measure(...values: (string | null)[]) {
@@ -118,7 +119,7 @@ export function evaluate(view: LiveSnapshot, converted: boolean) {
     }
   }
   let unpriced = 0
-  const identify = instrumentDirectory()
+  const identify = instrumentDirectory(directory)
   const accounts = view.accounts.map((account) => {
     const provider = hasAppliedRate(account) ? account : reference
     const fx = provider?.sellRate ? read(provider.sellRate) : base

@@ -15,7 +15,7 @@ import { Home, type HomeControls } from './Home'
 
 export const liveDefaults = { sorts: {} as Record<string, Sort> }
 interface Props extends Unit {
-  openStock: (info: InstrumentInfo) => void
+  openStock: (info: InstrumentInfo, account?: string) => void
   view: LiveSnapshot
   summary: ReturnType<typeof evaluate>
   state: typeof liveDefaults
@@ -25,13 +25,14 @@ interface Props extends Unit {
 type LivePageProps = Omit<Props, 'view' | 'summary'> & {
   live: ReturnType<typeof useLiveAccounts>
   home?: HomeControls
+  openHistory: () => void
 }
 
-export function LiveBalancePage({ live, home, ...props }: LivePageProps) {
+export function LiveBalancePage({ live, home, openHistory, ...props }: LivePageProps) {
   const auth = useAuthentication()
   const summary = useMemo(
-    () => live.view && evaluate(live.view, props.converted),
-    [live.view, props.converted],
+    () => live.view && evaluate(live.view, props.converted, auth.instruments.directory),
+    [live.view, props.converted, auth.instruments.directory],
   )
   if (!live.enabled && auth.registered !== undefined)
     return (
@@ -64,7 +65,22 @@ export function LiveBalancePage({ live, home, ...props }: LivePageProps) {
         <h1>조회 가능한 계좌가 없습니다</h1>
       </div>
     )
-  if (home) return <Home {...home} summary={summary} converted={props.converted} toggle={props.toggle} />
+  if (home)
+    return (
+      <Home
+        {...home}
+        openStock={props.openStock}
+        actions={
+          <button className="history-link" onClick={openHistory}>
+            <Icon name="history" size={16} />
+            주문내역
+          </button>
+        }
+        summary={summary}
+        converted={props.converted}
+        toggle={props.toggle}
+      />
+    )
   if (live.view && summary) return <LiveBalances view={live.view} summary={summary} {...props} />
   return <LoadingBalances connecting={!live.enabled} count={auth.session?.accountCount ?? null} {...props} />
 }
@@ -105,7 +121,7 @@ function LoadingBalances({
       toggle={toggle}
       rates={
         <span role="status" className="balance-loading">
-          {connecting ? '조회 연결 확인 중' : '잔고와 환율을 불러오고 있어요'}
+          {connecting ? '조회·거래 연결 확인 중' : '잔고와 환율을 불러오고 있어요'}
         </span>
       }
     >
@@ -172,7 +188,11 @@ function LiveBalances({ view, summary, state, change, openStock, ...unit }: Prop
                 </div>
                 {sorted(sort).map((r) => (
                   <div className="holding-row" key={r.info.key}>
-                    <button className="holding-link" data-action="holding" onClick={() => openStock(r.info)}>
+                    <button
+                      className="holding-link"
+                      data-action="holding"
+                      onClick={() => openStock(r.info, key)}
+                    >
                       <InstrumentLabel info={r.info} layout="holding" status={r.status} />
                     </button>
                     <span>{r.quantity}</span>
