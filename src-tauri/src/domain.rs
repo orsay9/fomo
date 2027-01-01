@@ -1,3 +1,4 @@
+#[cfg(not(feature = "demo"))]
 pub mod exchange;
 
 use serde::Serialize;
@@ -19,14 +20,16 @@ impl Failure {
 
 pub type Result<T> = std::result::Result<T, Failure>;
 
-fn whole_number(text: &str) -> Option<i128> {
+#[cfg(not(feature = "demo"))]
+pub(crate) fn whole_number(text: &str) -> Option<i128> {
     if text.is_empty() || text.len() > 12 || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     text.parse().ok()
 }
 
-fn scaled(text: &str, digits: usize) -> Option<i128> {
+#[cfg(not(feature = "demo"))]
+pub(crate) fn scaled(text: &str, digits: usize) -> Option<i128> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     if fraction.len() > digits
         || text.ends_with('.')
@@ -40,7 +43,8 @@ fn scaled(text: &str, digits: usize) -> Option<i128> {
     )
 }
 
-fn hundredths(text: &str) -> Option<i128> {
+#[cfg(not(feature = "demo"))]
+pub(crate) fn hundredths(text: &str) -> Option<i128> {
     scaled(text, 2)
 }
 

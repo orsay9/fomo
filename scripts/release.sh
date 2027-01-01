@@ -29,7 +29,7 @@ plist="$app/Contents/Info.plist"
 [[ $(plutil -extract LSMinimumSystemVersion raw "$plist") == 14.0 ]]
 [[ $(lipo -archs "$app/Contents/MacOS/fomo") == arm64 ]]
 if LC_ALL=C grep -aFq "$HOME/" "$app/Contents/MacOS/fomo" ||
-   LC_ALL=C grep -aEq 'workspace_snapshot|mock_traces|market_watch|market_chart|demo-01' dist/assets/*.js; then
+   LC_ALL=C grep -aEq 'workspace_snapshot|mock_traces|market_watch|market_chart|demo-01|FOMO_SYNTHETIC_ONLY' dist/assets/*.js; then
     echo "개발 경로나 모의 명령이 남아 있습니다." >&2
     exit 1
 fi

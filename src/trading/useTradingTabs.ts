@@ -22,16 +22,7 @@ function makeTab(s: NamedStock, range: Range = '3개월'): StockTab {
     range,
   }
 }
-function initial(view: ViewLocation | undefined, first: boolean) {
-  if (!view && first)
-    view = {
-      page: 'stock',
-      selected: 'KOSPI:005930',
-      stocks: [
-        { market: 'KOSPI', symbol: '005930', range: '3m' },
-        { market: 'NASDAQ', symbol: 'QQQ', range: '3m' },
-      ],
-    }
+function initial(view: ViewLocation | undefined) {
   if (!view) return { page: 'home', tabs: [] as StockTab[] }
   const tabs = view.stocks.map((row) => {
     const range = (Object.keys(rangeCodes) as Range[]).find((key) => rangeCodes[key] === row.range)
@@ -42,12 +33,12 @@ function initial(view: ViewLocation | undefined, first: boolean) {
   return { tabs, page: selected?.id ?? (view.page === 'stock' ? 'home' : view.page) }
 }
 
-type Props = Pick<WorkspaceProps, 'workspaceId' | 'initialView' | 'first' | 'onNavigate' | 'onStatus'>
+type Props = Pick<WorkspaceProps, 'workspaceId' | 'initialView' | 'onNavigate' | 'onStatus'>
 export function useTradingTabs(
   directory: Directory,
-  { workspaceId, initialView, first, onNavigate, onStatus }: Props,
+  { workspaceId, initialView, onNavigate, onStatus }: Props,
 ) {
-  const [{ tabs, page }, set] = useState(() => initial(initialView, first))
+  const [{ tabs, page }, set] = useState(() => initial(initialView))
   const labels: Directory = Object.create(null)
   for (const t of tabs) labels[t.id] = directory[t.id] ?? { id: t.id, info: t.info }
   const manager = useManager()

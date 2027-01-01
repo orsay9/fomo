@@ -1,5 +1,5 @@
 import { useState, useLayoutEffect } from 'react'
-import { accountSnapshot, type AccountScreen, type TokenSession } from '../desktop'
+import { canRead, accountSnapshot, type AccountScreen, type TokenSession } from '../desktop'
 import type { LiveSnapshot } from './live'
 import { connectionErrors } from './Authentication'
 import { accountInterval } from './quotes'
@@ -16,7 +16,7 @@ export function useLiveAccounts(
   session: TokenSession | null,
   sync: () => Promise<void>,
 ) {
-  const issuedAt = session?.scope === 'openapi:read' ? session.issuedAt : undefined
+  const issuedAt = canRead(session) ? session?.issuedAt : undefined
   const [state, set] = useState<State>()
   useLayoutEffect(() => {
     set(undefined)

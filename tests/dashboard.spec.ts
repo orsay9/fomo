@@ -542,3 +542,43 @@ test('UI-49 홈과 보유 자산에서 적용환율 공유로 미국 주식과 �
   await expect(home.locator('.dollars b')).toHaveText('39,000원')
   await expect(home.locator('.valuation .figure')).toHaveText('390,000원')
 })
+
+test('UI-49 홈의 차트 버튼 옆에 평가 상태를 잘리지 않게 표시한다', async ({ page: p }) => {
+  await p.goto('/tests/?token-fresh')
+  const holdings = p.locator('.home-holdings')
+  await expect(holdings).toContainText('마지막 종가')
+  await expect(holdings).toContainText('평가 불가')
+  await expect(holdings.locator('.open-holding')).toHaveCount(4)
+  for (const width of [1180, 1241, 1320]) {
+    await p.setViewportSize({ width, height: 740 })
+    const overflow = await holdings.evaluate((el) =>
+      [el, ...el.querySelectorAll('.entry small')].map((node) => node.scrollWidth - node.clientWidth),
+    )
+    expect(overflow, width + 'px').toEqual([0, 0, 0, 0, 0])
+  }
+})
+
+test('UI-49 홈의 차트 버튼은 행 선택과 독립적이고 홈 비중과 기존 종목 탭을 유지한다', async ({ page: p }) => {
+  await p.setViewportSize({ width: 1180, height: 740 })
+  await open(p)
+  const apple = button(p, '애플 종목 정보 열기')
+  const selected = p.locator('.home-holdings tr.pinned')
+  await apple.click()
+  await expect(p.locator('.stock-tab.chosen')).toHaveText('애플')
+  await expect(p.locator('.live-identity h1')).toHaveText('애플')
+  await button(p, '홈').click()
+  await expect(button(p, '전체')).toHaveAttribute('aria-pressed', 'true')
+  await expect(selected).toHaveCount(0)
+  await p.locator('tr[data-stock="NASDAQ:QQQ"]').press('Enter')
+  await expect(button(p, '미국')).toHaveAttribute('aria-pressed', 'true')
+  await expect(selected).toHaveAttribute('data-stock', 'NASDAQ:QQQ')
+  await button(p, '보유 수량').click()
+  await apple.press('Space')
+  await expect(p.locator('.stock-tab.chosen')).toHaveText('애플')
+  await expect(p.locator('.stock-tab').filter({ hasText: '애플' })).toHaveCount(1)
+  await button(p, '홈').click()
+  await expect(selected).toHaveAttribute('data-stock', 'NASDAQ:QQQ')
+  await expect(p.locator('.home-holdings th[aria-sort=descending]')).toHaveText('보유 수량')
+  await button(p, 'QQQ 종목 정보 열기').press('Enter')
+  await expect(p.locator('.stock-tab.chosen')).toHaveText('QQQ')
+})

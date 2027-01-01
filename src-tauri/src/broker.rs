@@ -1,6 +1,7 @@
-// 앱 시작과 인증 창에서 공유하는 조회 전용 연결. 모의 계좌와 주문 경로는 사용하지 않는다.
+// 조회와 주문 내역에 필요한 두 권한을 단일 토큰으로 요청한다.
 pub mod accounts;
 pub mod market;
+pub mod orders;
 mod transport;
 use crate::domain::{Failure, Result};
 use reqwest::blocking::{Client, RequestBuilder};
@@ -12,7 +13,7 @@ use zeroize::Zeroizing;
 
 const TOKEN_URL: &str = "https://openapi.kakaopaysec.com/oauth2/token";
 const ACCOUNTS_URL: &str = "https://openapi.kakaopaysec.com/api/v1/accounts";
-const SCOPE: &str = "openapi:read";
+const SCOPE: &str = "openapi:read openapi:trade";
 const INVALID_RESPONSE: Failure = Failure::new("BROKER", "INVALID_RESPONSE");
 const TIMEOUT: Failure = Failure::new("BROKER", "TIMEOUT");
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -311,6 +312,27 @@ fn broker_error(status: u16, body: &serde_json::Value) -> Failure {
         Some("ACCOUNT_UNAVAILABLE" | "ACCOUNT_NOT_OPENAPI_ORDERABLE") if status == 422 => {
             "ACCOUNT_UNAVAILABLE"
         }
+        Some("ORDER_HOURS_CLOSED") if status == 422 => "ORDER_HOURS_CLOSED",
+        Some("PRICE_OUT_OF_RANGE") if status == 422 => "PRICE_OUT_OF_RANGE",
+        Some("ORDER_QUANTITY_LIMIT_EXCEEDED") => "ORDER_QUANTITY_LIMIT",
+        Some("INVESTOR_EXCHANGE_NOT_INTEGRATED") => "ORDER_EXCHANGE",
+        Some("MARKET_ORDER_TYPE_NOT_ALLOWED" | "MARKET_ORDER_NOT_ALLOWED_NOW") => "ORDER_MARKET",
+        Some("ORDER_AMOUNT_LIMIT_EXCEEDED") => "ORDER_LIMIT",
+        Some(
+            "LACK_ORDERABLE_AMOUNT"
+            | "LACK_BUYING_POWER"
+            | "LACK_SELLABLE_QUANTITY"
+            | "INSUFFICIENT_BUYING_POWER"
+            | "INSUFFICIENT_SELLABLE_QUANTITY",
+        ) => "INSUFFICIENT",
+        Some(
+            "ORDER_TYPE_NOT_ALLOWED"
+            | "ORDER_RESTRICTED"
+            | "PREREQUISITE_REQUIRED"
+            | "STOCK_RESTRICTED"
+            | "TRADING_HALTED"
+            | "MARGIN_TRADING_ENABLED",
+        ) => "ORDER_RESTRICTED",
         Some("ORDERBOOK_UNAVAILABLE") if status == 422 => "ORDERBOOK_UNAVAILABLE",
         Some("REVOKED_TOKEN") => "REVOKED_TOKEN",
         Some("EXPIRED_TOKEN") => "EXPIRED_TOKEN",
@@ -333,7 +355,9 @@ fn parse_token(bytes: &[u8], issued_at: u64) -> Result<Token> {
     }
     let reply: Reply = serde_json::from_slice(bytes).map_err(|_| INVALID_RESPONSE)?;
     let bearer = Zeroizing::new(reply.access_token);
-    if reply.scope != SCOPE {
+    let mut actual: Vec<_> = reply.scope.split_ascii_whitespace().collect();
+    actual.sort_unstable();
+    if actual != SCOPE.split(' ').collect::<Vec<_>>() {
         return Err(Failure::new("BROKER", "INVALID_SCOPE"));
     }
     if reply.token_type != "Bearer"
@@ -378,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn only_read_scope_and_encoded_form_on_fixed_endpoints() {
+    fn combined_scope_and_encoded_form_on_fixed_endpoints() {
         let mut session = Session::default();
         let mut requests = 0;
         session.connect_with(ConnectRequest::new(true), || Ok(token_form("a+b", "=&")), |builder, _, _| {
@@ -391,7 +415,7 @@ mod tests {
                 assert_eq!(request.headers()[CONTENT_TYPE], "application/x-www-form-urlencoded");
                 assert!(!request.headers().contains_key("authorization"));
                 assert!(request.body().unwrap().as_bytes().unwrap() ==
-                    b"grant_type=client_credentials&client_id=a%2Bb&client_secret=%3D%26&scope=openapi%3Aread");
+                    b"grant_type=client_credentials&client_id=a%2Bb&client_secret=%3D%26&scope=openapi%3Aread+openapi%3Atrade");
                 return Ok(reply(SCOPE, 3600));
             }
             assert_eq!(request.method(), "GET");
@@ -534,7 +558,14 @@ mod tests {
 
     #[test]
     fn missing_or_broader_scope_and_invalid_ttl_fail_closed() {
-        for scope in ["", "openapi:trade", "openapi:read openapi:trade"] {
+        assert!(parse_token(&reply("openapi:trade openapi:read", 120), 0).is_ok());
+        for scope in [
+            "",
+            "openapi:trade",
+            "openapi:read",
+            "openapi:read openapi:trade admin",
+            "openapi:read openapi:trade openapi:trade",
+        ] {
             assert_eq!(
                 parse_token(&reply(scope, 120), 0).err().unwrap().reason,
                 "INVALID_SCOPE"

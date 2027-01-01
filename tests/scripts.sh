@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap '/bin/rm -rf -- "$tmp"' EXIT
 export HOME="$tmp/home"
 mkdir -p "$HOME" "$tmp/project/scripts" "$tmp/outside" "$tmp/bin"
-cp scripts/{dev.sh,dev-sign.sh,project.sh,release.sh} "$tmp/project/scripts/"
+cp scripts/{dev.sh,dev-sign.sh,project.sh,demo.sh,release.sh} "$tmp/project/scripts/"
 cp package.json "$tmp/project/"
 printf '#!/bin/bash\ntouch "$HOME/pnpm-ran"\nexit 1\n' > "$tmp/bin/pnpm"
 chmod +x "$tmp/bin/pnpm"
@@ -31,6 +31,16 @@ reject_link ./scripts/dev.sh clean
 [[ -f dist/keep && -d "$debug" ]]
 unlink test-results
 
+ln -s "$tmp/outside" dist-demo
+reject_link ./scripts/demo.sh
+reject_link ./scripts/dev.sh clean
+unlink dist-demo
+mkdir -p dist-demo "$release/macos"
+ln -s "$tmp/outside" "$release/macos/fomo Demo.app"
+reject_link ./scripts/demo.sh
+unlink "$release/macos/fomo Demo.app"
+
+
 ln -s "$tmp/outside" "$debug/bundle"
 reject_link ./scripts/dev-sign.sh bundle
 reject_link ./scripts/dev.sh build
@@ -51,5 +61,5 @@ if [[ $(uname -m) == arm64 ]]; then
 fi
 
 ./scripts/dev.sh clean
-[[ ! -e dist && ! -e src-tauri/target && -f "$tmp/outside/keep" ]]
+[[ ! -e dist && ! -e dist-demo && ! -e src-tauri/target && -f "$tmp/outside/keep" ]]
 echo '출력 경로 검사 통과'

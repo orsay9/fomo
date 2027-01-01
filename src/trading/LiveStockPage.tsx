@@ -1,9 +1,10 @@
 import { Icon } from '../shell/Controls'
 import { Star } from './Watch'
-import { Book } from './Market'
+import { OrderPanel } from './orders/OrderPanel'
+import type { PanelProps } from './orders/shared'
 import { ChartPanel } from './DailyChart'
 import { LiveChart } from './LiveChart'
-import { type NamedStock, tint } from './model'
+import { instrumentInfo, type NamedStock, tint } from './model'
 import { fixed, quoteText, amount, percent } from './quotes'
 import type { StockTab } from './useTradingTabs'
 import type { useLiveMarket } from './useLiveMarket'
@@ -28,22 +29,28 @@ export function LiveStockPage({
   update,
   market,
   issuedAt,
+  panel,
 }: {
   s: NamedStock
   tab: StockTab
   update: (next: Partial<StockTab>) => void
   market: ReturnType<typeof useLiveMarket>
   issuedAt: number
+  panel: PanelProps
 }) {
   const { data, charts } = market
-  const { info } = s
+  const stats = data?.stats?.value
+  const security = stats?.securityType ?? s.info.securityType
+  const info =
+    security === s.info.securityType
+      ? s.info
+      : instrumentInfo({ ...s.info, name: s.info.officialName, securityType: security })
   const us = info.region === 'US'
   const q = data?.quotes?.value?.get(info.key)
   const price = q ? fixed(q.price) : undefined
   const change = q ? fixed(q.change) : undefined
   const depth = data?.depth?.value
   const book = depth?.levels.map((l) => ({ ...l, price: fixed(l.price), size: fixed(l.quantity) }))
-  const stats = data?.stats?.value
   const money = (v?: string | null, field: 'price' | 'amount' = 'price') =>
     v ? quoteText(fixed(v), us, field) : '—'
   const metrics = [
@@ -52,7 +59,6 @@ export function LiveStockPage({
     ['저가', money(stats?.low), 'down'],
     ['거래량', stats?.volume ? amount(fixed(stats.volume)) + '주' : '—', ''],
   ]
-  const security = stats?.securityType ?? info.securityType
   const multiplier = stats?.leverage ? fixed(stats.leverage) : 0n
   const leveraged = (security === 'ETF' || security === 'ETN') && multiplier !== 0n && multiplier !== 10000n
   const facts = [
@@ -67,7 +73,7 @@ export function LiveStockPage({
         <div className="instrument-summary">
           <div className="instrument-name">
             <h1>
-              <span title={info.name}>{info.name}</span>
+              <span title={info.officialName}>{info.name}</span>
               <Star s={s} />
             </h1>
             <small>{info.listing}</small>
@@ -122,7 +128,11 @@ export function LiveStockPage({
             ))}
           </section>
         </div>
-        <Book
+        <OrderPanel
+          key={issuedAt + ':' + s.id}
+          {...panel}
+          {...{ issuedAt, market }}
+          info={info}
           updated={lastRead('호가', data?.depth?.at)}
           s={{ price, change, us, book }}
           empty={

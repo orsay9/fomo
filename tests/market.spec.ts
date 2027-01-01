@@ -165,7 +165,8 @@ test('UI-46 일부 거래소가 복귀하면 같은 위치에 종목명과 시�
   await expect(rows.nth(1)).toContainText('—')
   await p.clock.fastForward(10000)
   await p.clock.fastForward(20000)
-  await expect(rows.nth(1)).toContainText('Invesco QQQ')
+  await expect(rows.nth(1).locator('.watch-name')).toContainText('QQQ')
+  await expect(rows.nth(1)).not.toContainText('Invesco')
   await expect(rows.nth(1)).toContainText('$540.12')
   await expect(rows).toHaveCount(3)
 })
@@ -590,7 +591,7 @@ test('M2-6 토큰이 만료되면 시세와 일봉을 제거하고 재연결 시
   await p.clock.fastForward(20000)
   expect(await queries(p, 'prices')).toHaveLength(1)
   await button(p, '인증 열기').click()
-  await button(p, '조회 연결').click()
+  await button(p, '조회·거래 연결').click()
   await expect(p.locator('.live-desk')).toBeVisible()
   await expect.poll(() => queries(p, 'chart')).toHaveLength(2)
   expect(await queries(p, 'prices')).toHaveLength(2)
@@ -663,9 +664,10 @@ test('UI-43 등록과 토큰 발급까지 화면과 단축키가 잠기고 키 �
   await expect(dialog).toContainText('액세스 토큰 미발급')
   await p.keyboard.press('Escape')
   await expect(p.locator('nav')).toHaveCount(0)
-  await button(p, '조회 연결').click()
-  await expect(p.locator('.plot')).toBeVisible()
-  await expect(p.locator('.mock')).toHaveCount(0)
+  await button(p, '조회·거래 연결').click()
+  await expect(p.locator('.home-page')).toBeVisible()
+  await expect(p.locator('.stock-tab,.plot,.mock')).toHaveCount(0)
+  expect(await queries(p, 'prices')).toEqual([])
   await button(p, '인증').click()
   await button(p, '삭제').click()
   await button(p, '키 삭제').click()
@@ -835,7 +837,7 @@ test('UI-46 종목과 고정 화면의 하단에는 주문 안내 없이 상태�
   for (const name of ['삼성전자', '홈', '관심 종목', '보유 자산']) {
     await button(p, name).click()
     const footer = p.locator('footer.live-footer')
-    await expect(footer).toContainText('조회 전용')
+    await expect(footer).toContainText('조회 + 거래 권한')
     await expect(footer).not.toContainText('주문')
     await expect(footer.getByRole('button', { name: 'API 트레이스' })).toBeVisible()
   }
@@ -1213,11 +1215,11 @@ for (const [mode, boundary] of [
   })
 }
 
-test('UI-41 미국 호가의 가격·잔량은 시세 단위로 읽으며 클릭으로 주문할 수 없다', async ({ page: p }) => {
+test('UI-41 미국 호가의 가격·잔량을 원본 단위로 읽고 주문 가능한 가격만 입력에 사용한다', async ({ page: p }) => {
   await connect(p, 'book-units')
   await button(p, 'QQQ').click()
-  await expect(button(p, '매도 호가 $540.12, 잔량 1.125주')).toBeDisabled()
-  await expect(button(p, '매수 호가 $0.3215, 잔량 25.5주')).toBeDisabled()
+  await expect(button(p, '매도 호가 $540.12, 잔량 1.125주')).toBeEnabled()
+  await expect(button(p, '매수 호가 $0.3215, 잔량 25.5주')).toBeEnabled()
   await expect(p.locator('.book-total b')).toHaveText(['1.125', '25.5'])
   await expect(p.locator('.ticket, .book input, [data-action="price"]')).toHaveCount(0)
 })

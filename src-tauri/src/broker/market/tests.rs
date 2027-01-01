@@ -312,7 +312,7 @@ fn webview_contract_rejects_extra_headers_and_preserves_nullable_details() {
     "trade_volume":"0","trade_value":"0"}});
     assert_eq!(
         query.parse(&data).unwrap(),
-        json!({"open":null,"high":null,"low":null,"securityType":null,"leverage":null,"volume":"0","value":"0"})
+        json!({"open":null,"high":null,"low":null,"upperLimit":null,"lowerLimit":null,"securityType":null,"leverage":null,"volume":"0","value":"0"})
     );
     let mut inverse = data.clone();
     inverse["stock"]["leverage_factor"] = json!("-2");

@@ -298,6 +298,8 @@ impl Query {
                 let s = &result["stock"];
                 id.validate(s)?;
                 Ok(json!({
+                    "upperLimit": if s["upper_limit_price"].is_null(){None}else{optional(s,"upper_limit_price")?},
+                    "lowerLimit": if s["lower_limit_price"].is_null(){None}else{optional(s,"lower_limit_price")?},
                     "open": optional(s, "open_price")?,
                     "high": optional(s, "high_price")?,
                     "low": optional(s, "low_price")?,
@@ -585,3 +587,14 @@ impl Access {
 
 #[cfg(test)]
 mod tests;
+
+// 매수 유의사항은 종목 조회 예산만 공유한다. 검토 문맥을 트레이스에 넣지 않는다.
+pub(super) fn warnings(
+    request: RequestBuilder,
+    check: impl Fn() -> Result<()>,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let mut group = INSTRUMENTS.lock().map_err(|_| INVALID)?;
+    group.pace()?;
+    check()?;
+    send_observed(request, &mut group.retry, None)
+}

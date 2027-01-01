@@ -86,7 +86,7 @@ impl Account {
 
 // 문자열과 JSON 숫자 모두 부동소수점 변환 없이 십진 문자열로 전달한다.
 #[derive(Clone, Serialize)]
-struct Decimal(String);
+pub(super) struct Decimal(pub(super) String);
 
 impl<'de> Deserialize<'de> for Decimal {
     fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
@@ -259,7 +259,7 @@ fn parse<T: DeserializeOwned>(body: Body) -> Result<T> {
     decode(&body)
 }
 
-fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
+pub(super) fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
     #[derive(Deserialize)]
     struct Response<T> {
         result: T,
@@ -673,6 +673,7 @@ impl AccountRead {
         }
         let result = self.read_with(
             trace::Batch::portfolio(screen),
+            true,
             fetch,
             |list, refs, log, balances, exchange| collect(list, refs, log, balances, exchange),
         );
@@ -704,6 +705,7 @@ impl AccountRead {
         }
         let result = self.read_with(
             trace::Batch::market(false),
+            true,
             fetch,
             |list, _, log, _, exchange| {
                 let account = list.iter().find(|a| a.orderable());
@@ -729,6 +731,7 @@ impl AccountRead {
     fn read_with<T>(
         &mut self,
         batch: trace::Batch,
+        needs_exchange: bool,
         fetch: impl Fn(RequestBuilder, &mut RetryAfter, Option<&mut trace::Receipt>) -> Result<Body>
             + Sync,
         read: impl FnOnce(
@@ -749,7 +752,7 @@ impl AccountRead {
             let stopped = AtomicBool::new(false);
             let limited =
                 |retry: RetryAfter| retry.is_some_and(|(start, delay)| start.elapsed() < delay);
-            if limited(self.retry_after) || limited(reader.exchange_retry) {
+            if limited(self.retry_after) || (needs_exchange && limited(reader.exchange_retry)) {
                 return Err(LIMITED);
             }
             let get = |q: Query,
@@ -827,3 +830,63 @@ impl AccountRead {
 
 #[cfg(test)]
 mod tests;
+
+// 잔고를 조회하지 않고 인증 때 받은 목록과 같은 세션 참조를 사용한다.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderAccount {
+    account_ref: String,
+    name: &'static str,
+    account_number: String,
+    orderable: bool,
+}
+
+impl AccountRead {
+    pub fn order_accounts(&mut self) -> Result<Vec<OrderAccount>> {
+        self.read_with(
+            trace::Batch::auth(),
+            false,
+            send_observed,
+            |list, refs, _, _, _| {
+                list.iter()
+                    .map(|a| {
+                        Ok(OrderAccount {
+                            account_ref: refs
+                                .entry(a.account_sequence)
+                                .or_insert_with(|| Uuid::new_v4().to_string())
+                                .clone(),
+                            name: a.name()?,
+                            account_number: a.account_number.clone(),
+                            orderable: a.orderable(),
+                        })
+                    })
+                    .collect()
+            },
+        )
+    }
+
+    pub fn order_access(&mut self, reference: &str, review: bool) -> Result<super::orders::Access> {
+        let sequence = self.read_with(
+            trace::Batch::auth(),
+            false,
+            send_observed,
+            |list, refs, _, _, _| {
+                list.iter()
+                    .find(|a| {
+                        refs.get(&a.account_sequence)
+                            .is_some_and(|id| id == reference)
+                            && (!review || a.orderable())
+                    })
+                    .map(|a| a.account_sequence)
+                    .ok_or(Failure::invalid("ORDER_ACCOUNT"))
+            },
+        )?;
+        Ok(super::orders::Access {
+            sequence,
+            client: self.client.clone(),
+            bearer: self.bearer.clone(),
+            owner: self.owner.clone(),
+            expires_at: self.info.expires_at,
+        })
+    }
+}

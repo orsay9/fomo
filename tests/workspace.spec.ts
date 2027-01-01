@@ -38,7 +38,7 @@ test('UI-12 모듈 등록과 메뉴 이벤트, 마지막 탭 닫기', async ({ p
   await button(p, '작업 공간 닫기').click()
   await expect(p.getByText('새 작업 공간')).toBeVisible()
   await action(p, 'settings')
-  await expect(p.getByRole('dialog')).toContainText('인증에서 조회 연결')
+  await expect(p.getByRole('dialog')).toContainText('인증에서 조회·거래 연결')
   await action(p, 'new-tab')
   await expect(p.locator('.space')).toHaveCount(0)
   await expect(p.getByText('새 작업 공간')).toBeVisible()
@@ -122,7 +122,7 @@ test('UI-35 종목 이동은 선택과 기간을 보존하고 목록과 복원 �
   expect(await chart.evaluate((node) => node.isConnected)).toBe(true)
   expect(await calls(p, 'market_read')).toHaveLength(count)
   await button(p, '종목 탭 목록').click()
-  await expect(p.locator('.manage-row b')).toHaveText(['KODEX 200', 'Invesco QQQ', '삼성전자'])
+  await expect(p.locator('.manage-row b')).toHaveText(['KODEX 200', 'QQQ', '삼성전자'])
   await p.keyboard.press('Escape')
   await button(p, '새 작업 공간').click()
   await stock(p, 'QQQ')
@@ -265,7 +265,7 @@ test('UI-36 fomo 로고와 검색창의 안쪽 여백에서도 동작한다', as
 
 test('UI-36 관심 종목 별과 행의 양쪽 여백은 별개로 동작한다', async ({ page: p }) => {
   await openStock(p)
-  const row = p.locator('.watch-row').filter({ hasText: 'Invesco QQQ' })
+  const row = p.locator('.watch-row').filter({ hasText: 'QQQ' })
   for (const left of [true, false]) {
     await button(p, '관심 종목').click()
     await row.locator('.favorite').click()
@@ -275,6 +275,19 @@ test('UI-36 관심 종목 별과 행의 양쪽 여백은 별개로 동작한다'
     const box = (await row.locator('button[data-id]:not(.favorite)').boundingBox())!
     await p.mouse.click(box.x + (left ? 8 : box.width - 3), box.y + box.height / 2)
     await expect(button(p, 'QQQ')).toHaveAttribute('aria-pressed', 'true')
+  }
+})
+
+test('UI-37 미국주식의 유형별 표시명과 거래소별 동명 티커를 구분한다', () => {
+  const name = '종목 정식 이름'
+  for (const securityType of ['ETF', 'ETN', 'ETP', 'WTN', 'WARRANT', 'OTHER', 'STOCK']) {
+    const resolve = instrumentDirectory()
+    const symbol = 'DEMO'
+    for (const market of ['AMEX', 'NASDAQ', 'NYSE', 'KOSPI', 'KOSDAQ']) {
+      const info = resolve({ market, name, symbol, securityType })
+      expect(info.name).toBe(market.startsWith('KOS') || securityType === 'STOCK' ? name : symbol)
+      expect(info.officialName).toBe(name)
+    }
   }
 })
 
@@ -299,25 +312,29 @@ test('UI-37 종목 구분은 탭과 검색, 관심 종목, 보유 잔고에 공�
   await expect(p.locator('.stock-tab .region')).toHaveCount(0)
   await expect(p.locator('.stock-tab .tab-title')).toHaveText(['삼성전자', 'QQQ'])
   await expect(p.locator('.identity')).toContainText('KOSPI · 005930')
-  await p.locator('#query').fill('QQQ')
-  await expect(p.getByRole('option').first()).toContainText('NASDAQ · QQQ')
+  await p.locator('#query').fill('Invesco')
+  await expect(p.getByRole('option').first().locator('b')).toHaveText('QQQ')
+  await expect(p.getByRole('option').first().locator('small')).toHaveText(['NASDAQ', 'ETF'])
   await p.keyboard.press('Escape')
   await button(p, '관심 종목').click()
   const watch = p.locator('.watch-row button[data-id="NASDAQ:QQQ"]').last()
-  await expect(watch.locator('.instrument-label')).toContainText('Invesco QQQ')
-  await expect(watch).toContainText('QQQ')
+  await expect(watch.locator('.instrument-label')).toContainText('QQQ')
+  await expect(watch).not.toContainText('Invesco')
+  await button(p, '홈').click()
+  await expect(p.locator('[data-stock="NASDAQ:QQQ"] .instrument-label')).toContainText('QQQ')
+  await expect(p.locator('[data-stock="NASDAQ:QQQ"]')).not.toContainText('인베스코')
   await button(p, '보유 자산').click()
-  await expect(p.locator('.live-positions .instrument-label').nth(1)).toContainText('NASDAQ · QQQ')
+  await expect(p.locator('.live-positions .instrument-label').nth(1)).toContainText('NASDAQ · ETF')
   await expect(p.locator('.badge')).toHaveCount(0)
 })
 
 test('UI-37 실계좌 전용 종목도 공통 종목명과 거래소·코드 및 평가 상태를 표시한다', async ({ page: p }) => {
   await openLive(p)
   const labels = p.locator('.live-positions .instrument-label')
-  await expect(labels).toContainText(['삼성전자', '인베스코 QQQ', '시세 없는 종목', '버크셔 해서웨이 B'])
+  await expect(labels).toContainText(['삼성전자', 'QQQ', '시세 없는 종목', '버크셔 해서웨이 B'])
   await expect(labels.locator('small')).toHaveText([
     'KOSPI · 005930',
-    'NASDAQ · QQQ',
+    'NASDAQ · ETF',
     'AMEX · DEMO · 평가 불가',
     'NYSE · BRK.B · 마지막 종가',
   ])
@@ -339,7 +356,7 @@ test('UI-25 현재 종목부터 한 번에 하나만 확인 후 닫고 마지막
   await button(p, '종목 탭 닫기').click()
   await expect(button(p, 'QQQ')).toHaveAttribute('aria-pressed', 'true')
   await action(p, 'close-tab')
-  await expect(dialog).toContainText('Invesco QQQ 종목 탭')
+  await expect(dialog).toContainText('QQQ 종목 탭')
   await button(p, '종목 탭 닫기').click()
   await expect(button(p, '홈')).toHaveAttribute('aria-pressed', 'true')
   await expect(p.locator('.stock-tab')).toHaveCount(0)
@@ -479,7 +496,7 @@ test('UI-10·19 두 작업 공간의 조회 위치만 복원한다', async ({ pa
   await expect(p.locator('.stock-tab')).toHaveCount(3)
   await expect(p.getByRole('dialog')).toHaveCount(0)
   await button(p, '작업 공간 주식 거래 2').click()
-  await expect(p.locator('.plot')).toHaveAccessibleName('Invesco QQQ 1년 일봉 차트')
+  await expect(p.locator('.plot')).toHaveAccessibleName('QQQ 1년 일봉 차트')
 })
 
 test('UI-19 미지원 버전과 저장 실패를 구별하고 셸을 유지한다', async ({ page: p }) => {
@@ -523,7 +540,7 @@ test('HTS-06·UI-19 새 상한을 넘긴 기존 작업 공간도 전부 복원�
   await expect(p.locator('.manage-row')).toHaveCount(9)
   await p.keyboard.press('Escape')
   await button(p, '작업 공간 주식 거래 9').click()
-  await expect(p.locator('.plot')).toHaveAccessibleName('Invesco QQQ 1년 일봉 차트')
+  await expect(p.locator('.plot')).toHaveAccessibleName('QQQ 1년 일봉 차트')
   expect(await calls(p, 'workspace_save')).toEqual([])
 })
 
@@ -602,7 +619,7 @@ test('UI-13 호가 잔량은 매도·매수 막대와 같은 색 계열이고 �
         expect(blueText).toBe(side === 'ask')
         expect(blueBar).toBe(blueText)
         expect(behind).toBe(true)
-        // 조회 전용 호가에는 주문 선택을 암시하는 강조가 없다.
+        // 가격 선택 강조는 잔량 막대의 배경색을 바꾸지 않는다.
         expect(highlight).toBe(false)
         expect(minContrast).toBeGreaterThanOrEqual(4.5)
       }
@@ -806,7 +823,7 @@ test('UI-26 다른 창에서 키를 변경했으면 상태를 다시 확인하�
 
 const connections = (p: Page) => p.evaluate(() => Reflect.get(window, 'connectionAttempts')())
 
-async function expectAuthColor(p: Page, name: 'muted' | 'brand' | 'rise') {
+async function expectAuthColor(p: Page, name: 'muted' | 'trade') {
   const auth = p.locator('.auth-button')
   const expected = await auth.evaluate((element, variable) => {
     const probe = document.createElement('span')
@@ -819,21 +836,21 @@ async function expectAuthColor(p: Page, name: 'muted' | 'brand' | 'rise') {
   await expect(auth).toHaveCSS('color', expected)
 }
 
-test.describe('한국 시간과 조회 연결', () => {
+test.describe('한국 시간과 조회·거래 연결', () => {
   test.use({ timezoneId: 'America/Los_Angeles' })
 
-  test('UI-27 조회 권한과 한국 발급 시각, 잔여 시간, 재확인과 재설정', async ({ page: p }) => {
+  test('UI-27 A08 조회·거래 통합 권한과 한국 발급 시각, 잔여 시간, 재확인과 재설정', async ({ page: p }) => {
     await p.clock.setFixedTime(new Date('2026-12-27T15:05:06Z'))
     const dialog = await openAuthentication(p, '?token-read')
     expect(await connections(p)).toBe(1)
     const details = dialog.locator('.token-details')
-    await expect(details).toContainText('조회 전용')
-    await expect(details).toContainText('openapi:read')
+    await expect(details).toContainText('조회 + 거래')
+    await expect(details).toContainText('openapi:read openapi:trade')
     await expect(details).toContainText('2026.12.28 00:05:06 KST')
     await expect(details).toContainText('24:00:00')
     await expect(details).toContainText('전체 2개 · 주식계좌 1개')
-    await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
-    await expectAuthColor(p, 'brand')
+    await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'trade')
+    await expectAuthColor(p, 'trade')
     await p.clock.setFixedTime(new Date('2026-12-27T16:08:10Z'))
     await expect(details).toContainText('22:56:56')
     if (process.env.FOMO_CAPTURE_DIR)
@@ -864,7 +881,7 @@ test('UI-43 시작 연결 확인 후 셸을 열고 탭 추가·포커스 복귀�
   await button(p, '보유 자산').click()
   await expect(p.locator('.live-positions')).toHaveCount(2)
   await action(p, 'new-tab')
-  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'trade')
   await p.evaluate(() => window.dispatchEvent(new Event('focus')))
   await button(p, '홈').click()
   await button(p, '보유 자산').click()
@@ -878,7 +895,7 @@ test('UI-43 시작 연결 확인 후 셸을 열고 탭 추가·포커스 복귀�
 test('UI-27 만료 10분 전 예고를 닫아도 만료 시 다시 알리고 재연결은 직접 한다', async ({ page: p }) => {
   await p.clock.install({ time: new Date('2026-12-27T03:00:00Z') })
   await p.goto('/tests/?token-read')
-  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'trade')
   await button(p, '홈').click()
   const notice = p.locator('.connection-notice')
   await p.clock.fastForward(86400000 - 610000)
@@ -894,8 +911,8 @@ test('UI-27 만료 10분 전 예고를 닫아도 만료 시 다시 알리고 재
   await expect(notice).toContainText('토큰이 만료되었습니다')
   expect(await connections(p)).toBe(1)
   await button(p, '인증 열기').click()
-  await button(p, '조회 연결').click()
-  await expect(p.locator('.token-details')).toContainText('조회 전용')
+  await button(p, '조회·거래 연결').click()
+  await expect(p.locator('.token-details')).toContainText('조회 + 거래')
   await p.keyboard.press('Escape')
   await expect(notice).toHaveCount(0)
   expect(await connections(p)).toBe(2)
@@ -904,19 +921,21 @@ test('UI-27 만료 10분 전 예고를 닫아도 만료 시 다시 알리고 재
 test('UI-27 토큰이 만료되면 재발급 없이 회색 상태로 돌아간다', async ({ page: p }) => {
   await p.clock.install()
   const dialog = await openAuthentication(p, '?token-expiry')
-  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'trade')
   await p.clock.fastForward(6000)
   await expect(dialog.getByText('액세스 토큰 미발급')).toBeVisible()
   await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'none')
   expect(await connections(p)).toBe(1)
 })
 
-test('UI-27 과도한 권한을 받은 세션에서는 조회 화면을 열지 않는다', async ({ page: p }) => {
-  await p.goto('/tests/?token-trade')
-  await expect(p.getByRole('dialog')).toBeVisible()
-  await expect(p.locator('.stock-tab')).toHaveCount(0)
-  expect(await pricesCount(p)).toBe(0)
-})
+for (const mode of ['excess', 'without-trade']) {
+  test('UI-27 A08 권한이 일치하지 않는 세션에서는 조회 화면을 열지 않는다 · ' + mode, async ({ page: p }) => {
+    await p.goto('/tests/?token-' + mode)
+    await expect(p.getByRole('dialog')).toBeVisible()
+    await expect(p.locator('.stock-tab,.home-page')).toHaveCount(0)
+    expect(await pricesCount(p)).toBe(0)
+  })
+}
 
 test('UI-28 Mac 암호 확인을 취소하면 키를 유지하고 직접 재시도할 수 있다', async ({ page: p }) => {
   const dialog = await openAuthentication(p, '?token-password')
@@ -925,11 +944,11 @@ test('UI-28 Mac 암호 확인을 취소하면 키를 유지하고 직접 재시�
   await expect(dialog.getByText('액세스 토큰 미발급')).toBeVisible()
   await p.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
-  await expect(button(p, '조회 연결')).toBeEnabled()
+  await expect(button(p, '조회·거래 연결')).toBeEnabled()
   expect(await connections(p)).toBe(1)
-  await button(p, '조회 연결').click()
+  await button(p, '조회·거래 연결').click()
   await expect(dialog).toHaveCount(0)
-  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'trade')
 })
 
 test('UI-27 키 확인 거절은 허용 IP 오류와 구분하고 등록 상태를 유지한다', async ({ page: p }) => {
@@ -951,8 +970,8 @@ test('UI-27 허용 IP 오류는 수동으로 재시도할 수 있다', async ({ 
   const dialog = await openAuthentication(p, '?token-error')
   await expect(dialog.getByRole('alert')).toContainText('허용되지 않은 IP')
   await expect(p.locator('nav')).toHaveCount(0)
-  await button(p, '조회 연결').click()
-  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'read')
+  await button(p, '조회·거래 연결').click()
+  await expect(p.locator('.auth-button')).toHaveAttribute('data-access', 'trade')
   await expect(dialog.getByRole('alert')).toHaveCount(0)
 })
 
@@ -969,7 +988,7 @@ const liveCount = (p: Page) =>
 
 async function openLive(p: Page, query = '?token-read') {
   const dialog = await openAuthentication(p, query, false)
-  await expect(dialog.locator('.token-details')).toContainText('조회 전용')
+  await expect(dialog.locator('.token-details')).toContainText('조회 + 거래')
   await p.keyboard.press('Escape')
   expect(await liveCount(p)).toBe(0)
   await button(p, '보유 자산').click()
@@ -1243,7 +1262,7 @@ test('UI-29 만료된 실계좌는 즉시 가리고 재발급하지 않는다', 
   await expect(p.locator('.refresh button svg')).toHaveCSS('animation-name', 'none')
   expect(await connections(p)).toBe(1)
   await button(p, '인증 창 열기').click()
-  await button(p, '조회 연결').click()
+  await button(p, '조회·거래 연결').click()
   await expect(p.locator('.live-positions')).toHaveCount(2)
   expect(await connections(p)).toBe(2)
 })
@@ -1430,7 +1449,7 @@ test('UI-30 실계좌 트레이스는 만료 즉시 가리고 재연결 후 복�
   await expect(p.locator('.payload')).toHaveCount(0)
   await p.keyboard.press('Escape')
   await button(p, '인증 창 열기').click()
-  await button(p, '조회 연결').click()
+  await button(p, '조회·거래 연결').click()
   await expect(p.locator('.live-positions')).toHaveCount(2)
   await p.keyboard.press('Escape')
   await button(p, 'API 트레이스').click()

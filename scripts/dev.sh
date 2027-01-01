@@ -8,7 +8,7 @@ manifest=src-tauri/Cargo.toml
 debug=src-tauri/target/debug
 app="$debug/bundle/macos/fomo.app"
 if [[ "${1:-}" == clean ]]; then
-    outputs=(src-tauri/target src-tauri/gen dist test-results playwright-report)
+    outputs=(src-tauri/target src-tauri/gen dist dist-demo test-results playwright-report)
     require_local_paths "${outputs[@]}"
     /bin/rm -rf -- "${outputs[@]}"
     exit 0
