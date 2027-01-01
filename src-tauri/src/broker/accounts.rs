@@ -26,7 +26,7 @@ pub enum AccountScreen {
 
 const CANCELLED: Failure = Failure::new("BROKER", "CANCELLED");
 const EXPIRED: Failure = Failure::new("BROKER", "EXPIRED_TOKEN");
-const UNAVAILABLE: Failure = Failure::new("BROKER", "ACCOUNT_UNAVAILABLE");
+pub(crate) const UNAVAILABLE: Failure = Failure::new("BROKER", "ACCOUNT_UNAVAILABLE");
 const LIST_TTL: Duration = Duration::from_secs(300);
 const REVISIT_TTL: Duration = Duration::from_secs(60);
 const INTERVAL: Duration = Duration::from_millis(205);
@@ -842,6 +842,16 @@ pub struct OrderAccount {
 }
 
 impl AccountRead {
+    pub fn reject_order<T>(&mut self, owner: &std::sync::Weak<()>) -> Result<T> {
+        if !self.owner.ptr_eq(owner) {
+            return Err(EXPIRED);
+        }
+        self.assets.listing = None;
+        self.assets.market_rates = None;
+        self.assets.previous = None;
+        Err(UNAVAILABLE)
+    }
+
     pub fn order_accounts(&mut self) -> Result<Vec<OrderAccount>> {
         self.read_with(
             trace::Batch::auth(),

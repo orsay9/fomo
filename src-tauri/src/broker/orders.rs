@@ -252,6 +252,35 @@ struct Warning {
     exchange: Option<String>,
     end_date: Option<String>,
 }
+fn warning_text(w: Warning) -> String {
+    let warrant = matches!(
+        w.warning_type.as_str(),
+        "STOCK_WARRANTS" | "SUBSCRIPTION_WARRANT"
+    );
+    let end = w.end_date.map(|value| {
+        if warrant {
+            format!("마지막 거래 가능일 {value}")
+        } else {
+            value
+        }
+    });
+    let label = match w.warning_type.as_str() {
+        "LIQUIDATION_TRADING" => "정리매매",
+        "OVERHEATED" => "단기과열",
+        "INVESTMENT_WARNING" => "투자경고",
+        "INVESTMENT_RISK" => "투자위험",
+        "VI_STATIC" => "정적 변동성 완화장치 발동",
+        "VI_DYNAMIC" => "동적 변동성 완화장치 발동",
+        "VI_STATIC_AND_DYNAMIC" => "정적·동적 변동성 완화장치 발동",
+        _ if warrant => "신주인수권증서",
+        _ => "추가 매수 유의사항 · 증권사 앱에서 확인하세요",
+    };
+    [Some(label.to_owned()), w.exchange, end]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
 #[derive(Deserialize)]
 struct Available {
     data_at: String,
@@ -303,8 +332,41 @@ struct Record {
     executions: Option<Vec<Fill>>,
     #[serde(skip_serializing)]
     data_at: Option<String>,
+    #[serde(skip_deserializing)]
+    uncertain: bool,
 }
 impl Record {
+    fn check_status(&mut self, open: Option<bool>) {
+        let remaining = self
+            .open_quantity
+            .as_ref()
+            .is_some_and(|n| normalized(&n.0) != "0");
+        let filled = self
+            .execution
+            .as_ref()
+            .is_some_and(|f| normalized(&f.filled_quantity.0) != "0");
+        self.uncertain = (open == Some(false) && remaining)
+            || (self.order_action == "CANCEL" && filled)
+            || match self.status.as_str() {
+                "FILLED" => {
+                    open == Some(true)
+                        || remaining
+                        || !filled
+                        || self.execution.as_ref().is_none_or(|f| {
+                            normalized(&f.filled_quantity.0) != normalized(&self.order_quantity.0)
+                        })
+                }
+                "PARTIAL_FILLED" => {
+                    !filled || self.open_quantity.is_none() || open.is_some_and(|v| v != remaining)
+                }
+                "NEW" => open == Some(false) || !remaining || filled,
+                "PENDING" => open == Some(false) || filled,
+                "CANCELED" | "REJECTED" | "EXPIRED" | "REPLACED" => {
+                    open == Some(true) || remaining || filled
+                }
+                _ => true,
+            };
+    }
     fn validate(&self) -> Result<()> {
         timestamp(&self.ordered_at)?;
         if !valid_order_id(&self.order_id)
@@ -405,7 +467,7 @@ pub struct Access {
     pub(super) sequence: u64,
     pub(super) client: Client,
     pub(super) bearer: Zeroizing<String>,
-    pub(super) owner: Weak<()>,
+    pub(crate) owner: Weak<()>,
     pub(super) expires_at: u64,
 }
 impl Access {
@@ -507,28 +569,7 @@ impl Access {
         if !id.matches(&data.market, &data.symbol) {
             return Err(INVALID);
         }
-        Ok(data
-            .items
-            .into_iter()
-            .map(|w| {
-                let label = match w.warning_type.as_str() {
-                    "LIQUIDATION_TRADING" => "정리매매",
-                    "OVERHEATED" => "단기과열",
-                    "INVESTMENT_WARNING" => "투자경고",
-                    "INVESTMENT_RISK" => "투자위험",
-                    "VI_STATIC" => "정적 변동성 완화장치 발동",
-                    "VI_DYNAMIC" => "동적 변동성 완화장치 발동",
-                    "VI_STATIC_AND_DYNAMIC" => "정적·동적 변동성 완화장치 발동",
-                    "SUBSCRIPTION_WARRANT" => "신주인수권증서",
-                    _ => "추가 매수 유의사항 · 증권사 앱에서 확인하세요",
-                };
-                [Some(label.to_owned()), w.exchange, w.end_date]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            })
-            .collect())
+        Ok(data.items.into_iter().map(warning_text).collect())
     }
     pub fn check(&self, input: Input) -> Result<Value> {
         self.check_with(input, |id| self.warnings(id), |req| self.send(req))
@@ -560,7 +601,7 @@ impl Access {
         estimate(&data, &id, price, total, warnings)
     }
     pub fn list(&self, query: Query) -> Result<Value> {
-        let page: Page = decode(&self.send_limited(
+        let mut page: Page = decode(&self.send_limited(
             self.client.get(query.url()?),
             matches!(query, Query::Closed { .. }),
         )?)?;
@@ -568,9 +609,11 @@ impl Access {
         if matches!(query, Query::Open { .. }) && page.has_next {
             return Err(INVALID);
         }
+        let open = matches!(query, Query::Open { .. });
         let (Query::Open { instrument } | Query::Closed { instrument, .. }) = query;
-        for row in &page.orders {
+        for row in &mut page.orders {
             row.validate()?;
+            row.check_status(Some(open));
             if instrument
                 .as_ref()
                 .is_some_and(|i| !i.matches(&row.market, &row.symbol))
@@ -584,9 +627,10 @@ impl Access {
         if !valid_order_id(&id) {
             return Err(BAD);
         }
-        let row: Record = decode(&self.send(self.client.get(format!("{BASE}/{id}")))?)?;
+        let mut row: Record = decode(&self.send(self.client.get(format!("{BASE}/{id}")))?)?;
         timestamp(row.data_at.as_deref().ok_or(INVALID)?)?;
         row.validate()?;
+        row.check_status(None);
         if row.order_id != id {
             return Err(INVALID);
         }

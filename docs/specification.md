@@ -1,6 +1,6 @@
 # 금융 계산과 데이터 처리 명세
 
-[v0.1.1](https://github.com/orsay9/fomo/milestone/1) · [v0.1.2](https://github.com/orsay9/fomo/milestone/2) · [v0.1.3](https://github.com/orsay9/fomo/milestone/3) · [v0.2.0](https://github.com/orsay9/fomo/milestone/4) · [v0.3.0](https://github.com/orsay9/fomo/milestone/5) · [테스트 실행 방법](development.md) · [백업과 복구 절차](update.md#백업과-복구)
+[v0.1.1](https://github.com/orsay9/fomo/milestone/1) · [v0.1.2](https://github.com/orsay9/fomo/milestone/2) · [v0.1.3](https://github.com/orsay9/fomo/milestone/3) · [v0.2.0](https://github.com/orsay9/fomo/milestone/4) · [v0.2.1](https://github.com/orsay9/fomo/milestone/6) · [v0.3.0](https://github.com/orsay9/fomo/milestone/5) · [테스트 실행 방법](development.md) · [백업과 복구 절차](update.md#백업과-복구)
 
 ## 종목 표시명
 
@@ -128,7 +128,7 @@
 - [#44](https://github.com/orsay9/fomo/issues/44) · 계좌·환율 네트워크 대기 중 다른 창에서 시세 접근 권한을 얻을 수 있어야 한다. 같은 세션의 호출 병합·그룹별 간격과 429 대기·캐시 귀속을 유지하고 만료·교체한 세션의 늦은 결과와 트레이스는 버린다. [Rust 테스트](../src-tauri/src/broker/accounts/tests.rs)와 [측정 방법](development.md#다중-창-시세-지연-측정)을 따른다.
 - [#45](https://github.com/orsay9/fomo/issues/45) · [작업 공간](../tests/workspace.spec.ts)과 [시세](../tests/market.spec.ts)의 합성 조회로 검색, 창과 탭 이동·닫기·복원, 단축키, 다크 모드, 차트, 관심 종목과 인증을 검증한 후 모의 화면을 정리한다.
 - [#46](https://github.com/orsay9/fomo/issues/46) · 제품 코드가 합성 계좌·주문 타입이나 모의 IPC에 의존하지 않는다. 호가는 가격과 잔량 모두 1/10,000 단위로 받아 조회만 제공한다. 기존 설정과 트레이스를 보존한다. 주문 관련 검토 사항은 [v0.2.0](https://github.com/orsay9/fomo/milestone/4)에서 관리한다.
-- [#47](https://github.com/orsay9/fomo/issues/47) · [검증 안내](development.md#확인-방법)에 따라 동일한 후보를 검증한다. 격리된 초기 설정과 v0.1.2에서의 탭·관심 종목·화면 모드 보존, 백업 복구를 확인하고 [배포 전 실사용 테스트](development.md#v013-배포-전-실사용-테스트)에서 실제 연결로 확인할 항목을 구분한다.
+- [#47](https://github.com/orsay9/fomo/issues/47) · [검증 안내](development.md#확인-방법)에 따라 동일한 후보를 검증한다. 격리된 초기 설정과 v0.1.2에서의 탭·관심 종목·화면 모드 보존, 백업 복구를 확인하고 [당시 배포 전 실사용 테스트](https://github.com/orsay9/fomo/blob/v0.1.3/docs/development.md)에서 실제 연결로 확인할 항목을 구분한다.
 
 ## v0.2.0 주문 검토와 주문내역
 
@@ -139,3 +139,9 @@ v0.1.3의 호가 조회 전용 조건은 해당 버전에 적용한다. v0.2.0�
 ### 첫 실행과 복원
 
 [#59](https://github.com/orsay9/fomo/issues/59) · 최초 키 등록 후와 저장된 화면이 없는 작업 공간은 종목 탭 없이 홈에서 시작한다. 일반 앱과 데모에 같은 기준을 적용한다. 저장된 화면이 있으면 사용자가 열었던 탭 순서·선택·차트 기간을 그대로 복원한다. 인증 키 변경은 저장된 화면을 지우지 않는다. [UI-43](../tests/market.spec.ts)과 [작업 공간 회귀 테스트](../tests/workspace.spec.ts)로 확인한다.
+
+## v0.2.1 주문 안정화
+
+[마일스톤](https://github.com/orsay9/fomo/milestone/6) · [주문 인수 조건 S1~S4](orders.md#91-인수-테스트) · [배포 후보 검증](development.md#배포-후보-검증)
+
+기존 검토·조회 범위를 유지한다. UI-29에서 갱신 시각 대기와 성공 전환에도 인증 버튼이 움직이지 않고 탭 이동 뒤 지연 응답을 폐기하는지 각각 검증한다. UI-46의 긴 관심 그룹 자동 스크롤과 순서 저장을 반복 확인한다. 새 설정과 v0.2.0 설정의 업데이트·백업·복구·되돌리기를 분리해 검증한다.

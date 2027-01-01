@@ -91,6 +91,12 @@
         "-1",
         "1.2",
         "1e3",
+        "1,5",
+        "1,00,000",
+        "1 000",
+        "1주",
+        "１２",
+        "1..2",
         "99999999999999999999999999999999999999999999999999999999"
       ],
       "expected": {
@@ -397,6 +403,7 @@
     {
       "id": "A17-timeout",
       "mockWrite": "TIMEOUT_AFTER_SEND",
+      "afterSend": ["sessionChanged", "restart", "restoreBackup"],
       "firstRead": [],
       "expected": {
         "automaticResends": 0,

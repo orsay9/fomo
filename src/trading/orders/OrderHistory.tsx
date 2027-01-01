@@ -6,7 +6,7 @@ import { stockKey, type InstrumentInfo } from '../model'
 import { pairOf } from '../quotes'
 import { windowHidden } from '../../visibility'
 import { AccountSelect, orderError, useAccounts, useVisible } from './shared'
-import { accountLabel, currency, format, sideName, type Order } from './model'
+import { accountLabel, currency, format, sideName, supportedCode, type Order } from './model'
 import {
   absorb,
   actionName,
@@ -20,6 +20,7 @@ import {
   range,
   start,
   today,
+  uncertain,
   type Cache,
   type Filters,
   type HistoryView,
@@ -153,6 +154,7 @@ export function OrderHistory(props: Props) {
           {...props}
           accountLabel={accountLabel(selected)}
           filter={filter}
+          rejected={accounts.rejected}
         />
       )}
     </div>
@@ -178,9 +180,11 @@ function Results({
   openStock,
   accountLabel,
   filter,
+  rejected,
 }: Props & {
-  accountLabel: string
   filter: (patch: Partial<Filters>) => void
+  accountLabel: string
+  rejected: (e: unknown) => boolean
 }) {
   const { account, filters: f, previous } = view
   const {
@@ -200,9 +204,11 @@ function Results({
   const more = useRef<() => void>(() => {})
   const saved = useRef(view.saved)
   const restore = useRef(view.scroll)
+  const displayed = useRef(rows)
+  const anchor = useRef<{ id: string; offset: number } | undefined>(undefined)
   const scroll = useRef(view.scroll)
   const detailScroll = useRef(view.detailScroll)
-  const selected = view.selected ?? rows[0]?.order_id
+  const selected = rows.some((row) => row.order_id === view.selected) ? view.selected : rows[0]?.order_id
   const id = previous.at(-1) ?? selected
   const info = (row: Order) => directory[stockKey(row)]?.info
   const accepts = (row: Order) => matches(row, f, info(row)?.officialName ?? row.symbol)
@@ -214,17 +220,34 @@ function Results({
     const cancelled = () => stopped || windowHidden()
     const pastOnly =
       to < today(true) || ((f.region === 'KRW' || f.instrument?.market.startsWith('KOS')) && to < today())
-    const pos = saved.current ?? start(to)
+    const instrument = f.instrument && supportedCode(f.instrument) ? f.instrument : undefined
+    const within = (row: Order) => {
+      const day = orderDay(row)
+      return !day || ((!from || day >= from) && day <= to)
+    }
+    // 보던 행과 새 커서의 방문 기록을 분리한다. 새 페이지에 같은 번호가 있어도 루프가 아니다.
+    const prior = saved.current
+    const pos = start(to)
+    if (prior) {
+      pos.retained = new Map([...prior.retained, ...prior.closed].filter(([, row]) => within(row)))
+      if (!pastOnly) pos.open = prior.open.filter(within)
+    }
     saved.current = pos
-    let open: Order[] = []
-    const refresh = !!pos.closed.size
+    const currentRows = () => merge(pos.open, new Map([...pos.retained, ...pos.closed])).filter(accepts)
     function publish() {
-      const next = merge(open, pos.closed).filter(accepts)
+      const next = currentRows()
+      const el = list.current
+      if (el && el.scrollTop > 0) {
+        const i = Math.floor(el.scrollTop / rowHeight)
+        const id = displayed.current[i]?.order_id
+        if (id) anchor.current = { id, offset: el.scrollTop - i * rowHeight }
+      }
       display(next)
       mark(pos.checked)
       finish(pos.done)
       return next.length
     }
+    if (prior) publish()
     async function load(first = false) {
       if (waiting || cancelled()) return
       waiting = true
@@ -234,59 +257,36 @@ function Results({
         if (first && !pastOnly) {
           failOpen('')
           try {
-            const data = await cache.read(
-              account,
-              { scope: 'OPEN', instrument: f.instrument },
-              true,
-              cancelled,
-            )
+            const data = await cache.read(account, { scope: 'OPEN', instrument }, true, cancelled)
             if (cancelled()) return
-            open = data.orders.filter((o) => {
-              const day = orderDay(o)
-              return !day || ((!from || day >= from) && day <= to)
-            })
+            const open = data.orders.filter(within)
+            const ids = new Set(open.map((o) => o.order_id))
+            const missing = pos.open.filter((o) => !ids.has(o.order_id))
+            pos.open = [...open, ...missing.map((o) => ({ ...o, uncertain: true }))]
           } catch (e) {
-            if (!cancelled()) failOpen(orderError(e))
+            if (cancelled() || rejected(e)) return
+            failOpen(orderError(e))
           }
         }
         if (cancelled()) return
         const visibleCount = Math.max(1, Math.ceil((list.current?.clientHeight ?? 420) / rowHeight))
-        const target = first ? visibleCount : rowsShown() + visibleCount
-        let count = publish()
-        // 90일 구간을 순서대로 탐색한다. 복귀 시 저장한 위치와 과거 페이지를 유지한다.
-        for (let budget = 3; budget > 0 && !cancelled(); budget--) {
-          if (first && refresh && !pastOnly && budget === 3) {
-            const head = nextPage(start(to), from, f.instrument)
-            const page = await cache.read(account, head, true, cancelled)
-            if (cancelled()) return
-            for (const row of page.orders) pos.closed.set(row.order_id, row)
-            stamp(page.data_at)
-            publish()
-            break
-          }
-          if (
-            pos.done ||
-            (first && count >= target && (budget < 3 || refresh)) ||
-            (!first && count >= target)
-          )
-            break
-          const query = nextPage(pos, from, f.instrument)
-          const page = await cache.read(account, query, first && budget === 3 && !pastOnly, cancelled)
+        const target = first ? visibleCount : currentRows().length + visibleCount
+        publish()
+        for (let budget = 3; budget > 0 && !pos.done && !cancelled(); budget--) {
+          const query = nextPage(pos, from, instrument)
+          const page = await cache.read(account, query, !pastOnly && query.to === to, cancelled)
           if (cancelled()) return
           absorb(pos, query, page, from)
           stamp(page.data_at)
-          count = publish()
-          if (count >= target) break
+          if (publish() >= target) break
         }
       } catch (e) {
-        if (!cancelled()) fail((e as { reason?: string })?.reason === 'CURSOR' ? 'CURSOR' : orderError(e))
+        if (!cancelled() && !rejected(e))
+          fail((e as { reason?: string })?.reason === 'CURSOR' ? 'CURSOR' : orderError(e))
       } finally {
         waiting = false
         if (!cancelled()) loading(false)
       }
-    }
-    function rowsShown() {
-      return merge(open, pos.closed).filter(accepts).length
     }
     more.current = () => void load()
     void load(true)
@@ -296,6 +296,16 @@ function Results({
     }
   }, [account, f, cache, visible, from, to, refreshId, attempt, f.search ? directory : undefined])
   useLayoutEffect(() => {
+    displayed.current = rows
+    if (list.current && anchor.current) {
+      const { id, offset } = anchor.current
+      anchor.current = undefined
+      const index = rows.findIndex((row) => row.order_id === id)
+      if (index >= 0) {
+        list.current.scrollTop = index * rowHeight + offset
+        scroll.current = list.current.scrollTop
+      }
+    }
     if (list.current && rows.length && restore.current > 0) {
       list.current.scrollTop = restore.current
       restore.current = 0
@@ -451,7 +461,7 @@ function Results({
       {id && visible ? (
         <Detail
           key={id + ':' + refreshId}
-          {...{ id, account, accountLabel, issuedAt, info }}
+          {...{ id, account, accountLabel, issuedAt, info, rejected }}
           openStock={reopen}
           offset={detailScroll.current}
           scroll={(n) => {
@@ -468,6 +478,7 @@ function Results({
 }
 
 function Detail({
+  rejected,
   issuedAt,
   account,
   accountLabel,
@@ -483,6 +494,7 @@ function Detail({
   account: string
   accountLabel: string
   id: string
+  rejected: (e: unknown) => boolean
   info: (r: Order) => InstrumentInfo | undefined
   openStock: (r: Order) => void
   back?: () => void
@@ -499,10 +511,13 @@ function Detail({
     const timer = setTimeout(() => {
       void orderDetail(issuedAt, account, id).then(
         (r) => {
-          if (!stopped && r.order_id === id) set(r)
+          if (!stopped) {
+            if (r.order_id === id) set(r)
+            else fail(orderError({ reason: 'INVALID_RESPONSE' }))
+          }
         },
         (e) => {
-          if (!stopped) fail(orderError(e))
+          if (!stopped && !rejected(e)) fail(orderError(e))
         },
       )
     }, 170)
@@ -575,7 +590,7 @@ function Detail({
                 <dt>잔량</dt>
                 <dd>{format(row.open_quantity, '주')}</dd>
                 <dt>체결 수량</dt>
-                <dd>{format(execution?.filled_quantity ?? '0', '주')}</dd>
+                <dd>{format(execution?.filled_quantity ?? (uncertain(row) ? undefined : '0'), '주')}</dd>
                 <dt>평균 체결가</dt>
                 <dd>{format(execution?.filled_price, unit)}</dd>
                 <dt>수수료</dt>
